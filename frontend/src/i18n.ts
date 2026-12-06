@@ -349,6 +349,16 @@ export async function markOnboarded() {
 export function t(key: string): string {
   return dynamicStrings[key] || STRINGS[currentLang]?.[key] || STRINGS.en[key] || key;
 }
+/** A display label for a stored value like `social_media`, using translations when available. */
+export function labelFor(prefix: 'shoot_type' | 'style' | 'mood', value?: string | null): string {
+  if (!value) return '';
+  const key = `${prefix}_${value}`;
+  const translated = t(key);
+  if (translated !== key) return translated;
+  const words = String(value).replace(/_/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function useT() {
   const [, force] = useState(0);
   useEffect(() => {

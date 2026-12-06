@@ -12,7 +12,7 @@ import * as Haptics from 'expo-haptics';
 
 import { api, getUser } from '@/src/api';
 import { theme } from '@/src/theme';
-import { useT } from '@/src/i18n';
+import { labelFor, useT } from '@/src/i18n';
 
 export default function Dashboard() {
   const t = useT();
@@ -151,7 +151,7 @@ export default function Dashboard() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.projTitle} numberOfLines={1}>{p.title}</Text>
-                    <Text style={styles.projMeta}>{p.shoot_type} · {t(`project_status_${p.status}`)}</Text>
+                    <Text style={styles.projMeta}>{labelFor('shoot_type', p.shoot_type)} · {t(`project_status_${p.status}`)}</Text>
                   </View>
                   <Ionicons name="chevron-forward" size={20} color={theme.color.onSurface3} />
                 </Pressable>

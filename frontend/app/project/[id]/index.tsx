@@ -10,7 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 import { ClipVideoPreview } from '@/src/ClipVideoPreview';
-import { useT } from '@/src/i18n';
+import { labelFor, useT } from '@/src/i18n';
 
 function sceneElements(sceneMap: any): string[] {
   const values = [
@@ -151,6 +151,7 @@ export default function ProjectDetail() {
   const captured = (proj.storyboard || []).filter((s: any) => s.status === 'captured').length;
   const skipped = (proj.storyboard || []).filter((s: any) => s.status === 'skipped').length;
   const total = (proj.storyboard || []).length;
+  const recordedClips = (proj.clips || []).length;
   const finishedCount = Math.min(total, captured + skipped);
   return (
     <View style={styles.root} testID="project-detail-screen">
@@ -180,8 +181,8 @@ export default function ProjectDetail() {
             </View>
           )}
           <View style={styles.metaCard}>
-            <Text style={styles.metaLabel}>{proj.shoot_type.toUpperCase()} · {proj.style.toUpperCase()}</Text>
-            <Text style={styles.metaTitle}>{proj.mood} · {proj.duration_seconds}s</Text>
+            <Text style={styles.metaLabel}>{labelFor('shoot_type', proj.shoot_type).toUpperCase()} · {labelFor('style', proj.style).toUpperCase()}</Text>
+            <Text style={styles.metaTitle}>{labelFor('mood', proj.mood)} · {proj.duration_seconds}s</Text>
             <Text style={styles.metaSub}>{proj.purpose || t('no_purpose')}</Text>
           </View>
           {(storyboardNotice || proj.storyboard_ai_generated === false) && (
@@ -189,7 +190,7 @@ export default function ProjectDetail() {
               <Text style={styles.storyboardNotice}>
                 {storyboardNotice || 'This script is tailored to your description and the scene scan, if available. You can edit every shot or retry the AI custom script.'}
               </Text>
-              {captured > 0 && <Text style={styles.retryStoryboardHelp}>Your {captured} recorded {captured === 1 ? 'clip stays' : 'clips stay'} saved and linked by shot number. Review them against the refreshed shot list.</Text>}
+              {recordedClips > 0 && <Text style={styles.retryStoryboardHelp}>Your {recordedClips} recorded {recordedClips === 1 ? 'clip stays' : 'clips stay'} saved and linked by shot number. Review them against the refreshed shot list.</Text>}
               <Pressable onPress={doStoryboard} disabled={generating} style={styles.retryStoryboard} testID="project-retry-ai-storyboard">
                 {generating ? <ActivityIndicator size="small" color={theme.color.brand} /> : <Ionicons name="refresh" size={16} color={theme.color.brand} />}
                 <Text style={styles.retryStoryboardText}>{generating ? t('directing_your_shoot') : 'Retry AI custom script'}</Text>

@@ -162,7 +162,7 @@ function friendlyServiceError(error: unknown) {
 export function friendlyAuthError(error: unknown, action: 'sign in' | 'create account') {
   const message = error instanceof Error ? error.message : '';
   if (/failed to fetch|network request failed|load failed|networkerror/i.test(message)) {
-    return 'Could not connect to the account service. Check your internet connection and try again.';
+    return 'We could not reach the account service. It may be starting up; please wait a few seconds and try again.';
   }
   if (/invalid login credentials|invalid email or password/i.test(message)) {
     return 'That email and password do not match. Check them and try again.';
