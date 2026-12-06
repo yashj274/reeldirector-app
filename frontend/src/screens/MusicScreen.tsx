@@ -5,7 +5,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import {
   ActivityIndicator, Pressable, StyleSheet, Text, View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
