@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
-import { useT } from '@/src/i18n';
+import { labelFor, useT } from '@/src/i18n';
 
 export default function Projects() {
   const t = useT();
@@ -83,7 +83,7 @@ export default function Projects() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.name} numberOfLines={1}>{item.title}</Text>
-                    <Text style={styles.meta}>{item.shoot_type} · {item.duration_seconds}s · {item.style}</Text>
+                    <Text style={styles.meta}>{labelFor('shoot_type', item.shoot_type)} · {item.duration_seconds}s · {labelFor('style', item.style)}</Text>
                     <View style={styles.badge}>
                       <Text style={styles.badgeText}>{t(`project_status_${item.status}`)}</Text>
                     </View>

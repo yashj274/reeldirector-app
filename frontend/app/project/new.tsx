@@ -34,9 +34,17 @@ const PLATFORMS = [
 
 function inferDefaults(value: string) {
   const text = value.toLowerCase();
+  const explicit = text.match(/\b(15|20|30|45|60)\s*-?\s*(?:s|sec|secs|second|seconds)\b/);
+  const base = inferCategoryDefaults(text);
+  return explicit ? { ...base, duration: Number(explicit[1]) } : base;
+}
+
+function inferCategoryDefaults(text: string) {
   if (/wedding|mehndi|haldi|engagement|anniversary|ceremony|bride|groom/.test(text)) return { category: 'wedding', mood: 'Emotional', duration: 45, style: 'cinematic', specific: true };
   if (/travel|trip|holiday|vacation|journey|mountain|beach/.test(text)) return { category: 'travel', mood: 'Cinematic', duration: 30, style: 'cinematic', specific: true };
-  if (/food|recipe|cafe|coffee|restaurant|dish|cook/.test(text)) return { category: 'food', mood: 'Warm', duration: 20, style: 'minimal', specific: true };
+  if (/\bcaf[eé]s?\b|coffee|barista|latte|espresso|bakery|pastr/.test(text)) return { category: 'cafe', mood: 'Warm', duration: 20, style: 'minimal', specific: true };
+  if (/restaurant|dining|chef|menu|bistro/.test(text)) return { category: 'restaurant', mood: 'Warm', duration: 20, style: 'cinematic', specific: true };
+  if (/food|recipe|dish|cook/.test(text)) return { category: 'food', mood: 'Warm', duration: 20, style: 'minimal', specific: true };
   if (/fashion|outfit|clothes|lookbook|makeup|beauty/.test(text)) return { category: 'fashion', mood: 'Minimal', duration: 20, style: 'editorial', specific: true };
   if (/gym|fitness|workout|training|exercise/.test(text)) return { category: 'gym', mood: 'Energetic', duration: 20, style: 'action', specific: true };
   if (/house|home|property|apartment|room|hotel|interior/.test(text)) return { category: 'real_estate', mood: 'Luxury', duration: 45, style: 'luxury', specific: true };
