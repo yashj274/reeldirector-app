@@ -105,7 +105,7 @@ export function ClipReview({
         />
         {paused && (
           <View pointerEvents="none" style={styles.pausedIcon}>
-            <Ionicons name="play" size={44} color="#fff" />
+            <Ionicons name="play" size={44} color={theme.color.onVideo} />
           </View>
         )}
       </Pressable>
@@ -119,7 +119,7 @@ export function ClipReview({
           accessibilityLabel={muted ? t('sound_on') : t('sound_off')}
           testID="clip-review-mute"
         >
-          <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={20} color="#fff" />
+          <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={20} color={theme.color.onVideo} />
         </Pressable>
       </View>
 
@@ -128,7 +128,7 @@ export function ClipReview({
           <View style={styles.headerRow}>
             {stage === 'measuring' || rating?.overall_score == null ? (
               <View style={[styles.badge, styles.badgeEmpty]}>
-                {stage === 'measuring' ? <ActivityIndicator color="#fff" /> : <Ionicons name="eye-outline" size={22} color="#fff" />}
+                {stage === 'measuring' ? <ActivityIndicator color={theme.color.onVideo} /> : <Ionicons name="eye-outline" size={22} color={theme.color.onVideo} />}
               </View>
             ) : (
               <View style={[styles.badge, { backgroundColor: scoreColor(rating) }]} testID="clip-review-score">
@@ -139,7 +139,7 @@ export function ClipReview({
               <Text style={styles.title}>{title}</Text>
               {!!subtitle && (
                 <View style={styles.subtitleRow}>
-                  {aiPending && !saveError && <ActivityIndicator size="small" color="rgba(255,255,255,0.8)" />}
+                  {aiPending && !saveError && <ActivityIndicator size="small" color={theme.color.onVideoMuted} />}
                   <Text style={[styles.subtitle, saveError ? styles.errorText : null]} numberOfLines={2}>{subtitle}</Text>
                 </View>
               )}
@@ -160,7 +160,7 @@ export function ClipReview({
           ))}
           {!!saveError && (
             <Pressable onPress={onRetrySave} style={styles.retrySave} testID="clip-review-retry-save">
-              <Ionicons name="refresh" size={14} color="#fff" />
+              <Ionicons name="refresh" size={14} color={theme.color.onVideo} />
               <Text style={styles.retrySaveText}>{t('sync_try_again')}</Text>
             </Pressable>
           )}
@@ -204,43 +204,43 @@ function ActionButton({ label, icon, onPress, disabled, busy, primary, testID }:
       accessibilityState={{ disabled, busy }}
       testID={testID}
     >
-      {busy ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name={icon} size={16} color="#fff" />}
+      {busy ? <ActivityIndicator color={theme.color.onVideo} size="small" /> : <Ionicons name={icon} size={16} color={theme.color.onVideo} />}
       <Text style={styles.actionText} numberOfLines={1}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFillObject, zIndex: 20, backgroundColor: '#000' },
-  frame: { position: 'absolute', backgroundColor: '#000', overflow: 'hidden' },
-  pausedIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.2)' },
+  root: { ...StyleSheet.absoluteFillObject, zIndex: 20, backgroundColor: theme.color.black },
+  frame: { position: 'absolute', backgroundColor: theme.color.black, overflow: 'hidden' },
+  pausedIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.scrimLight },
   topBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  pill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: theme.radius.pill, backgroundColor: 'rgba(0,0,0,0.55)' },
-  pillText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  roundButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.55)' },
+  pill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: theme.radius.pill, backgroundColor: theme.color.scrim },
+  pillText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.sm },
+  roundButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.scrim },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14, gap: 12 },
-  card: { borderRadius: theme.radius.lg, padding: 14, gap: 10, backgroundColor: 'rgba(12,13,17,0.78)' },
+  card: { borderRadius: theme.radius.lg, padding: 14, gap: 10, backgroundColor: theme.color.glass },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   badge: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
-  badgeEmpty: { backgroundColor: 'rgba(255,255,255,0.16)' },
-  badgeText: { color: '#fff', fontWeight: '800', fontSize: 17 },
-  title: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  badgeEmpty: { backgroundColor: theme.color.glassBorder },
+  badgeText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg },
+  title: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg },
   subtitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
-  subtitle: { flex: 1, color: 'rgba(255,255,255,0.78)', fontSize: 12 },
-  errorText: { color: '#ffb4c4' },
+  subtitle: { fontFamily: theme.font.text, flex: 1, color: theme.color.onVideoMuted, fontSize: theme.size.sm },
+  errorText: { color: theme.color.onBrandTint },
   meters: { flexDirection: 'row', gap: 8 },
   meter: { flex: 1, minWidth: 0 },
-  meterLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 10, fontWeight: '600' },
-  meterValue: { color: '#fff', fontSize: 13, fontWeight: '800', marginTop: 1 },
-  meterTrack: { height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.15)', marginTop: 4, overflow: 'hidden' },
+  meterLabel: { fontFamily: theme.font.textBold, color: theme.color.onVideoMuted, fontSize: theme.size.sm },
+  meterValue: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base, marginTop: 1 },
+  meterTrack: { height: 3, borderRadius: 2, backgroundColor: theme.color.glassBorder, marginTop: 4, overflow: 'hidden' },
   meterFill: { height: '100%', backgroundColor: theme.color.brand },
-  tip: { color: 'rgba(255,255,255,0.9)', fontSize: 13, lineHeight: 18 },
+  tip: { fontFamily: theme.font.text, color: theme.color.onVideo, fontSize: theme.size.base, lineHeight: 18 },
   retrySave: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 32, borderRadius: theme.radius.pill, backgroundColor: theme.color.error },
-  retrySaveText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  retrySaveText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.sm },
   actions: { flexDirection: 'row', gap: 10 },
-  action: { flex: 1, height: 50, borderRadius: theme.radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10, backgroundColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)' },
+  action: { flex: 1, height: 50, borderRadius: theme.radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10, backgroundColor: theme.color.glassBorder, borderWidth: 1, borderColor: theme.color.glassStrong },
   actionPrimary: { flex: 1.3, backgroundColor: theme.color.brand, borderColor: theme.color.brand },
   actionDisabled: { opacity: 0.5 },
-  actionText: { color: '#fff', fontWeight: '700', fontSize: 14, flexShrink: 1 },
-  savingNote: { color: 'rgba(255,255,255,0.75)', fontSize: 12, textAlign: 'center' },
+  actionText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base, flexShrink: 1 },
+  savingNote: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.sm, textAlign: 'center' },
 });

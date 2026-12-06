@@ -106,8 +106,8 @@ export default function AuthCallback() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 16 },
-  title: { color: theme.color.onSurface, fontSize: 22, fontWeight: '700', textAlign: 'center' },
-  message: { color: theme.color.onSurface2, lineHeight: 22, textAlign: 'center' },
+  title: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, textAlign: 'center' },
+  message: { fontFamily: theme.font.text, color: theme.color.onSurface2, lineHeight: 22, textAlign: 'center' },
   button: { marginTop: 8, paddingHorizontal: 20, height: 48, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: '#fff', fontWeight: '700' },
+  buttonText: { fontFamily: theme.font.textBold, color: theme.color.white },
 });

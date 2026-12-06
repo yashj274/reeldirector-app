@@ -5,13 +5,27 @@ export type TrackKind = 'main' | 'overlay' | 'text' | 'audio';
 export type Aspect = '9:16' | '1:1' | '4:5' | '16:9';
 export type Resolution = '720p' | '1080p';
 
+// version 1: derived from edit_settings on every save (the old editor).
+// version 2: written by the timeline editor and authoritative; edit_settings is
+// then derived from it for older app builds. Same shape, a few optional fields more.
 export interface EditProject {
-  version: 1;
+  version: 1 | 2;
   id: string;
   aspect: Aspect;
   fps: 24 | 30 | 60;
   resolution: Resolution;
   tracks: Track[]; // array order = z-order, first is bottom
+  meta?: EditMeta;
+}
+
+export interface EditMeta {
+  look: string; // whole-reel look, e.g. 'cinematic'
+  pacing: 'relaxed' | 'balanced' | 'fast';
+  fitMode: 'fill' | 'fit';
+  renderProvider: 'ffmpeg' | 'creatomate';
+  clipVolume: number; // master level for all clip sound, 0 – 1
+  knownShots: number[]; // shots already placed once, so a deleted clip is not re-added on load
+  knownAudio?: string[]; // music/voiceover files already placed once, likewise
 }
 
 export interface Track {
@@ -34,6 +48,8 @@ interface BaseItem {
 export interface VideoItem extends BaseItem {
   type: 'video';
   src: string; // Supabase storage path
+  shotIndex?: number; // the recorded shot this came from; lets a retake update the item
+  brightness?: number; // -0.5 – 0.5
   sourceDuration: number; // full length of the source file
   inPoint: number; // trim start inside the source
   outPoint: number; // trim end inside the source
@@ -57,6 +73,8 @@ export type FontWeight = 400 | 500 | 600 | 700 | 800 | 900;
 
 export interface TextItem extends BaseItem {
   type: 'text';
+  role?: 'title' | 'caption'; // drawn with the title look or the caption box
+  shotIndex?: number; // captions: the shot whose plan text this came from
   text: string;
   fontId: string; // id from fonts.ts
   weight: FontWeight;

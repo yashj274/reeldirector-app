@@ -19,10 +19,10 @@ import server
 
 class RenderJobTests(unittest.TestCase):
     def test_export_filter_values_match_the_web_preview(self):
-        editor = Path(__file__).resolve().parents[2] / 'frontend/src/screens/EditorScreen.tsx'
+        editor = Path(__file__).resolve().parents[2] / 'frontend/src/editor/looks.ts'
         if not editor.exists():
             self.skipTest('Frontend source is not included in this backend deployment')
-        css = editor.read_text().split('const FILTERS: Record<string, string> = {', 1)[1].split('};', 1)[0]
+        css = editor.read_text().split('export const CSS_FILTERS: Record<string, string> = {', 1)[1].split('};', 1)[0]
         self.assertEqual(dict(re.findall(r"([\w]+):\s*'([^']*)'", css)), render_filters.CSS_FILTERS)
 
     def test_export_returns_queued_job_without_calling_ai_or_rendering(self):

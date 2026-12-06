@@ -243,7 +243,7 @@ export default function Scan() {
       <SafeAreaView style={{ flex: 1 }}>
         <View style={styles.topBar}>
           <Pressable style={styles.iconBtn} onPress={() => router.back()} testID="scan-back">
-            <Ionicons name="chevron-back" size={22} color="#fff" />
+            <Ionicons name="chevron-back" size={22} color={theme.color.onVideo} />
           </Pressable>
           <View style={styles.topLabel}>
             <BlurView tint="dark" intensity={40} style={StyleSheet.absoluteFill} />
@@ -329,10 +329,10 @@ export default function Scan() {
                     onPress={() => void continueFromScan()}
                     disabled={generating}
                     testID="scan-continue">
-                    {generating ? <ActivityIndicator color="#fff" /> : <Text style={styles.resPrimaryText}>
+                    {generating ? <ActivityIndicator color={theme.color.onVideo} /> : <Text style={styles.resPrimaryText}>
                       {project?.storyboard?.length && (project?.clips || []).length > 0 ? t('start_shooting') : t('generate_script')}
                     </Text>}
-                    {!generating && <Ionicons name="arrow-forward" size={16} color="#fff" />}
+                    {!generating && <Ionicons name="arrow-forward" size={16} color={theme.color.onVideo} />}
                   </Pressable>
                 </View>
                 {!!scanError && <Text style={styles.error}>{scanError}</Text>}
@@ -340,7 +340,7 @@ export default function Scan() {
             </View>
           ) : analyzing ? (
             <View style={styles.scanStatus} testID="scan-analyzing">
-              <ActivityIndicator color="#fff" />
+              <ActivityIndicator color={theme.color.onVideo} />
               <Text style={styles.scanBtnText}>{t('analyzing_scene')}</Text>
             </View>
           ) : scanning ? (
@@ -350,14 +350,14 @@ export default function Scan() {
                 {t('scan_angles_progress').replace('{count}', String(framesCaptured)).replace('{total}', String(MAX_SCAN_FRAMES))}
               </Text>
               <Pressable style={[styles.scanBtn, styles.stopBtn]} onPress={() => void stopScan()} testID="scan-stop">
-                <Ionicons name="stop" size={20} color="#fff" />
+                <Ionicons name="stop" size={20} color={theme.color.onVideo} />
                 <Text style={styles.scanBtnText}>{t('scan_stop')}</Text>
               </Pressable>
             </View>
           ) : (
             <View style={styles.scanControls}>
               <Pressable style={[styles.scanBtn, !cameraReady && { opacity: 0.65 }]} onPress={startScan} disabled={!cameraReady} testID="scan-start">
-                {!cameraReady ? <ActivityIndicator color="#fff" /> : <Ionicons name="scan" size={22} color="#fff" />}
+                {!cameraReady ? <ActivityIndicator color={theme.color.onVideo} /> : <Ionicons name="scan" size={22} color={theme.color.onVideo} />}
                 <Text style={styles.scanBtnText}>{cameraReady ? t('scan_start') : t('starting_camera')}</Text>
               </Pressable>
               <Text style={styles.scanCount}>{t('scan_capture_hint')}</Text>
@@ -418,60 +418,60 @@ function PanGuide({ hint, label }: { hint: ScanHint; label: string }) {
   return (
     <View style={styles.panGuide} pointerEvents="none" testID="scan-pan-guide">
       <Animated.View style={{ transform: [{ translateX }], opacity }}>
-        <Ionicons name="arrow-forward" size={44} color={warn ? '#FFC857' : '#fff'} />
+        <Ionicons name="arrow-forward" size={44} color={warn ? theme.color.warning : theme.color.onVideo} />
       </Animated.View>
-      <Text style={[styles.panLabel, warn && { color: '#FFC857' }]} accessibilityLiveRegion="polite">{label}</Text>
+      <Text style={[styles.panLabel, warn && { color: theme.color.warning }]} accessibilityLiveRegion="polite">{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000' },
+  root: { flex: 1, backgroundColor: theme.color.black },
   center: { alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
-  permTitle: { color: theme.color.onSurface, fontSize: 20, fontWeight: '700', marginTop: 12 },
-  permSub: { color: theme.color.onSurface2, textAlign: 'center' },
+  permTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginTop: 12 },
+  permSub: { fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center' },
   permBtn: { marginTop: 20, backgroundColor: theme.color.brand, paddingHorizontal: 20, height: 48, borderRadius: theme.radius.md, alignItems: 'center', justifyContent: 'center' },
-  permBtnText: { color: '#fff', fontWeight: '700' },
-  scanIntro: { color: 'rgba(255,255,255,0.75)', fontSize: 12, textAlign: 'center', marginTop: 10, marginHorizontal: 20 },
-  scanExplain: { color: 'rgba(255,255,255,0.72)', fontSize: 12, lineHeight: 17, marginTop: 6 },
-  skipText: { color: 'rgba(255,255,255,0.78)', fontSize: 13, fontWeight: '600', textAlign: 'center', paddingVertical: 10 },
-  error: { color: '#fff', backgroundColor: 'rgba(180,30,60,0.85)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: theme.radius.md, textAlign: 'center', marginTop: 10 },
+  permBtnText: { fontFamily: theme.font.textBold, color: theme.color.onVideo },
+  scanIntro: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.sm, textAlign: 'center', marginTop: 10, marginHorizontal: 20 },
+  scanExplain: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.sm, lineHeight: 17, marginTop: 6 },
+  skipText: { fontFamily: theme.font.textBold, color: theme.color.onVideoMuted, fontSize: theme.size.base, textAlign: 'center', paddingVertical: 10 },
+  error: { fontFamily: theme.font.text, color: theme.color.onVideo, backgroundColor: theme.color.errorGlass, paddingHorizontal: 12, paddingVertical: 8, borderRadius: theme.radius.md, textAlign: 'center', marginTop: 10 },
   topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, gap: 12 },
-  iconBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.color.scrim, alignItems: 'center', justifyContent: 'center' },
   topLabel: { flex: 1, height: 40, borderRadius: theme.radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  topLabelText: { color: '#fff', fontWeight: '700', letterSpacing: 0.5 },
+  topLabelText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, letterSpacing: 0.5 },
   reticle: { position: 'absolute', top: '30%', left: '15%', right: '15%', bottom: '35%' },
-  corner: { position: 'absolute', width: 26, height: 26, borderColor: '#fff' },
+  corner: { position: 'absolute', width: 26, height: 26, borderColor: theme.color.onVideo },
   bottomWrap: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16 },
   scanControls: { alignItems: 'center', gap: 10 },
-  scanCount: { color: 'rgba(255,255,255,0.85)', fontSize: 13, fontWeight: '600', textAlign: 'center' },
-  scanStatus: { flexDirection: 'row', gap: 10, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.72)', paddingHorizontal: 22, height: 54, borderRadius: theme.radius.pill, alignItems: 'center', justifyContent: 'center' },
+  scanCount: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base, textAlign: 'center' },
+  scanStatus: { flexDirection: 'row', gap: 10, alignSelf: 'center', backgroundColor: theme.color.scrimStrong, paddingHorizontal: 22, height: 54, borderRadius: theme.radius.pill, alignItems: 'center', justifyContent: 'center' },
   scanBtn: { flexDirection: 'row', gap: 10, alignSelf: 'center', backgroundColor: theme.color.brand, paddingHorizontal: 28, height: 60, borderRadius: theme.radius.pill, alignItems: 'center', justifyContent: 'center' },
-  stopBtn: { backgroundColor: '#A82537' },
-  scanBtnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  stopBtn: { backgroundColor: theme.color.brandDim },
+  scanBtnText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg },
   resultSheet: { borderRadius: theme.radius.lg, overflow: 'hidden' },
-  resTitle: { color: '#fff', fontSize: 20, fontWeight: '700' },
-  resSummary: { color: 'rgba(255,255,255,0.9)', marginTop: 6, fontSize: 14 },
-  section: { marginTop: 16, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.2)' },
+  resTitle: { fontFamily: theme.font.display, color: theme.color.onVideo, fontSize: theme.size.xl },
+  resSummary: { fontFamily: theme.font.text, color: theme.color.onVideo, marginTop: 6, fontSize: theme.size.base },
+  section: { marginTop: 16, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.color.glassStrong },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  resSection: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  tip: { color: 'rgba(255,255,255,0.85)', fontSize: 13, lineHeight: 18, marginBottom: 6 },
-  tipLabel: { color: '#fff', fontWeight: '700' },
+  resSection: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg },
+  tip: { fontFamily: theme.font.text, color: theme.color.onVideo, fontSize: theme.size.base, lineHeight: 18, marginBottom: 6 },
+  tipLabel: { fontFamily: theme.font.textBold, color: theme.color.onVideo },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
-  chip: { color: '#fff', fontSize: 12, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 5, borderRadius: theme.radius.pill, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' },
+  chip: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.sm, paddingHorizontal: 10, paddingVertical: 5, borderRadius: theme.radius.pill, backgroundColor: theme.color.glassBorder, overflow: 'hidden' },
   spotRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
-  spotNumber: { width: 22, height: 22, borderRadius: 11, backgroundColor: theme.color.brand, color: '#fff', fontSize: 12, fontWeight: '700', textAlign: 'center', lineHeight: 22, overflow: 'hidden' },
-  spotTitle: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  spotDetail: { color: 'rgba(255,255,255,0.78)', fontSize: 13, lineHeight: 18, marginTop: 2 },
+  spotNumber: { fontFamily: theme.font.textBold, width: 22, height: 22, borderRadius: 11, backgroundColor: theme.color.brand, color: theme.color.onVideo, fontSize: theme.size.sm, textAlign: 'center', lineHeight: 22, overflow: 'hidden' },
+  spotTitle: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base },
+  spotDetail: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.base, lineHeight: 18, marginTop: 2 },
   progressRow: { flexDirection: 'row', gap: 6 },
-  progressDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.25)' },
+  progressDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: theme.color.glassStrong },
   progressDotDone: { backgroundColor: theme.color.brand },
-  progressDotGoal: { borderWidth: 1.5, borderColor: '#fff' },
+  progressDotGoal: { borderWidth: 1.5, borderColor: theme.color.onVideo },
   panGuide: { position: 'absolute', top: '42%', left: 0, right: 0, alignItems: 'center', gap: 8 },
-  panLabel: { color: '#fff', fontSize: 15, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6, textAlign: 'center', paddingHorizontal: 24 },
+  panLabel: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg, textShadowColor: theme.color.scrim, textShadowRadius: 6, textAlign: 'center', paddingHorizontal: 24 },
   resButtons: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  resGhost: { flex: 1, height: 48, borderRadius: theme.radius.md, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', alignItems: 'center', justifyContent: 'center' },
-  resGhostText: { color: '#fff', fontWeight: '700' },
+  resGhost: { flex: 1, height: 48, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.glassStrong, alignItems: 'center', justifyContent: 'center' },
+  resGhostText: { fontFamily: theme.font.textBold, color: theme.color.onVideo },
   resPrimary: { flex: 1, height: 48, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  resPrimaryText: { color: '#fff', fontWeight: '700' },
+  resPrimaryText: { fontFamily: theme.font.textBold, color: theme.color.onVideo },
 });

@@ -114,7 +114,7 @@ export default function Dashboard() {
                 <Text style={styles.ctaSub}>{t('ai_plans_directs_edits')}</Text>
               </View>
               <View style={styles.ctaIcon}>
-                <Ionicons name="arrow-forward" size={22} color="#fff" />
+                <Ionicons name="arrow-forward" size={22} color={theme.color.white} />
               </View>
             </View>
           </Pressable>
@@ -129,7 +129,7 @@ export default function Dashboard() {
             renderItem={({ item }) => (
               <Pressable style={styles.tpl} onPress={() => onTemplate(item)} testID={`template-card-${item.id}`}>
                 <Image source={{ uri: item.image }} style={StyleSheet.absoluteFill} contentFit="cover" />
-                <LinearGradient colors={['transparent', 'rgba(10,11,14,0.9)']} style={StyleSheet.absoluteFill} />
+                <LinearGradient colors={[theme.color.transparent, theme.color.glass]} style={StyleSheet.absoluteFill} />
                 <View style={styles.tplText}>
                   <Text style={styles.tplName}>{t(`template_${item.id}`)}</Text>
                   <Text style={styles.tplMood}>{t(`template_mood_${item.id}`)} · {item.duration}s</Text>
@@ -141,7 +141,7 @@ export default function Dashboard() {
           <View style={styles.recentHead}>
             <Text style={styles.sectionTitle}>{t('recent_projects')}</Text>
             <Pressable onPress={() => router.push('/(tabs)/projects')}>
-              <Text style={{ color: theme.color.brand, fontWeight: '600' }}>{t('see_all')}</Text>
+              <Text style={{ fontFamily: theme.font.textBold, color: theme.color.brand }}>{t('see_all')}</Text>
             </Pressable>
           </View>
 
@@ -181,38 +181,38 @@ export default function Dashboard() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20 },
-  hello: { color: theme.color.onSurface2, fontSize: 14 },
-  title: { color: theme.color.onSurface, fontSize: 28, fontWeight: '700', marginTop: 4, letterSpacing: -0.8 },
+  hello: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base },
+  title: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, marginTop: 4, letterSpacing: -0.8 },
   avatar: {
     width: 44, height: 44, borderRadius: 22, backgroundColor: theme.color.surface3,
     alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.color.border,
   },
-  avatarText: { color: theme.color.onSurface, fontWeight: '700' },
+  avatarText: { fontFamily: theme.font.textBold, color: theme.color.onSurface },
   cta: {
     marginHorizontal: 20, height: 108, borderRadius: theme.radius.lg,
     overflow: 'hidden', marginBottom: 28,
   },
   ctaInner: { flex: 1, flexDirection: 'row', alignItems: 'center', padding: 20 },
-  ctaTitle: { color: '#fff', fontSize: 22, fontWeight: '700', letterSpacing: -0.4 },
-  ctaSub: { color: 'rgba(255,255,255,0.85)', marginTop: 4, fontSize: 13 },
+  ctaTitle: { fontFamily: theme.font.display, color: theme.color.white, fontSize: theme.size.xxl, letterSpacing: -0.4 },
+  ctaSub: { fontFamily: theme.font.text, color: theme.color.onVideo, marginTop: 4, fontSize: theme.size.base },
   ctaIcon: {
-    width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.18)',
+    width: 44, height: 44, borderRadius: 22, backgroundColor: theme.color.glassStrong,
     alignItems: 'center', justifyContent: 'center',
   },
-  sectionTitle: { color: theme.color.onSurface, fontSize: 18, fontWeight: '700', paddingHorizontal: 20, marginBottom: 12, letterSpacing: -0.3 },
+  sectionTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, paddingHorizontal: 20, marginBottom: 12, letterSpacing: -0.3 },
   tpl: {
     width: 180, height: 220, borderRadius: theme.radius.lg, overflow: 'hidden',
     backgroundColor: theme.color.surface2,
   },
   tplText: { position: 'absolute', bottom: 14, left: 14, right: 14 },
-  tplName: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  tplMood: { color: 'rgba(255,255,255,0.75)', fontSize: 11, marginTop: 4, textTransform: 'uppercase', letterSpacing: 1 },
+  tplName: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
+  tplMood: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.sm, marginTop: 4, textTransform: 'uppercase', letterSpacing: 1 },
   recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginTop: 32, marginBottom: 12 },
   empty: { padding: 40, alignItems: 'center', gap: 12 },
-  emptyText: { color: theme.color.onSurface2 },
-  loadError: { marginHorizontal: 20, marginTop: 18, padding: 14, borderRadius: 12, backgroundColor: 'rgba(239,68,68,0.10)', borderWidth: 1, borderColor: 'rgba(239,68,68,0.28)', gap: 8 },
-  loadErrorText: { color: theme.color.error, fontSize: 14, lineHeight: 20 },
-  loadErrorAction: { color: theme.color.brand, fontSize: 14, fontWeight: '700' },
+  emptyText: { fontFamily: theme.font.text, color: theme.color.onSurface2 },
+  loadError: { marginHorizontal: 20, marginTop: 18, padding: 14, borderRadius: 12, backgroundColor: theme.color.errorTint, borderWidth: 1, borderColor: theme.color.errorBorder, gap: 8 },
+  loadErrorText: { fontFamily: theme.font.text, color: theme.color.error, fontSize: theme.size.base, lineHeight: 20 },
+  loadErrorAction: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.base },
   projRow: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     backgroundColor: theme.color.surface2, borderRadius: theme.radius.md,
@@ -222,6 +222,6 @@ const styles = StyleSheet.create({
     width: 56, height: 56, borderRadius: 8, backgroundColor: theme.color.surface3,
     alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
   },
-  projTitle: { color: theme.color.onSurface, fontWeight: '600', fontSize: 15 },
-  projMeta: { color: theme.color.onSurface3, fontSize: 12, marginTop: 3, textTransform: 'capitalize' },
+  projTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg },
+  projMeta: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, marginTop: 3, textTransform: 'capitalize' },
 });

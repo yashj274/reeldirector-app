@@ -41,10 +41,10 @@ export function BrandLoader({ message, testID = 'brand-loader' }: { message?: st
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface },
   icon: { width: 72, height: 72, borderRadius: 18 },
-  name: { marginTop: 16, color: theme.color.onSurface, fontSize: 20, fontWeight: '700', letterSpacing: 0.3 },
+  name: { fontFamily: theme.font.display, marginTop: 16, color: theme.color.onSurface, fontSize: theme.size.xl, letterSpacing: 0.3 },
   track: {
     marginTop: 20, width: TRACK_WIDTH, height: 3, borderRadius: 2, overflow: 'hidden', backgroundColor: theme.color.surface3,
   },
   bar: { width: BAR_WIDTH, height: 3, borderRadius: 2, backgroundColor: theme.color.brand },
-  message: { marginTop: 14, color: theme.color.onSurface2, fontSize: 13, textAlign: 'center', paddingHorizontal: 32 },
+  message: { fontFamily: theme.font.text, marginTop: 14, color: theme.color.onSurface2, fontSize: theme.size.base, textAlign: 'center', paddingHorizontal: 32 },
 });

@@ -129,7 +129,7 @@ export default function FinalPlayer() {
     return (
       <View style={[styles.root, { alignItems: 'center', justifyContent: 'center' }]}>
         <ActivityIndicator color={theme.color.brand} />
-        <Text style={{ color: theme.color.onSurface2, marginTop: 12 }}>{t('loading_reel')}</Text>
+        <Text style={{ fontFamily: theme.font.text, color: theme.color.onSurface2, marginTop: 12 }}>{t('loading_reel')}</Text>
       </View>
     );
   }
@@ -138,9 +138,9 @@ export default function FinalPlayer() {
     return (
       <View style={[styles.root, { alignItems: 'center', justifyContent: 'center', padding: 28 }]}>
         <Ionicons name="alert-circle-outline" size={42} color={theme.color.error} />
-        <Text style={{ color: theme.color.onSurface, fontWeight: '700', fontSize: 18, marginTop: 12 }}>{t('could_not_open_reel')}</Text>
-        <Text style={{ color: theme.color.onSurface2, textAlign: 'center', marginTop: 8 }}>{loadError || t('project_unavailable')}</Text>
-        <Pressable style={styles.errorBack} onPress={() => router.back()}><Text style={{ color: '#fff', fontWeight: '700' }}>{t('go_back')}</Text></Pressable>
+        <Text style={{ fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.xl, marginTop: 12 }}>{t('could_not_open_reel')}</Text>
+        <Text style={{ fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center', marginTop: 8 }}>{loadError || t('project_unavailable')}</Text>
+        <Pressable style={styles.errorBack} onPress={() => router.back()}><Text style={{ fontFamily: theme.font.textBold, color: theme.color.white }}>{t('go_back')}</Text></Pressable>
       </View>
     );
   }
@@ -173,7 +173,7 @@ export default function FinalPlayer() {
             ) : (
               <Image source={{ uri: exp.thumbnail_url }} style={StyleSheet.absoluteFill} contentFit="contain" />
             )}
-            <LinearGradient colors={['rgba(10,11,14,0.5)', 'transparent', 'rgba(10,11,14,0.75)']} style={StyleSheet.absoluteFill} pointerEvents="none" />
+            <LinearGradient colors={[theme.color.scrim, theme.color.transparent, theme.color.glass]} style={StyleSheet.absoluteFill} pointerEvents="none" />
             <View style={styles.playerTopBar} pointerEvents="box-none">
               <View style={styles.playerBadge}>
                 <BlurView tint="dark" intensity={40} style={StyleSheet.absoluteFill} />
@@ -181,7 +181,7 @@ export default function FinalPlayer() {
               </View>
               <Pressable style={styles.fsBtn} onPress={() => setFs(true)} testID="final-fullscreen">
                 <BlurView tint="dark" intensity={40} style={StyleSheet.absoluteFill} />
-                <Ionicons name="expand" size={18} color="#fff" />
+                <Ionicons name="expand" size={18} color={theme.color.white} />
               </Pressable>
             </View>
           </View>
@@ -207,12 +207,12 @@ export default function FinalPlayer() {
             onPress={() => router.push({ pathname: '/project/[id]/export', params: { id: id! } })}
             testID="final-edit-video"
           >
-            <View style={styles.editVideoIcon}><Ionicons name="options-outline" size={22} color="#fff" /></View>
+            <View style={styles.editVideoIcon}><Ionicons name="options-outline" size={22} color={theme.color.white} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.editVideoTitle}>{t('edit_this_video')}</Text>
               <Text style={styles.editVideoSubtitle}>{t('edit_video_features')}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={20} color="#fff" />
+            <Ionicons name="chevron-forward" size={20} color={theme.color.white} />
           </Pressable>
 
           <View style={styles.actionsWrap}>
@@ -256,11 +256,11 @@ export default function FinalPlayer() {
       </SafeAreaView>
 
       <Modal visible={fs} animationType="fade" onRequestClose={() => setFs(false)}>
-        <View style={{ flex: 1, backgroundColor: '#000' }}>
+        <View style={{ flex: 1, backgroundColor: theme.color.black }}>
           <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls />
           <SafeAreaView style={{ position: 'absolute', top: 0, left: 0 }}>
             <Pressable style={styles.fsClose} onPress={() => setFs(false)} testID="final-fullscreen-close">
-              <Ionicons name="close" size={26} color="#fff" />
+              <Ionicons name="close" size={26} color={theme.color.white} />
             </Pressable>
           </SafeAreaView>
         </View>
@@ -333,40 +333,40 @@ function SecAction({ icon, label, onPress, testID, busy }: any) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 12 },
-  title: { flex: 1, color: theme.color.onSurface, fontSize: 17, fontWeight: '700' },
-  playerWrap: { alignSelf: 'center', borderRadius: theme.radius.lg, overflow: 'hidden', backgroundColor: '#000' },
+  title: { fontFamily: theme.font.textBold, flex: 1, color: theme.color.onSurface, fontSize: theme.size.lg },
+  playerWrap: { alignSelf: 'center', borderRadius: theme.radius.lg, overflow: 'hidden', backgroundColor: theme.color.black },
   playerTopBar: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
   playerBadge: { paddingHorizontal: 10, height: 28, borderRadius: theme.radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  playerBadgeText: { color: '#fff', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  playerBadgeText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.sm, letterSpacing: 1 },
   fsBtn: { width: 34, height: 34, borderRadius: 17, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   metaCard: { marginHorizontal: 20, marginTop: 20, padding: 18, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
-  metaHead: { color: theme.color.onSurface, fontSize: 22, fontWeight: '800', letterSpacing: -0.6 },
-  metaBlurb: { color: theme.color.onSurface2, marginTop: 6, fontSize: 13, lineHeight: 18 },
+  metaHead: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -0.6 },
+  metaBlurb: { fontFamily: theme.font.text, color: theme.color.onSurface2, marginTop: 6, fontSize: theme.size.base, lineHeight: 18 },
   metaGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 14, marginHorizontal: -6 },
   editVideoCta: { marginHorizontal: 20, marginTop: 14, minHeight: 72, padding: 14, borderRadius: theme.radius.lg, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  editVideoIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
-  editVideoTitle: { color: '#fff', fontSize: 15, fontWeight: '800' },
-  editVideoSubtitle: { color: 'rgba(255,255,255,0.82)', fontSize: 11, marginTop: 3 },
+  editVideoIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: theme.color.glassStrong, alignItems: 'center', justifyContent: 'center' },
+  editVideoTitle: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
+  editVideoSubtitle: { fontFamily: theme.font.text, color: theme.color.onVideo, fontSize: theme.size.sm, marginTop: 3 },
   mc: { width: '33.333%', paddingHorizontal: 6, marginBottom: 10 },
-  mcLabel: { color: theme.color.onSurface3, fontSize: 10, letterSpacing: 0.5, textTransform: 'uppercase' },
-  mcVal: { color: theme.color.onSurface, fontSize: 13, fontWeight: '700', marginTop: 3, textTransform: 'capitalize' },
+  mcLabel: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, letterSpacing: 0.5, textTransform: 'uppercase' },
+  mcVal: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base, marginTop: 3, textTransform: 'capitalize' },
   actionsWrap: { paddingHorizontal: 20, marginTop: 20 },
   actionRow: { flexDirection: 'row', gap: 10 },
   bigAct: { flex: 1, aspectRatio: 1, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  bigActText: { color: theme.color.onSurface, fontSize: 12, fontWeight: '600' },
-  secTitle: { color: theme.color.onSurface3, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10, marginLeft: 4 },
+  bigActText: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.sm },
+  secTitle: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10, marginLeft: 4 },
   secRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   secAct: { minWidth: '48%', flexGrow: 1, height: 52, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
-  secActText: { color: theme.color.onSurface, fontWeight: '600', fontSize: 13, flex: 1 },
+  secActText: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base, flex: 1 },
   rebuildOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  rebuildText: { color: theme.color.onSurface, fontWeight: '700' },
-  actionError: { color: theme.color.error, marginBottom: 14, textAlign: 'center' },
+  rebuildText: { fontFamily: theme.font.textBold, color: theme.color.onSurface },
+  actionError: { fontFamily: theme.font.text, color: theme.color.error, marginBottom: 14, textAlign: 'center' },
   errorBack: { marginTop: 18, height: 48, paddingHorizontal: 24, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
-  fsClose: { margin: 12, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
-  sheetRoot: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
+  fsClose: { margin: 12, width: 44, height: 44, borderRadius: 22, backgroundColor: theme.color.scrim, alignItems: 'center', justifyContent: 'center' },
+  sheetRoot: { flex: 1, justifyContent: 'flex-end', backgroundColor: theme.color.scrim },
   sheet: { backgroundColor: theme.color.surface2, borderTopLeftRadius: theme.radius.xl, borderTopRightRadius: theme.radius.xl, padding: 20, paddingBottom: 40 },
   sheetHandle: { alignSelf: 'center', width: 46, height: 4, borderRadius: 2, backgroundColor: theme.color.onSurface3, marginBottom: 16 },
-  sheetTitle: { color: theme.color.onSurface, fontSize: 18, fontWeight: '700', marginBottom: 12 },
+  sheetTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginBottom: 12 },
   sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderTopWidth: 0.5, borderTopColor: theme.color.divider },
-  sheetLabel: { flex: 1, color: theme.color.onSurface, fontWeight: '600' },
+  sheetLabel: { fontFamily: theme.font.textBold, flex: 1, color: theme.color.onSurface },
 });

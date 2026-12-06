@@ -49,7 +49,7 @@ export default function Projects() {
         <View style={styles.header}>
           <Text style={styles.title}>{t('all_projects')}</Text>
           <Pressable style={styles.newBtn} onPress={() => router.push('/project/new')} testID="projects-new-button">
-            <Ionicons name="add" size={20} color="#fff" />
+            <Ionicons name="add" size={20} color={theme.color.white} />
           </Pressable>
         </View>
         {loading ? (
@@ -134,7 +134,7 @@ export default function Projects() {
                 disabled={deleting}
                 accessibilityRole="button"
                 testID="confirm-delete-project">
-                {deleting ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmDeleteText}>{t('delete_project_action')}</Text>}
+                {deleting ? <ActivityIndicator color={theme.color.white} /> : <Text style={styles.confirmDeleteText}>{t('delete_project_action')}</Text>}
               </Pressable>
             </View>
           </View>
@@ -147,10 +147,10 @@ export default function Projects() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12 },
-  title: { flex: 1, color: theme.color.onSurface, fontSize: 28, fontWeight: '700', letterSpacing: -0.8 },
+  title: { fontFamily: theme.font.display, flex: 1, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -0.8 },
   newBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
   empty: { padding: 40, alignItems: 'center', gap: 12, marginTop: 40 },
-  emptyText: { color: theme.color.onSurface2 },
+  emptyText: { fontFamily: theme.font.text, color: theme.color.onSurface2 },
   card: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     backgroundColor: theme.color.surface2, borderRadius: theme.radius.md,
@@ -158,39 +158,39 @@ const styles = StyleSheet.create({
   },
   cardMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   deleteButton: {
-    width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(239,68,68,0.10)',
+    width: 40, height: 40, borderRadius: 12, backgroundColor: theme.color.errorTint,
     alignItems: 'center', justifyContent: 'center',
   },
   thumb: {
     width: 64, height: 64, borderRadius: 10, backgroundColor: theme.color.surface3,
     alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
   },
-  name: { color: theme.color.onSurface, fontWeight: '600', fontSize: 15 },
-  meta: { color: theme.color.onSurface3, fontSize: 12, marginTop: 3, textTransform: 'capitalize' },
+  name: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg },
+  meta: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, marginTop: 3, textTransform: 'capitalize' },
   badge: {
     alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 8, paddingVertical: 2,
     borderRadius: theme.radius.pill, backgroundColor: theme.color.brandTint,
   },
-  badgeText: { color: theme.color.brand, fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
+  badgeText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, textTransform: 'uppercase', letterSpacing: 1 },
   modalBackdrop: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', justifyContent: 'center', alignItems: 'center', padding: 24,
+    flex: 1, backgroundColor: theme.color.scrimStrong, justifyContent: 'center', alignItems: 'center', padding: 24,
   },
   confirmCard: {
     width: '100%', maxWidth: 420, borderRadius: theme.radius.lg, padding: 24,
     backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border,
   },
   deleteIcon: {
-    width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(239,68,68,0.12)',
+    width: 44, height: 44, borderRadius: 14, backgroundColor: theme.color.errorTint,
     alignItems: 'center', justifyContent: 'center', marginBottom: 16,
   },
-  confirmTitle: { color: theme.color.onSurface, fontSize: 20, fontWeight: '700' },
-  confirmCopy: { color: theme.color.onSurface2, fontSize: 14, lineHeight: 21, marginTop: 8 },
-  deleteError: { color: theme.color.error, fontSize: 13, lineHeight: 19, marginTop: 12 },
+  confirmTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl },
+  confirmCopy: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, lineHeight: 21, marginTop: 8 },
+  deleteError: { fontFamily: theme.font.text, color: theme.color.error, fontSize: theme.size.base, lineHeight: 19, marginTop: 12 },
   confirmActions: { flexDirection: 'row', gap: 10, marginTop: 24 },
   actionButton: { flex: 1, minHeight: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   cancelButton: { backgroundColor: theme.color.surface3 },
-  cancelText: { color: theme.color.onSurface, fontSize: 14, fontWeight: '600' },
+  cancelText: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base },
   confirmDeleteButton: { backgroundColor: theme.color.error },
-  confirmDeleteText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  confirmDeleteText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.base },
   disabledButton: { opacity: 0.65 },
 });

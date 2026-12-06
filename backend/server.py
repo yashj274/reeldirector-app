@@ -169,6 +169,40 @@ class CaptionEditIn(BaseModel):
     size: str = "medium"
     font: str = "sans"
 
+class SegmentIn(BaseModel):
+    """One piece of the main video track (CapCut-style editor). Order = render order."""
+    shot_index: int
+    trim_start_seconds: float  # in the source clip
+    trim_end_seconds: float  # in the source clip
+    playback_rate: float = 1.0
+    volume: float = 1.0  # this segment's own clip audio level, 0-1
+    filter_preset: str = "original"
+    brightness: float = 0.0
+
+
+class TextItemIn(BaseModel):
+    """A timed text item on the final reel timeline (after speed changes)."""
+    kind: str = "title"  # title | caption
+    text: str
+    start: float
+    duration: float
+    font: str = "inter"
+    size: str = "medium"
+    color: str = "white"
+    x: float = 50.0  # centre, % of frame width
+    y: float = 84.0  # centre, % of frame height
+    animation: str = "fade"
+
+
+class AudioItemIn(BaseModel):
+    """Placement of the project's soundtrack or voiceover on the reel timeline."""
+    role: str  # music | voiceover
+    start: float = 0.0
+    duration: Optional[float] = None  # None = until the reel ends
+    in_point: float = 0.0  # offset into the audio file
+    volume: float = 1.0
+
+
 class ExportIn(BaseModel):
     project_id: Optional[str] = None  # taken from URL path; body-optional
     aspect_ratio: str = "9:16"  # 9:16, 1:1, 16:9
@@ -193,6 +227,11 @@ class ExportIn(BaseModel):
     original_volume: float = 0.8
     voiceover_volume: float = 1.0
     captions_enabled: bool = False
+    # New editor: when present these replace clip_order/clip_edits/clip_splits and
+    # title_text/caption_edits respectively. Older clients never send them.
+    segments: Optional[List[SegmentIn]] = None
+    text_items: Optional[List[TextItemIn]] = None
+    audio_items: Optional[List[AudioItemIn]] = None  # replaces music_volume/voiceover_volume
 
 
 class AutoEditIn(BaseModel):
@@ -604,7 +643,12 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
                       title_size: str = "medium", music_volume: float = 0.25,
                       original_volume: float = 0.8, voiceover_file: Optional[Path] = None,
                       voiceover_volume: float = 1.0, title_animation: str = "none",
-                      overlays: Optional[List[Dict[str, Any]]] = None) -> None:
+                      overlays: Optional[List[Dict[str, Any]]] = None,
+                      text_items: Optional[List[Dict[str, Any]]] = None,
+                      music_timing: Optional[Dict[str, float]] = None,
+                      voiceover_timing: Optional[Dict[str, float]] = None) -> None:
+    """text_items replace the legacy title; *_timing place music/voiceover on the timeline
+    ({start, duration, in_point}) instead of starting both at 0 and running to the end."""
     ffmpeg = _ffmpeg_executable()
     command = [ffmpeg, "-y", "-filter_threads", "1", "-filter_complex_threads", "1",
                "-f", "concat", "-safe", "0", "-i", str(concat_file)]
@@ -645,7 +689,13 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
                      f"enable='between(t,{start:.3f},{end:.3f})':shortest=1[overlay{index}]")
         video_label = f"overlay{index}"
         next_input += 1
-    if title_text.strip():
+    if text_items:
+        text_file = concat_file.parent / "text.ass"
+        render_text.write_text_items(text_file, width, height, text_items)
+        graph.append(f"[{video_label}]ass=filename='{_escape_filter_path(text_file)}':"
+                     f"fontsdir='{_escape_filter_path(render_text.FONT_DIR)}'[title]")
+        video_label = "title"
+    elif title_text.strip():
         title_file = concat_file.parent / "title.ass"
         render_text.write_title(title_file, width, height, title_text.strip()[:80], title_font,
                                 title_size, title_color, title_position, title_animation)
@@ -667,12 +717,12 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
         audio_labels = ["[original]"]
         if mix_music:
             command.extend(["-stream_loop", "-1", "-i", str(soundtrack_file)])
-            graph.append(f"[{next_input}:a]volume={music_volume:.3f}[music]")
+            graph.append(f"[{next_input}:a]{_audio_timing_filter(music_timing)}volume={music_volume:.3f}[music]")
             audio_labels.append("[music]")
             next_input += 1
         if mix_voiceover:
             command.extend(["-i", str(voiceover_file)])
-            graph.append(f"[{next_input}:a]volume={voiceover_volume:.3f}[voiceover]")
+            graph.append(f"[{next_input}:a]{_audio_timing_filter(voiceover_timing)}volume={voiceover_volume:.3f}[voiceover]")
             audio_labels.append("[voiceover]")
         graph.append(f"{''.join(audio_labels)}amix=inputs={len(audio_labels)}:duration=first:"
                      "dropout_transition=0:normalize=0,alimiter=limit=0.95:level=0[aout]")
@@ -687,6 +737,15 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
                     "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(output_file)])
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                    timeout=600, cwd=concat_file.parent)
+
+
+def _audio_timing_filter(timing: Optional[Dict[str, float]]) -> str:
+    """Trim an audio input to [in_point, in_point+duration] and delay it to its timeline start."""
+    if not timing:
+        return ""
+    delay_ms = round(float(timing.get("start", 0)) * 1000)
+    return (f"atrim=start={float(timing.get('in_point', 0)):.3f},asetpts=PTS-STARTPTS,"
+            f"atrim=duration={float(timing['duration']):.3f},adelay={delay_ms}:all=1,")
 
 
 def _run_video_remux(concat_file: Path, output_file: Path) -> None:
@@ -2496,7 +2555,12 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
                                   normalized_edits: Dict[int, Dict[str, Any]],
                                   normalized_splits: Dict[int, List[float]],
                                   normalized_captions: Dict[int, Dict[str, Any]],
-                                  voiceover_path: Optional[str]) -> Dict[str, Any]:
+                                  voiceover_path: Optional[str], *,
+                                  segment_plan: Optional[List[Dict[str, Any]]] = None,
+                                  text_plan: Optional[List[Dict[str, Any]]] = None,
+                                  audio_timing: Optional[Dict[str, Dict[str, float]]] = None) -> Dict[str, Any]:
+    """segment_plan/text_plan/audio_timing come from the new editor (see _export_project);
+    when absent the legacy per-shot edits, captions and title are used."""
     if not CREATOMATE_API_KEY:
         raise HTTPException(503, "Creatomate is not configured yet. Add CREATOMATE_API_KEY to the backend environment.")
     active = doc.get("creatomate_render_job") or {}
@@ -2521,7 +2585,58 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         "fast_pace": ("contrast", 12, None),
     }
     cursor = 0.0
-    for index, clip in enumerate(clips):
+    title_colors = {"white": "#ffffff", "gold": "#F5C869", "pink": "#E0115F", "black": "#101114"}
+    caption_sizes = {"small": "3.4 vmin", "medium": "4.6 vmin", "large": "6.2 vmin"}
+    for index, plan in enumerate(segment_plan or []):
+        shot = plan["shot_index"]
+        speed = plan["playback_rate"]
+        source_span = plan["trim_end_seconds"] - plan["trim_start_seconds"]
+        duration = source_span / speed
+        chosen_filter = plan["filter_preset"] if plan["filter_preset"] != "original" else editing_style
+        color_filter, color_filter_value, color_overlay = filter_specs.get(chosen_filter, (None, None, None))
+        video = {"name": f"Segment-{index + 1}", "type": "video", "track": 3,
+                 "time": round(cursor, 3), "duration": round(duration, 3),
+                 "source": await signed_media_url(plan["clip"]["video_storage_path"]),
+                 "trim_start": round(plan["trim_start_seconds"], 3), "trim_duration": round(source_span, 3),
+                 "speed": f"{speed * 100:.1f}%", "volume": f"{plan['volume'] * body.original_volume * 100:.1f}%",
+                 "fit": "contain" if body.fit_mode == "fit" else "cover"}
+        if color_filter:
+            video["color_filter"] = color_filter
+            video["color_filter_value"] = color_filter_value
+        if color_overlay:
+            video["color_overlay"] = color_overlay
+        if abs(plan["brightness"]) >= 0.01:
+            video["color_overlay"] = (f"rgba({'255,255,255' if plan['brightness'] > 0 else '0,0,0'},"
+                                      f"{min(0.45, abs(plan['brightness'])):.3f})")
+        elements.append(video)
+        shot_text = str(storyboard[shot].get("on_screen_text") or "").strip() if 0 <= shot < len(storyboard) else ""
+        caption = plan.get("caption")
+        if text_plan is None and body.captions_enabled and shot_text and caption:
+            cap_start, cap_end = caption["start_seconds"], min(duration, caption["end_seconds"])
+            if cap_end > cap_start:
+                elements.append({
+                    "name": f"Caption-{index + 1}", "type": "text", "track": 5,
+                    "time": round(cursor + cap_start, 3), "duration": round(cap_end - cap_start, 3),
+                    "text": shot_text[:180], "x": f"{caption['position_x']:.2f}%",
+                    "y": f"{caption['position_y']:.2f}%", "x_anchor": "50%", "y_anchor": "50%",
+                    "width": "92%", "height": "14%", "x_alignment": "50%", "y_alignment": "50%",
+                    "font_family": font_families.get(caption["font"], "Inter"), "font_weight": 700,
+                    "font_size": caption_sizes.get(caption["size"], "4.6 vmin"),
+                    "fill_color": "#FFFFFF", "background_color": "rgba(0,0,0,0.62)",
+                    "background_x_padding": "8%", "background_y_padding": "8%",
+                })
+        if body.show_shot_titles:
+            shot_title = storyboard[shot].get("title") if 0 <= shot < len(storyboard) else f"Shot {shot + 1}"
+            elements.append({
+                "name": f"Shot-Title-{index + 1}", "type": "text", "track": 6,
+                "time": round(cursor, 3), "duration": min(duration, 2.8), "text": str(shot_title)[:90],
+                "x": "7%", "y": "84%", "width": "86%", "height": "10%",
+                "font_family": "Montserrat", "font_weight": "700", "font_size": "5 vmin",
+                "fill_color": "#ffffff", "background_color": "rgba(0,0,0,0.55)",
+                "background_x_padding": "8%", "background_y_padding": "15%",
+            })
+        cursor += duration
+    for index, clip in enumerate(clips if segment_plan is None else []):
         shot = int(clip.get("shot_index", index))
         source_duration = max(0.1, float(clip.get("duration_seconds") or 5))
         edit = normalized_edits.get(shot, {})
@@ -2599,18 +2714,60 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
             "border_radius": f"{max(0, float(frame.get('radius', 18))):.1f} px",
             "stroke_color": "#ffffff", "stroke_width": "0.35 vmin",
         })
-    if soundtrack_path:
+    if soundtrack_path and audio_timing is not None and "music" in audio_timing:
+        timing = audio_timing["music"]
+        elements.append({"name": "Soundtrack", "type": "audio", "track": 1,
+                         "time": round(timing["start"], 3), "duration": round(timing["duration"], 3),
+                         "source": await signed_media_url(soundtrack_path), "trim_start": round(timing["in_point"], 3),
+                         "loop": True, "volume": f"{timing['volume'] * 100:.1f}%", "audio_fade_in": 0.4,
+                         "audio_fade_out": min(1.5, timing["duration"] / 4)})
+    elif soundtrack_path and audio_timing is None:
         music_url = await signed_media_url(soundtrack_path)
         elements.append({"name": "Soundtrack", "type": "audio", "track": 1,
                          "time": 0, "duration": cursor, "source": music_url,
                          "loop": True, "volume": f"{body.music_volume * 100:.1f}%", "audio_fade_in": 0.4,
                          "audio_fade_out": min(1.5, cursor / 4)})
-    if voiceover_path:
+    if voiceover_path and audio_timing is not None and "voiceover" in audio_timing:
+        timing = audio_timing["voiceover"]
+        elements.append({"name": "Voiceover", "type": "audio", "track": 2,
+                         "time": round(timing["start"], 3), "duration": round(timing["duration"], 3),
+                         "source": await signed_media_url(voiceover_path), "trim_start": round(timing["in_point"], 3),
+                         "volume": f"{timing['volume'] * 100:.1f}%"})
+    elif voiceover_path and audio_timing is None:
         voice_url = await signed_media_url(voiceover_path)
         elements.append({"name": "Voiceover", "type": "audio", "track": 2, "time": 0,
                          "duration": cursor, "source": voice_url,
                          "volume": f"{body.voiceover_volume * 100:.1f}%"})
-    if body.title_text.strip():
+    text_animations = {
+        "fade": {"type": "fade"}, "pop": {"type": "scale", "start_scale": "60%", "easing": "back-out"},
+        "slide-up": {"type": "text-slide", "direction": "up", "scope": "element"},
+        "typewriter": {"type": "text-typewriter"},
+        "word-by-word": {"type": "text-appear", "split": "word", "scope": "split-clip"},
+    }
+    for index, item in enumerate(text_plan or []):
+        duration = item["end"] - item["start"]
+        if item["kind"] == "caption":
+            element = {"width": "92%", "height": "14%", "font_weight": 700,
+                       "font_size": caption_sizes.get(item["size"], "4.6 vmin"),
+                       "background_color": "rgba(255,255,255,0.75)" if item["color"] == "black" else "rgba(0,0,0,0.62)",
+                       "background_x_padding": "8%", "background_y_padding": "8%"}
+        else:
+            element = {"width": "90%", "height": "20%",
+                       "font_weight": 400 if item["font"] in {"playfair", "fraunces", "dm-serif", "caveat"} else 700,
+                       "font_size": {"small": "4.2 vmin", "medium": "5.8 vmin", "large": "7.4 vmin"}.get(item["size"], "5.8 vmin"),
+                       "background_color": "rgba(255,255,255,0.75)" if item["color"] == "black" else "rgba(0,0,0,0.28)",
+                       "background_x_padding": "8%", "background_y_padding": "12%"}
+        element.update({
+            "name": f"Text-{index + 1}", "type": "text", "track": 7 + index,
+            "time": round(item["start"], 3), "duration": round(duration, 3), "text": item["text"],
+            "x": f"{item['x']:.2f}%", "y": f"{item['y']:.2f}%", "x_anchor": "50%", "y_anchor": "50%",
+            "x_alignment": "50%", "y_alignment": "50%", "font_family": font_families.get(item["font"], "Inter"),
+            "fill_color": title_colors.get(item["color"], "#ffffff"),
+        })
+        if item["animation"] in text_animations:
+            element["animations"] = [{"time": 0, "duration": min(0.45, duration), **text_animations[item["animation"]]}]
+        elements.append(element)
+    if body.title_text.strip() and text_plan is None:
         title_color = {"white": "#ffffff", "gold": "#F5C869", "pink": "#E0115F", "black": "#101114"}.get(body.title_color, "#ffffff")
         title_y = {"top": "15%", "center": "50%", "bottom": "84%"}.get(body.title_position, "84%")
         title = {"name": "Main-Title", "type": "text", "track": 6, "time": 0,
@@ -2950,14 +3107,31 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
 
     clip_edits = {edit.shot_index: edit for edit in body.clip_edits}
     caption_edits = {edit.shot_index: edit for edit in body.caption_edits}
+    use_segments = body.segments is not None
+    use_text_items = body.text_items is not None
     clips = sorted(doc.get("clips", []), key=lambda clip: clip.get("shot_index", 0))
-    clips = [clip for clip in clips if clip.get("video_storage_path")
-             and clip_edits.get(int(clip.get("shot_index", -1)), ClipEditIn(
-                 shot_index=int(clip.get("shot_index", -1)))).included]
+    if use_segments:
+        # New editor: the segment list is the timeline; `included` and clip_order do not apply.
+        recorded = {int(clip.get("shot_index", -1)): clip for clip in clips if clip.get("video_storage_path")}
+        if not body.segments:
+            raise HTTPException(400, "Add at least one clip to the timeline before exporting.")
+        if len(body.segments) > 100:
+            raise HTTPException(400, "Keep this reel to at most 100 clips on the timeline.")
+        clips = []
+        for number, segment in enumerate(body.segments, start=1):
+            clip = recorded.get(segment.shot_index)
+            if clip is None:
+                raise HTTPException(400, f"Clip {number} on the timeline uses a shot that has no recorded video.")
+            if not any(clip is chosen for chosen in clips):
+                clips.append(clip)
+    else:
+        clips = [clip for clip in clips if clip.get("video_storage_path")
+                 and clip_edits.get(int(clip.get("shot_index", -1)), ClipEditIn(
+                     shot_index=int(clip.get("shot_index", -1)))).included]
     if not clips:
         raise HTTPException(400, "Record at least one video clip before exporting.")
 
-    if body.clip_order:
+    if body.clip_order and not use_segments:
         ordered_clips = []
         remaining = list(clips)
         for requested_shot in body.clip_order:
@@ -2972,7 +3146,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     storyboard_by_shot = {
         index: shot for index, shot in enumerate(doc.get("storyboard") or []) if isinstance(shot, dict)
     }
-    captions_applied = body.captions_enabled and any(
+    captions_applied = not use_text_items and body.captions_enabled and any(
         str(storyboard_by_shot.get(int(clip.get("shot_index", -1)), {}).get("on_screen_text") or "").strip()
         for clip in clips
     )
@@ -3007,7 +3181,9 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     normalized_edits: Dict[int, Dict[str, Any]] = {}
     normalized_splits: Dict[int, List[float]] = {}
     normalized_captions: Dict[int, Dict[str, Any]] = {}
-    for clip in clips:
+    supported_fonts = {"sans", "serif", "mono", "bold", "condensed", "serif_bold", "inter", "montserrat", "space-grotesk",
+                       "bebas", "anton", "archivo-black", "fraunces", "playfair", "dm-serif", "caveat", "marker"}
+    for clip in ([] if use_segments else clips):
         shot_index = int(clip.get("shot_index", -1))
         edit = clip_edits.get(shot_index, ClipEditIn(shot_index=shot_index))
         duration_seconds = max(0.0, float(clip.get("duration_seconds") or 0))
@@ -3071,6 +3247,122 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
             "font": caption_font,
         }
 
+    # One plan entry per rendered piece, in timeline order. Legacy exports expand each
+    # shot's splits here; the new editor sends its segments directly.
+    segment_plan: List[Dict[str, Any]] = []
+    if use_segments:
+        clip_by_shot = {int(clip.get("shot_index", -1)): clip for clip in clips}
+        for number, segment in enumerate(body.segments, start=1):
+            clip = clip_by_shot[segment.shot_index]
+            label = f"Clip {number} on the timeline"
+            start, end = float(segment.trim_start_seconds), float(segment.trim_end_seconds)
+            rate, volume = float(segment.playback_rate), float(segment.volume)
+            brightness = float(segment.brightness)
+            if not all(math.isfinite(value) for value in (start, end, rate, volume, brightness)):
+                raise HTTPException(400, f"{label} has an invalid number.")
+            if start < 0:
+                raise HTTPException(400, f"{label} has an invalid trim start.")
+            if end <= start + 0.1:
+                raise HTTPException(400, f"{label} needs at least 0.1 seconds between its in and out points.")
+            source_duration = max(0.0, float(clip.get("duration_seconds") or 0))
+            if source_duration and end > source_duration + 0.5:
+                raise HTTPException(400, f"{label} ends beyond the saved clip duration.")
+            if rate not in {0.5, 0.75, 1.0, 1.25, 1.5, 2.0}:
+                raise HTTPException(400, f"{label} has an unsupported playback speed.")
+            if not 0 <= volume <= 1:
+                raise HTTPException(400, f"{label} volume must be between 0 and 100 percent.")
+            if segment.filter_preset not in supported_clip_filters:
+                raise HTTPException(400, f"{label} has an unsupported filter.")
+            segment_plan.append({
+                "clip": clip, "shot_index": segment.shot_index,
+                "trim_start_seconds": start, "trim_end_seconds": end,
+                "playback_rate": rate, "volume": volume,
+                "filter_preset": segment.filter_preset,
+                "brightness": max(-0.5, min(0.5, brightness)),
+                # Legacy per-shot captions (only used without text_items) start at the segment's start.
+                "caption_offset": 0.0, "caption": None,
+            })
+        if body.captions_enabled and not use_text_items:
+            for plan in segment_plan:
+                caption = caption_edits.get(plan["shot_index"])
+                segment_duration = (plan["trim_end_seconds"] - plan["trim_start_seconds"]) / plan["playback_rate"]
+                caption_start = float(caption.start_seconds) if caption else 0.0
+                caption_end = (float(caption.end_seconds) if caption and caption.end_seconds is not None
+                               else segment_duration)
+                position_x = float(caption.position_x) if caption else 50.0
+                position_y = float(caption.position_y) if caption else 84.0
+                if any(not math.isfinite(value) for value in (caption_start, caption_end, position_x, position_y)):
+                    raise HTTPException(400, f"Shot {plan['shot_index'] + 1} has invalid caption settings.")
+                if not 0 <= position_x <= 100 or not 0 <= position_y <= 100:
+                    raise HTTPException(400, f"Shot {plan['shot_index'] + 1} caption position is outside the video frame.")
+                if caption and caption.size not in {"small", "medium", "large"}:
+                    raise HTTPException(400, "Choose a supported caption size.")
+                if caption and caption.font not in supported_fonts:
+                    raise HTTPException(400, "Choose a supported caption font.")
+                plan["caption"] = {
+                    "start_seconds": max(0.0, caption_start),
+                    "end_seconds": min(segment_duration, caption_end),
+                    "position_x": position_x, "position_y": position_y,
+                    "size": caption.size if caption else "medium",
+                    "font": caption.font if caption else "sans",
+                }
+    else:
+        for clip in clips:
+            shot_index = int(clip.get("shot_index", -1))
+            edit = normalized_edits.get(shot_index, {})
+            start = edit.get("trim_start_seconds", 0)
+            end = edit.get("trim_end_seconds") or float(clip.get("duration_seconds") or start)
+            cuts = [start, *normalized_splits.get(shot_index, []), end]
+            for segment_start, segment_end in zip(cuts, cuts[1:]):
+                segment_plan.append({
+                    "clip": clip, "shot_index": shot_index,
+                    "trim_start_seconds": segment_start, "trim_end_seconds": segment_end,
+                    "playback_rate": edit.get("playback_rate", 1), "volume": 1.0,
+                    "filter_preset": edit.get("filter_preset", "original"),
+                    "brightness": edit.get("brightness", clip.get("brightness", 0)),
+                    "caption_offset": (segment_start - edit.get("trim_start_seconds", 0)) / edit.get("playback_rate", 1),
+                    "caption": normalized_captions.get(shot_index, {}),
+                })
+    reel_duration = sum(
+        (plan["trim_end_seconds"] - plan["trim_start_seconds"]) / plan["playback_rate"] for plan in segment_plan
+    )
+
+    text_plan: Optional[List[Dict[str, Any]]] = None
+    if use_text_items:
+        if len(body.text_items) > 30:
+            raise HTTPException(400, "Keep this reel to at most 30 text items.")
+        text_plan = []
+        for number, item in enumerate(body.text_items, start=1):
+            text = re.sub(r"\s+", " ", item.text or "").strip()[:180]
+            if not text:
+                continue
+            label = f"Text {number}"
+            numbers = (float(item.start), float(item.duration), float(item.x), float(item.y))
+            if not all(math.isfinite(value) for value in numbers):
+                raise HTTPException(400, f"{label} has an invalid number.")
+            if item.start < 0 or item.duration <= 0.1:
+                raise HTTPException(400, f"{label} needs a start time and at least 0.1 seconds on screen.")
+            if not 0 <= item.x <= 100 or not 0 <= item.y <= 100:
+                raise HTTPException(400, f"{label} is positioned outside the video frame.")
+            if item.kind not in {"title", "caption"}:
+                raise HTTPException(400, f"{label} must be a title or a caption.")
+            if item.font not in supported_fonts:
+                raise HTTPException(400, "Choose a supported text font.")
+            if item.size not in {"small", "medium", "large"}:
+                raise HTTPException(400, "Choose a supported text size.")
+            if item.color not in {"white", "gold", "pink", "black"}:
+                raise HTTPException(400, "Choose a supported text color.")
+            if item.animation not in render_text.TEXT_ANIMATIONS:
+                raise HTTPException(400, "Choose a supported text animation.")
+            end = min(float(item.start) + float(item.duration), reel_duration)
+            if end - float(item.start) < 0.05:
+                continue  # Starts after the reel ends.
+            text_plan.append({
+                "kind": item.kind, "text": text, "start": float(item.start), "end": end,
+                "font": item.font, "size": item.size, "color": item.color,
+                "x": float(item.x), "y": float(item.y), "animation": item.animation,
+            })
+
     if body.title_font not in {"sans", "serif", "mono", "bold", "condensed", "serif_bold", "inter", "montserrat", "space-grotesk", "bebas", "anton", "archivo-black", "fraunces", "playfair", "dm-serif", "caveat", "marker"}:
         raise HTTPException(400, "Choose a supported title font.")
     if body.title_animation not in {"none", "fade", "pop", "slide-up", "typewriter", "word-by-word"}:
@@ -3084,7 +3376,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     if (not 0 <= body.music_volume <= 1 or not 0 <= body.original_volume <= 1
             or not 0 <= body.voiceover_volume <= 1):
         raise HTTPException(400, "Audio levels must be between 0 and 100 percent.")
-    title_text = re.sub(r"\s+", " ", body.title_text or "").strip()[:80]
+    title_text = "" if use_text_items else re.sub(r"\s+", " ", body.title_text or "").strip()[:80]
 
     style = doc.get("style", "cinematic")
     blurb = f"Your reel '{doc['title']}' is ready to share."
@@ -3112,7 +3404,40 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     voiceover_path = voiceover.get("storage_path")
     if voiceover_path and not is_project_media_path(voiceover_path, expected_prefix):
         raise HTTPException(400, "The voiceover is not stored in this project.")
-    remux_after_normalizing = not title_text and not soundtrack_path and not voiceover_path and not broll_items(doc)
+    music_volume, voiceover_volume = body.music_volume, body.voiceover_volume
+    # role -> {start, duration, in_point, volume} on the final timeline (new editor only).
+    audio_timing: Dict[str, Dict[str, float]] = {}
+    if body.audio_items is not None:
+        for number, item in enumerate(body.audio_items, start=1):
+            if item.role not in {"music", "voiceover"}:
+                raise HTTPException(400, f"Audio item {number} must be music or a voiceover.")
+            if item.role in audio_timing:
+                raise HTTPException(400, "Use at most one music item and one voiceover item.")
+            numbers = [float(item.start), float(item.in_point), float(item.volume)]
+            if item.duration is not None:
+                numbers.append(float(item.duration))
+            if not all(math.isfinite(value) and value >= 0 for value in numbers):
+                raise HTTPException(400, f"Audio item {number} has an invalid time or level.")
+            if not 0 <= item.volume <= 1:
+                raise HTTPException(400, "Audio levels must be between 0 and 100 percent.")
+            if item.duration is not None and item.duration <= 0.1:
+                raise HTTPException(400, f"Audio item {number} must play for at least 0.1 seconds.")
+            item_end = reel_duration if item.duration is None else min(reel_duration, item.start + item.duration)
+            audio_timing[item.role] = {"start": float(item.start), "duration": max(0.0, item_end - item.start),
+                                       "in_point": float(item.in_point), "volume": float(item.volume)}
+        # A role left out of audio_items (or starting after the reel ends) is not mixed.
+        if audio_timing.get("music", {}).get("duration", 0) < 0.05:
+            audio_timing.pop("music", None)
+            soundtrack_path = None
+        else:
+            music_volume = audio_timing["music"]["volume"]
+        if audio_timing.get("voiceover", {}).get("duration", 0) < 0.05:
+            audio_timing.pop("voiceover", None)
+            voiceover_path = None
+        else:
+            voiceover_volume = audio_timing["voiceover"]["volume"]
+    remux_after_normalizing = (not title_text and not text_plan and not soundtrack_path
+                               and not voiceover_path and not broll_items(doc))
 
     validate_broll(doc, expected_prefix)
     if body.render_provider == "creatomate":
@@ -3120,13 +3445,20 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
             pid, doc, clips, body, user["id"], expected_prefix, width, height,
             requested_style, soundtrack_path, soundtrack, normalized_edits,
             normalized_splits, normalized_captions, voiceover_path,
+            **({"segment_plan": segment_plan} if use_segments else {}),
+            **({"text_plan": text_plan} if use_text_items else {}),
+            **({"audio_timing": audio_timing} if body.audio_items is not None else {}),
         )
-    timeline_duration = sum(
-        ((edit.get("trim_end_seconds") or 0) - edit["trim_start_seconds"]) / edit["playback_rate"]
-        for edit in normalized_edits.values()
-    )
-    if timeline_duration <= 0 or timeline_duration > 600 or len(clips) > 100:
-        raise HTTPException(400, "Keep this reel between 0.1 seconds and 10 minutes, with at most 100 clips.")
+    if use_segments:
+        if reel_duration <= 0 or reel_duration > 600:
+            raise HTTPException(400, "Keep this reel between 0.1 seconds and 10 minutes, with at most 100 clips.")
+    else:
+        timeline_duration = sum(
+            ((edit.get("trim_end_seconds") or 0) - edit["trim_start_seconds"]) / edit["playback_rate"]
+            for edit in normalized_edits.values()
+        )
+        if timeline_duration <= 0 or timeline_duration > 600 or len(clips) > 100:
+            raise HTTPException(400, "Keep this reel between 0.1 seconds and 10 minutes, with at most 100 clips.")
     if job is None:
         return await render_jobs.enqueue(get_supabase(), doc, body.dict())
 
@@ -3134,21 +3466,15 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
         await render_jobs.report(get_supabase(), job, value, phase)
 
     started = time.monotonic()
-    render_segments: List[tuple] = []
-    for clip in clips:
-        shot_index = int(clip.get("shot_index", -1))
-        edit = normalized_edits.get(shot_index, {})
-        start = edit.get("trim_start_seconds", 0)
-        end = edit.get("trim_end_seconds") or float(clip.get("duration_seconds") or start)
-        cuts = [start, *normalized_splits.get(shot_index, []), end]
-        render_segments.extend((clip, segment_start, segment_end) for segment_start, segment_end in zip(cuts, cuts[1:]))
     try:
         with tempfile.TemporaryDirectory(prefix="reeldirector-export-") as temp_dir:
             temp = Path(temp_dir)
             local_clips: List[Path] = []
             source_clips: Dict[int, Path] = {}
             source_bytes = 0
-            for index, (clip, segment_start, segment_end) in enumerate(render_segments):
+            for index, plan in enumerate(segment_plan):
+                clip = plan["clip"]
+                segment_start, segment_end = plan["trim_start_seconds"], plan["trim_end_seconds"]
                 shot_index = int(clip.get("shot_index", -1))
                 source_clip = source_clips.get(shot_index)
                 if source_clip is None:
@@ -3164,36 +3490,36 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                         raise RuntimeError("A saved video clip is empty")
                     source_clips[shot_index] = source_clip
                 local_clip = temp / f"clip-{index}.mp4"
-                clip_edit = normalized_edits.get(shot_index, {})
                 shot = storyboard_by_shot.get(shot_index, {})
                 caption_text = re.sub(r"\s+", " ", str(shot.get("on_screen_text") or "")).strip()[:180]
-                caption_edit = normalized_captions.get(shot_index, {})
+                caption_edit = plan["caption"] or {}
                 caption_file = None
-                playback_rate = clip_edit.get("playback_rate", 1)
-                segment_offset = (segment_start - clip_edit.get("trim_start_seconds", 0)) / playback_rate
+                playback_rate = plan["playback_rate"]
+                segment_offset = plan["caption_offset"]
                 segment_duration = (segment_end - segment_start) / playback_rate
                 caption_start = max(0, caption_edit.get("start_seconds", 0) - segment_offset)
                 caption_end = min(segment_duration, caption_edit.get("end_seconds", segment_duration) - segment_offset)
-                if body.captions_enabled and caption_text and caption_end > caption_start:
+                if (body.captions_enabled and not use_text_items and caption_text
+                        and caption_end > caption_start):
                     caption_file = temp / f"caption-{index}.txt"
                     caption_file.write_text(caption_text, encoding="utf-8")
                 await asyncio.to_thread(
                     _normalize_video_clip, source_clip, local_clip, width, height, body.fps,
                     segment_start, segment_end,
-                    clip_edit.get("filter_preset", "original"), body.fit_mode,
-                    clip_edit.get("brightness", clip.get("brightness", 0)), caption_file,
+                    plan["filter_preset"], body.fit_mode,
+                    plan["brightness"], caption_file,
                     caption_start, caption_end,
                     caption_edit.get("position_x", 50), caption_edit.get("position_y", 84),
                     caption_edit.get("size", "medium"), caption_edit.get("font", "sans"),
-                    clip_edit.get("playback_rate", 1),
+                    playback_rate,
                     requested_style,
-                    body.original_volume if remux_after_normalizing else 1.0,
+                    plan["volume"] * (body.original_volume if remux_after_normalizing else 1.0),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")
                 local_clips.append(local_clip)
-                await progress(5 + round(65 * (index + 1) / len(render_segments)),
-                               f"Preparing clip {index + 1} of {len(render_segments)}")
+                await progress(5 + round(65 * (index + 1) / len(segment_plan)),
+                               f"Preparing clip {index + 1} of {len(segment_plan)}")
 
             concat_file = temp / "clips.txt"
             concat_file.write_text("".join(f"file '{path.name}'\n" for path in local_clips))
@@ -3233,8 +3559,11 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     _run_video_render, concat_file, output_file, width, height,
                     local_soundtrack, body.fps, "original", title_text, body.title_font,
                     body.title_position, body.title_color, body.title_size,
-                    body.music_volume, body.original_volume, local_voiceover, body.voiceover_volume,
+                    music_volume, body.original_volume, local_voiceover, voiceover_volume,
                     body.title_animation, overlays,
+                    **({"text_items": text_plan} if text_plan else {}),
+                    **({"music_timing": audio_timing.get("music"),
+                        "voiceover_timing": audio_timing.get("voiceover")} if audio_timing else {}),
                 )
             await progress(92, "Saving your finished video")
             export_path = f"{expected_prefix}exports/{uuid.uuid4()}.mp4"
@@ -3252,10 +3581,19 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
             raise HTTPException(400, "This export exceeds your storage limit. Choose 720p or shorten the reel, then retry.")
         raise HTTPException(502, "Could not render this reel. Your clips are safe; the worker will retry.")
 
-    duration = sum(
-        (segment_end - segment_start) / normalized_edits.get(int(clip.get("shot_index", -1)), {}).get("playback_rate", 1)
-        for clip, segment_start, segment_end in render_segments
-    )
+    duration = reel_duration
+    if use_segments:
+        clip_segments = [
+            {key: plan[key] for key in ("shot_index", "trim_start_seconds", "trim_end_seconds", "playback_rate",
+                                         "volume", "filter_preset", "brightness")}
+            for plan in segment_plan
+        ]
+    else:
+        clip_segments = [
+            {"shot_index": plan["shot_index"], "trim_start_seconds": plan["trim_start_seconds"],
+             "trim_end_seconds": plan["trim_end_seconds"], "playback_rate": plan["playback_rate"]}
+            for plan in segment_plan
+        ]
     export = {
         "url": url,
         "storage_path": export_path,
@@ -3274,21 +3612,18 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
         "title_font": body.title_font if title_text else None,
         "title_position": body.title_position if title_text else None,
         "clip_order": [int(clip.get("shot_index", -1)) for clip in clips],
-        "clip_segments": [
-            {"shot_index": int(clip.get("shot_index", -1)), "trim_start_seconds": segment_start,
-             "trim_end_seconds": segment_end,
-             "playback_rate": normalized_edits.get(int(clip.get("shot_index", -1)), {}).get("playback_rate", 1)}
-            for clip, segment_start, segment_end in render_segments
-        ],
+        "clip_segments": clip_segments,
         "clip_edits": [
             {"shot_index": int(clip.get("shot_index", -1)), **normalized_edits.get(int(clip.get("shot_index", -1)), {})}
             for clip in clips
         ],
-        "music_volume": body.music_volume,
+        "music_volume": music_volume,
         "original_volume": body.original_volume,
         "music": {"id": "uploaded-soundtrack", "title": soundtrack.get("title")} if soundtrack_path else None,
         "voiceover": {"title": voiceover.get("title")} if voiceover_path else None,
-        "captions": captions_applied,
+        "captions": (any(item["kind"] == "caption" for item in text_plan) if use_text_items
+                     else captions_applied),
+        **({"text_items": text_plan} if use_text_items else {}),
         "render_seconds": round(time.monotonic() - started, 1),
         "exported_at": datetime.now(timezone.utc).isoformat(),
     }

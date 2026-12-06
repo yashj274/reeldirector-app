@@ -36,7 +36,7 @@ export default function Templates() {
               testID={`templates-card-${item.id}`}
             >
               <Image source={{ uri: item.image }} style={StyleSheet.absoluteFill} contentFit="cover" />
-              <LinearGradient colors={['transparent', 'rgba(10,11,14,0.92)']} style={StyleSheet.absoluteFill} />
+              <LinearGradient colors={[theme.color.transparent, theme.color.glass]} style={StyleSheet.absoluteFill} />
               <View style={styles.tplText}>
                 <Text style={styles.tplName}>{t(`template_${item.id}`)}</Text>
                 <Text style={styles.tplMeta}>{t(`template_mood_${item.id}`)} · {item.duration}s</Text>
@@ -52,10 +52,10 @@ export default function Templates() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12 },
-  title: { color: theme.color.onSurface, fontSize: 28, fontWeight: '700', letterSpacing: -0.8 },
-  sub: { color: theme.color.onSurface2, fontSize: 14, marginTop: 4 },
+  title: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -0.8 },
+  sub: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, marginTop: 4 },
   tpl: { flex: 1, aspectRatio: 0.75, borderRadius: theme.radius.lg, overflow: 'hidden', backgroundColor: theme.color.surface2 },
   tplText: { position: 'absolute', bottom: 14, left: 14, right: 14 },
-  tplName: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  tplMeta: { color: 'rgba(255,255,255,0.75)', fontSize: 10, marginTop: 4, letterSpacing: 1, textTransform: 'uppercase' },
+  tplName: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
+  tplMeta: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.sm, marginTop: 4, letterSpacing: 1, textTransform: 'uppercase' },
 });

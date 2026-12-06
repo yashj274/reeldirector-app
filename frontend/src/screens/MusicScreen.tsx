@@ -147,9 +147,9 @@ export default function MusicPicker() {
             disabled={busy || !project}
             testID="music-apply"
           >
-            {busy ? <ActivityIndicator color="#fff" /> : (
+            {busy ? <ActivityIndicator color={theme.color.white} /> : (
               <>
-                <Ionicons name="checkmark" size={18} color="#fff" />
+                <Ionicons name="checkmark" size={18} color={theme.color.white} />
                 <Text style={styles.primaryText}>{t('apply_render_video')}</Text>
               </>
             )}
@@ -163,20 +163,20 @@ export default function MusicPicker() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
-  title: { flex: 1, textAlign: 'center', color: theme.color.onSurface, fontSize: 17, fontWeight: '700' },
+  title: { fontFamily: theme.font.textBold, flex: 1, textAlign: 'center', color: theme.color.onSurface, fontSize: theme.size.lg },
   content: { padding: 20 },
   card: { alignItems: 'center', padding: 24, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   musicIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.color.brandTint, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
-  heading: { color: theme.color.onSurface, fontSize: 18, fontWeight: '700', textAlign: 'center' },
-  subheading: { color: theme.color.onSurface2, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 8 },
+  heading: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, textAlign: 'center' },
+  subheading: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, lineHeight: 19, textAlign: 'center', marginTop: 8 },
   trackActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
   outlineButton: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: theme.radius.pill, paddingHorizontal: 14, height: 38, borderWidth: 1, borderColor: theme.color.border },
-  outlineText: { color: theme.color.onSurface, fontSize: 13, fontWeight: '600' },
+  outlineText: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base },
   chooseButton: { height: 54, borderRadius: theme.radius.md, marginTop: 16, backgroundColor: theme.color.brandTint, borderWidth: 1, borderColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  chooseText: { color: theme.color.brand, fontWeight: '700', fontSize: 15 },
-  note: { color: theme.color.onSurface3, lineHeight: 18, fontSize: 12, marginTop: 12, textAlign: 'center' },
-  error: { color: theme.color.error, marginTop: 16, textAlign: 'center' },
+  chooseText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.lg },
+  note: { fontFamily: theme.font.text, color: theme.color.onSurface3, lineHeight: 18, fontSize: theme.size.sm, marginTop: 12, textAlign: 'center' },
+  error: { fontFamily: theme.font.text, color: theme.color.error, marginTop: 16, textAlign: 'center' },
   footer: { position: 'absolute', left: 20, right: 20, bottom: 24 },
   primary: { height: 56, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  primaryText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  primaryText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
 });

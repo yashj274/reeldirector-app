@@ -983,7 +983,7 @@ export default function DirectorCamera() {
           'aria-label': t('live_camera'),
           style: {
             position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover',
-            display: 'block', backgroundColor: '#111',
+            display: 'block', backgroundColor: theme.color.black,
             transform: `${facing === 'front' ? 'scaleX(-1) ' : ''}${webDigitalZoomActive && webDigitalZoom > 1 ? `scale(${webDigitalZoom})` : ''}`.trim() || undefined,
             transformOrigin: 'center center',
             filter: `brightness(${Math.max(0.5, Math.min(1.5, 1 + brightness))})`,
@@ -1018,14 +1018,14 @@ export default function DirectorCamera() {
               onPress={() => { void openWebCamera(facing).catch((error: any) => setCameraError(error.message || 'Could not reopen the camera.')); }}
               testID="camera-reopen-preview"
             >
-              <Ionicons name="refresh" size={16} color="#fff" />
+              <Ionicons name="refresh" size={16} color={theme.color.onVideo} />
               <Text style={styles.reopenCameraText}>Reopen camera</Text>
             </Pressable>
           )}
         </View>
       )}
       {Platform.OS !== 'web' && brightness !== 0 && (
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: brightness > 0 ? '#fff' : '#000', opacity: Math.min(0.5, Math.abs(brightness)) }]} />
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: brightness > 0 ? theme.color.onVideo : theme.color.black, opacity: Math.min(0.5, Math.abs(brightness)) }]} />
       )}
       {grid && (
         <>
@@ -1039,7 +1039,7 @@ export default function DirectorCamera() {
         {/* Top: shot info */}
         <View style={styles.topRow}>
           <Pressable style={styles.iconBtn} onPress={() => router.back()} testID="camera-back">
-            <Ionicons name="close" size={22} color="#fff" />
+            <Ionicons name="close" size={22} color={theme.color.onVideo} />
           </Pressable>
           <View style={styles.shotPill}>
             <BlurView tint="dark" intensity={50} style={StyleSheet.absoluteFill} />
@@ -1067,7 +1067,7 @@ export default function DirectorCamera() {
               </Text>
             </View>
             <Pressable onPress={requestDirection} disabled={directionBusy || recording} accessibilityLabel={t('director_refresh')} testID="camera-refresh-direction">
-              <Ionicons name="refresh" size={20} color={directionBusy ? theme.color.onSurface3 : '#fff'} />
+              <Ionicons name="refresh" size={20} color={directionBusy ? theme.color.onSurface3 : theme.color.onVideo} />
             </Pressable>
           </View>
         )}
@@ -1097,20 +1097,20 @@ export default function DirectorCamera() {
             {brightnessOpen && (
               <View style={styles.brightnessPopover}>
                 <View style={styles.brightnessPopoverHeading}>
-                  <Ionicons name="sunny-outline" size={16} color="#fff" />
+                  <Ionicons name="sunny-outline" size={16} color={theme.color.onVideo} />
                   <Text style={styles.brightnessLabel}>{t('brightness')}</Text>
                 </View>
                 <View style={styles.brightnessAdjustRow}>
                   <Pressable accessibilityRole="button" accessibilityLabel={t('brightness_down')}
                     onPress={() => setBrightness((value) => Math.max(-0.5, Math.round((value - 0.05) * 100) / 100))}
                     style={styles.brightnessButton} testID="cam-brightness-down">
-                    <Ionicons name="remove" size={17} color="#fff" />
+                    <Ionicons name="remove" size={17} color={theme.color.onVideo} />
                   </Pressable>
                   <Text style={styles.brightnessValue}>{Math.round(brightness * 100)}%</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel={t('brightness_up')}
                     onPress={() => setBrightness((value) => Math.min(0.5, Math.round((value + 0.05) * 100) / 100))}
                     style={styles.brightnessButton} testID="cam-brightness-up">
-                    <Ionicons name="add" size={17} color="#fff" />
+                    <Ionicons name="add" size={17} color={theme.color.onVideo} />
                   </Pressable>
                 </View>
               </View>
@@ -1154,7 +1154,7 @@ export default function DirectorCamera() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: mode === 'cinematic' }}
                     testID="cam-mode-cinematic">
-                    <Ionicons name="film-outline" size={14} color={mode === 'cinematic' ? theme.color.brand : '#fff'} />
+                    <Ionicons name="film-outline" size={14} color={mode === 'cinematic' ? theme.color.brand : theme.color.onVideo} />
                     <Text style={[styles.modeText, mode === 'cinematic' && { color: theme.color.brand }]}>{t('stabilized_mode')}</Text>
                   </Pressable>
                 )}
@@ -1206,66 +1206,66 @@ function IconChip({ icon, on, onPress, testID, label }: { icon: keyof typeof Ion
     <Pressable style={[styles.iconChip, on && styles.iconChipOn]} onPress={onPress} testID={testID}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }}>
       <BlurView tint="dark" intensity={40} style={StyleSheet.absoluteFill} />
-      <Ionicons name={icon} size={18} color={on ? theme.color.brand : '#fff'} />
+      <Ionicons name={icon} size={18} color={on ? theme.color.brand : theme.color.onVideo} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000' },
+  root: { flex: 1, backgroundColor: theme.color.black },
   center: { alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
-  permTitle: { color: theme.color.onSurface, fontSize: 20, fontWeight: '700', marginTop: 12 },
-  permSub: { color: theme.color.onSurface2, textAlign: 'center', marginTop: 4 },
+  permTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginTop: 12 },
+  permSub: { fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center', marginTop: 4 },
   permBtn: { marginTop: 12, backgroundColor: theme.color.brand, paddingHorizontal: 20, height: 48, borderRadius: theme.radius.md, alignItems: 'center', justifyContent: 'center' },
-  permBtnText: { color: '#fff', fontWeight: '700' },
+  permBtnText: { fontFamily: theme.font.textBold, color: theme.color.onVideo },
   permBtnSecondary: { backgroundColor: theme.color.surface3, borderWidth: 1, borderColor: theme.color.border },
   videoFilePreview: { alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface2, gap: 12 },
-  videoFilePreviewText: { color: theme.color.onSurface2, fontSize: 15, fontWeight: '600' },
-  cameraLoadingOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12, backgroundColor: 'rgba(0,0,0,0.48)' },
-  cameraLoadingText: { color: '#fff', textAlign: 'center', fontSize: 14, fontWeight: '600' },
+  videoFilePreviewText: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.lg },
+  cameraLoadingOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12, backgroundColor: theme.color.scrim },
+  cameraLoadingText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, textAlign: 'center', fontSize: theme.size.base },
   reopenCameraButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14, borderRadius: theme.radius.md, backgroundColor: theme.color.brand },
-  reopenCameraText: { color: '#fff', fontWeight: '700' },
-  gridV: { position: 'absolute', top: 0, bottom: 0, left: '33%', width: 0.5, backgroundColor: 'rgba(255,255,255,0.18)' },
-  gridV2: { position: 'absolute', top: 0, bottom: 0, left: '66%', width: 0.5, backgroundColor: 'rgba(255,255,255,0.18)' },
-  gridH: { position: 'absolute', left: 0, right: 0, top: '33%', height: 0.5, backgroundColor: 'rgba(255,255,255,0.18)' },
-  gridH2: { position: 'absolute', left: 0, right: 0, top: '66%', height: 0.5, backgroundColor: 'rgba(255,255,255,0.18)' },
+  reopenCameraText: { fontFamily: theme.font.textBold, color: theme.color.onVideo },
+  gridV: { position: 'absolute', top: 0, bottom: 0, left: '33%', width: 0.5, backgroundColor: theme.color.glassStrong },
+  gridV2: { position: 'absolute', top: 0, bottom: 0, left: '66%', width: 0.5, backgroundColor: theme.color.glassStrong },
+  gridH: { position: 'absolute', left: 0, right: 0, top: '33%', height: 0.5, backgroundColor: theme.color.glassStrong },
+  gridH2: { position: 'absolute', left: 0, right: 0, top: '66%', height: 0.5, backgroundColor: theme.color.glassStrong },
   topRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, gap: 12 },
-  iconBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.color.scrim, alignItems: 'center', justifyContent: 'center' },
   shotPill: { flex: 1, height: 52, borderRadius: theme.radius.md, overflow: 'hidden', paddingHorizontal: 14, justifyContent: 'center' },
-  shotPillLabel: { color: theme.color.brand, fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
-  shotPillTitle: { color: '#fff', fontSize: 14, fontWeight: '700', marginTop: 2 },
+  shotPillLabel: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, letterSpacing: 1.5 },
+  shotPillTitle: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base, marginTop: 2 },
   instrWrap: { marginHorizontal: 16, marginTop: 14, minHeight: 62, paddingVertical: 10, borderRadius: theme.radius.md, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12 },
   instrCopy: { flex: 1, gap: 2 },
-  instrLabel: { color: theme.color.brand, fontSize: 9, fontWeight: '900', letterSpacing: 1.1 },
-  instrText: { color: '#fff', fontSize: 15, lineHeight: 19, fontWeight: '700' },
+  instrLabel: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, letterSpacing: 1.1 },
+  instrText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg, lineHeight: 19 },
   recWrap: { padding: 20, alignItems: 'center', gap: 12 },
-  timer: { color: '#fff', fontSize: 13, fontWeight: '600', backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: theme.radius.pill },
-  recBtnOuter: { width: 84, height: 84, borderRadius: 42, borderWidth: 4, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  timer: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base, backgroundColor: theme.color.scrim, paddingHorizontal: 12, paddingVertical: 6, borderRadius: theme.radius.pill },
+  recBtnOuter: { width: 84, height: 84, borderRadius: 42, borderWidth: 4, borderColor: theme.color.onVideo, alignItems: 'center', justifyContent: 'center' },
   recBtnInner: { width: 66, height: 66, borderRadius: 33, backgroundColor: theme.color.brand },
   recBtnInnerActive: { width: 30, height: 30, borderRadius: 6 },
-  progressBar: { width: '80%', height: 4, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 2, overflow: 'hidden' },
+  progressBar: { width: '80%', height: 4, backgroundColor: theme.color.glassStrong, borderRadius: 2, overflow: 'hidden' },
   progressBarFill: { height: '100%', backgroundColor: theme.color.brand },
   analyzing: { minHeight: 100, borderRadius: theme.radius.lg, overflow: 'hidden', margin: 16, padding: 24, flexDirection: 'row', alignItems: 'center', gap: 14 },
-  analyzingText: { color: '#fff', fontWeight: '700' },
-  cameraError: { color: '#fff', backgroundColor: 'rgba(180,30,60,0.85)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: theme.radius.md, textAlign: 'center', maxWidth: '90%' },
+  analyzingText: { fontFamily: theme.font.textBold, color: theme.color.onVideo },
+  cameraError: { fontFamily: theme.font.text, color: theme.color.onVideo, backgroundColor: theme.color.errorGlass, paddingHorizontal: 12, paddingVertical: 8, borderRadius: theme.radius.md, textAlign: 'center', maxWidth: '90%' },
   sideCol: { position: 'absolute', right: 12, top: 176, gap: 10, zIndex: 4 },
   iconChip: { width: 40, height: 40, borderRadius: 20, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   iconChipOn: { borderWidth: 1, borderColor: theme.color.brand },
   brightnessPopover: {
     position: 'absolute', right: 50, top: 150, minWidth: 148, borderRadius: 14,
-    backgroundColor: 'rgba(12,13,17,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: theme.color.glass, borderWidth: 1, borderColor: theme.color.glassBorder,
     padding: 10, zIndex: 5,
   },
   brightnessPopoverHeading: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 8 },
   brightnessAdjustRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   zoomBar: { position: 'absolute', bottom: 260, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6, zIndex: 3 },
-  zoomChip: { minWidth: 40, paddingHorizontal: 10, height: 34, borderRadius: theme.radius.pill, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center' },
+  zoomChip: { minWidth: 40, paddingHorizontal: 10, height: 34, borderRadius: theme.radius.pill, backgroundColor: theme.color.scrimStrong, alignItems: 'center', justifyContent: 'center' },
   zoomChipOn: { backgroundColor: theme.color.brandTint, borderWidth: 1, borderColor: theme.color.brand },
-  zoomText: { color: '#fff', fontWeight: '700', fontSize: 12 },
-  brightnessLabel: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  brightnessButton: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.16)' },
-  brightnessValue: { color: '#fff', minWidth: 36, textAlign: 'center', fontSize: 12, fontWeight: '700' },
-  modeChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, height: 32, borderRadius: theme.radius.pill, backgroundColor: 'rgba(0,0,0,0.55)', flexShrink: 0 },
+  zoomText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.sm },
+  brightnessLabel: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.sm },
+  brightnessButton: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.glassBorder },
+  brightnessValue: { fontFamily: theme.font.textBold, color: theme.color.onVideo, minWidth: 36, textAlign: 'center', fontSize: theme.size.sm },
+  modeChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, height: 32, borderRadius: theme.radius.pill, backgroundColor: theme.color.scrim, flexShrink: 0 },
   modeChipOn: { backgroundColor: theme.color.brandTint, borderWidth: 1, borderColor: theme.color.brand },
-  modeText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  modeText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.sm },
 });

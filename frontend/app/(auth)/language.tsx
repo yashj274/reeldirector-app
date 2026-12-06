@@ -76,7 +76,7 @@ export default function LanguagePick() {
         <View style={styles.footer}>
           <Pressable style={styles.primary} onPress={done} testID="onboarding-continue">
             <Text style={styles.primaryText}>{t('continue')}</Text>
-            <Ionicons name="arrow-forward" size={18} color="#fff" />
+            <Ionicons name="arrow-forward" size={18} color={theme.color.white} />
           </Pressable>
         </View>
       </SafeAreaView>
@@ -87,14 +87,14 @@ export default function LanguagePick() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { paddingHorizontal: 24, paddingTop: 20, paddingBottom: 14 },
-  title: { color: theme.color.onSurface, fontSize: 30, fontWeight: '800', letterSpacing: -0.8 },
-  sub: { color: theme.color.onSurface2, marginTop: 8, fontSize: 14 },
-  skillTitle: { color: theme.color.onSurface, fontSize: 14, fontWeight: '700', marginTop: 18 },
-  skillSub: { color: theme.color.onSurface3, fontSize: 12, marginTop: 4 },
+  title: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -0.8 },
+  sub: { fontFamily: theme.font.text, color: theme.color.onSurface2, marginTop: 8, fontSize: theme.size.base },
+  skillTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base, marginTop: 18 },
+  skillSub: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, marginTop: 4 },
   skillRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   skillChip: { flex: 1, minHeight: 40, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border, backgroundColor: theme.color.surface2, alignItems: 'center', justifyContent: 'center' },
   skillChipOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
-  skillText: { color: theme.color.onSurface2, fontSize: 13, fontWeight: '600' },
+  skillText: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.base },
   skillTextOn: { color: theme.color.brand },
   row: {
     flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 16,
@@ -102,9 +102,9 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: theme.color.border,
   },
   rowOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
-  name: { color: theme.color.onSurface, fontSize: 17, fontWeight: '700' },
-  sub2: { color: theme.color.onSurface3, fontSize: 12, marginTop: 2 },
+  name: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg },
+  sub2: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, marginTop: 2 },
   footer: { position: 'absolute', bottom: 24, left: 24, right: 24 },
   primary: { height: 56, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  primaryText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
 });

@@ -883,6 +883,32 @@ export const api = {
     void rememberCreatorStyleChoice(updated);
     return { ok: true };
   },
+  /**
+   * Save the timeline editor's document (edit_json version 2) together with the
+   * per-shot settings derived from it, which older app builds still read.
+   */
+  saveEditDoc: async (id: string, editJson: Record<string, any>, settings: Record<string, any>) => {
+    const project = await readProject(id);
+    const updated = { ...project, edit_settings: settings, edit_json: editJson, updated_at: new Date().toISOString() };
+    await updateProjectData(updated);
+    void rememberCreatorStyleChoice(updated);
+    return { ok: true };
+  },
+  /** Upload a B-roll image for the editor to place on its overlay track. Saving the item is the editor's job. */
+  uploadBrollImage: async (project_id: string, file: { uri: string; name: string; mimeType?: string; file?: Blob; size?: number }) => {
+    if (file.size && file.size > 20 * 1024 * 1024) throw new Error('Choose a B-roll image smaller than 20 MB.');
+    const user = await currentUser();
+    const mimeType = file.mimeType || 'image/jpeg';
+    if (!mimeType.startsWith('image/')) throw new Error('Choose an image for the B-roll overlay.');
+    const extension = (file.name.match(/\.([a-zA-Z0-9]{1,8})$/)?.[1] || (mimeType === 'image/png' ? 'png' : 'jpg')).toLowerCase();
+    const path = `${user.id}/${project_id}/broll/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+    const { File } = await import('expo-file-system');
+    const bytes = file.file ? await file.file.arrayBuffer() : await new File(file.uri).arrayBuffer();
+    const { error } = await getSupabase().storage.from('project-media').upload(path, bytes, { contentType: mimeType, upsert: false });
+    if (error) throw error;
+    const signed = await signMediaPaths([path]);
+    return { path, signed_url: signed.get(path) || null };
+  },
   autoEdit: async (id: string, style: string, pacing = 'balanced') => request(`/projects/${id}/auto-edit`, {
     method: 'POST', body: JSON.stringify({ style, pacing }),
   }),
@@ -902,11 +928,17 @@ export const api = {
       project.export?.storage_path,
       ...(project.edit_json?.tracks || []).flatMap((track: any) => (track.items || []).map((item: any) => item.src)),
     ].filter((path: unknown): path is string => typeof path === 'string' && path.startsWith(projectPrefix));
+    // B-roll images removed in the editor stay in storage so undo can bring them
+    // back; collect the whole folder so none are left behind.
+    try {
+      const { data: broll } = await getSupabase().storage.from('project-media').list(`${projectPrefix}broll`, { limit: 1000 });
+      for (const file of broll || []) paths.push(`${projectPrefix}broll/${file.name}`);
+    } catch { /* The known paths are still removed. */ }
     const { error } = await getSupabase().from('projects').delete()
       .eq('id', id).eq('user_id', user.id);
     if (error) throw error;
     await removeFromProjectIndex(user.id, id);
-    await deleteStoredFrames(paths);
+    await deleteStoredFrames([...new Set(paths)]);
     return { ok: true };
   },
   storyboard: async (id: string, force = false) => {
@@ -1159,6 +1191,7 @@ export const api = {
       aspect_ratio?: string; fit_mode?: string; resolution?: string; fps?: number; editing_style?: string;
       clip_order?: number[]; clip_edits?: Record<string, any>[];
       caption_edits?: Record<string, any>[];
+      segments?: Record<string, any>[]; text_items?: Record<string, any>[]; audio_items?: Record<string, any>[];
       title_text?: string; title_font?: string; title_position?: string;
       title_color?: string; title_size?: string; music_volume?: number; voiceover_volume?: number; original_volume?: number;
       captions_enabled?: boolean; title_animation?: string;

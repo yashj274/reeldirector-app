@@ -272,10 +272,10 @@ export default function NewProject() {
               accessibilityState={{ disabled: !canSubmit || busy }}
               testID="new-project-create-button"
             >
-              {busy ? <ActivityIndicator color="#fff" /> : (
+              {busy ? <ActivityIndicator color={theme.color.white} /> : (
                 <>
                 <Text style={styles.primaryText}>{t('create_project')}</Text>
-                  <Ionicons name="arrow-forward" size={18} color="#fff" />
+                  <Ionicons name="arrow-forward" size={18} color={theme.color.white} />
                 </>
               )}
             </Pressable>
@@ -329,21 +329,21 @@ export default function NewProject() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
-  title: { flex: 1, textAlign: 'center', color: theme.color.onSurface, fontSize: 17, fontWeight: '700' },
-  label: { color: theme.color.onSurface2, fontSize: 13, marginTop: 20, marginBottom: 10, letterSpacing: 0.3, textTransform: 'uppercase' },
+  title: { fontFamily: theme.font.textBold, flex: 1, textAlign: 'center', color: theme.color.onSurface, fontSize: theme.size.lg },
+  label: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, marginTop: 20, marginBottom: 10, letterSpacing: 0.3, textTransform: 'uppercase' },
   input: { backgroundColor: theme.color.surface3, borderRadius: theme.radius.md, paddingHorizontal: 16, height: 56, justifyContent: 'center', borderWidth: 1, borderColor: theme.color.border },
   purposeInput: { height: 136, justifyContent: 'flex-start' },
   purposeText: { minHeight: 112, paddingVertical: 12 },
-  helper: { color: theme.color.onSurface3, fontSize: 12, lineHeight: 17, marginTop: 7 },
+  helper: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, lineHeight: 17, marginTop: 7 },
   recommendationStatus: { minHeight: 20, flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 8 },
-  recommendationText: { color: theme.color.onSurface3, fontSize: 12 },
-  text: { color: theme.color.onSurface, fontSize: 16 },
+  recommendationText: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm },
+  text: { fontFamily: theme.font.text, color: theme.color.onSurface, fontSize: theme.size.lg },
   myStyle: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, marginTop: 18, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   myStyleOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
-  myStyleTitle: { color: theme.color.onSurface, fontSize: 14, fontWeight: '700' },
-  myStyleHint: { color: theme.color.onSurface3, fontSize: 12, lineHeight: 17, marginTop: 3 },
+  myStyleTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base },
+  myStyleHint: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, lineHeight: 17, marginTop: 3 },
   moreOptions: { minHeight: 48, marginTop: 10, paddingHorizontal: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  moreOptionsText: { color: theme.color.onSurface2, fontWeight: '700', fontSize: 14 },
+  moreOptionsText: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.base },
   advanced: { paddingBottom: 8 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
@@ -353,23 +353,23 @@ const styles = StyleSheet.create({
   },
   chipOn: { backgroundColor: theme.color.brandTint, borderColor: theme.color.brand },
   chipAdd: { borderColor: theme.color.brand, borderStyle: 'dashed' },
-  chipText: { color: theme.color.onSurface2, fontSize: 13, fontWeight: '600' },
+  chipText: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.base },
   chipTextOn: { color: theme.color.brand },
   primary: {
     marginTop: 32, height: 56, borderRadius: theme.radius.md,
     backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center',
     flexDirection: 'row', gap: 10,
   },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  primaryText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
   errorWrap: { marginTop: 12, alignItems: 'center', gap: 8 },
-  error: { color: theme.color.error, fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  errorAction: { color: theme.color.brand, fontSize: 14, fontWeight: '700' },
+  error: { fontFamily: theme.font.text, color: theme.color.error, fontSize: theme.size.base, lineHeight: 20, textAlign: 'center' },
+  errorAction: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.base },
   modalRoot: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   modalCard: { width: '100%', maxWidth: 420, backgroundColor: theme.color.surface2, borderRadius: theme.radius.lg, padding: 22, borderWidth: 1, borderColor: theme.color.border },
-  modalTitle: { color: theme.color.onSurface, fontSize: 20, fontWeight: '700' },
-  modalSub: { color: theme.color.onSurface2, fontSize: 13, marginTop: 6 },
+  modalTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl },
+  modalSub: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, marginTop: 6 },
   modalGhost: { flex: 1, height: 48, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border, alignItems: 'center', justifyContent: 'center' },
-  modalGhostText: { color: theme.color.onSurface, fontWeight: '700' },
+  modalGhostText: { fontFamily: theme.font.textBold, color: theme.color.onSurface },
   modalPrimary: { flex: 1, height: 48, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
-  modalPrimaryText: { color: '#fff', fontWeight: '700' },
+  modalPrimaryText: { fontFamily: theme.font.textBold, color: theme.color.white },
 });
