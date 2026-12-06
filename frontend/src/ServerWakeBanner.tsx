@@ -33,6 +33,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10, paddingHorizontal: 14, borderRadius: theme.radius.md,
     backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.borderStrong,
   },
-  title: { color: theme.color.onSurface, fontSize: 14, fontWeight: '600' },
-  body: { color: theme.color.onSurface2, fontSize: 12, marginTop: 2 },
+  title: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base },
+  body: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.sm, marginTop: 2 },
 });

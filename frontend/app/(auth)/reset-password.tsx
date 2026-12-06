@@ -83,7 +83,7 @@ export default function ResetPassword() {
               {!!error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
               {!!message && <Text style={styles.message} accessibilityLiveRegion="polite">{message}</Text>}
               <Pressable style={styles.primary} onPress={submit} disabled={busy} testID="reset-submit">
-                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{updating ? t('update_password') : t('send_reset_link')}</Text>}
+                {busy ? <ActivityIndicator color={theme.color.white} /> : <Text style={styles.primaryText}>{updating ? t('update_password') : t('send_reset_link')}</Text>}
               </Pressable>
             </>
           )}
@@ -96,13 +96,13 @@ export default function ResetPassword() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   content: { flex: 1, justifyContent: 'center', padding: 24, gap: 16 },
-  back: { color: theme.color.onSurface2, fontSize: 15, marginBottom: 18 },
-  title: { color: theme.color.onSurface, fontSize: 30, fontWeight: '800' },
-  subtitle: { color: theme.color.onSurface2, fontSize: 15, lineHeight: 22, marginBottom: 8 },
+  back: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.lg, marginBottom: 18 },
+  title: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl },
+  subtitle: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.lg, lineHeight: 22, marginBottom: 8 },
   input: { backgroundColor: theme.color.surface3, borderRadius: theme.radius.md, paddingHorizontal: 16, height: 56, justifyContent: 'center', borderWidth: 1, borderColor: theme.color.border },
-  text: { color: theme.color.onSurface, fontSize: 16 },
+  text: { fontFamily: theme.font.text, color: theme.color.onSurface, fontSize: theme.size.lg },
   primary: { height: 56, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  error: { color: theme.color.error, lineHeight: 20 },
-  message: { color: theme.color.success, lineHeight: 20 },
+  primaryText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
+  error: { fontFamily: theme.font.text, color: theme.color.error, lineHeight: 20 },
+  message: { fontFamily: theme.font.text, color: theme.color.success, lineHeight: 20 },
 });

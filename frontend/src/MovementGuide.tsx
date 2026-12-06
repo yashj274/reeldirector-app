@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { theme } from '@/src/theme';
 
 type Props = { movement?: string; label: string; movementLabel?: string };
 
@@ -55,20 +56,20 @@ export function MovementGuide({ movement = 'static', label, movementLabel }: Pro
     <View pointerEvents="none" style={styles.wrap} accessibilityLabel={`${label}: ${movementLabel || movement.replace(/_/g, ' ')}`} testID="camera-movement-guide">
       {normalized === 'reveal' && (
         <Animated.View style={[styles.revealedScene, { opacity: revealOpacity }]}>
-          <Ionicons name="sparkles-outline" size={24} color="#fff" />
+          <Ionicons name="sparkles-outline" size={24} color={theme.color.onVideo} />
         </Animated.View>
       )}
       <Animated.View style={[styles.deviceAndHand, { transform: [{ translateX }, { translateY }, { rotate }] }]}>
         <View style={styles.phone}>
           <View style={styles.screen}>
             <Animated.View style={{ transform: [{ scale: subjectScale }] }}>
-              <Ionicons name={movementIcons[normalized] || 'hand-left-outline'} size={26} color="#fff" />
+              <Ionicons name={movementIcons[normalized] || 'hand-left-outline'} size={26} color={theme.color.onVideo} />
             </Animated.View>
             <View style={styles.cameraDot} />
           </View>
         </View>
         <View style={styles.hand}>
-          <Ionicons name="hand-left-outline" size={36} color="#fff" />
+          <Ionicons name="hand-left-outline" size={36} color={theme.color.onVideo} />
         </View>
       </Animated.View>
     </View>
@@ -84,10 +85,10 @@ const styles = StyleSheet.create({
   deviceAndHand: { width: 68, height: 116 },
   phone: {
     width: 68, height: 116, padding: 5, borderRadius: 16, borderWidth: 2,
-    borderColor: '#fff', backgroundColor: 'rgba(0,0,0,0.5)',
-    shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+    borderColor: theme.color.onVideo, backgroundColor: theme.color.scrim,
+    shadowColor: theme.color.black, shadowOpacity: 0.4, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
   },
-  screen: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.12)' },
-  cameraDot: { position: 'absolute', top: 6, width: 9, height: 3, borderRadius: 2, backgroundColor: '#fff' },
-  hand: { position: 'absolute', bottom: -25, right: -24, shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
+  screen: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: theme.color.onVideoMuted, backgroundColor: theme.color.glassBorder },
+  cameraDot: { position: 'absolute', top: 6, width: 9, height: 3, borderRadius: 2, backgroundColor: theme.color.onVideo },
+  hand: { position: 'absolute', bottom: -25, right: -24, shadowColor: theme.color.black, shadowOpacity: 0.5, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
 });

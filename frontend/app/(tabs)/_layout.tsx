@@ -35,7 +35,7 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: theme.color.onSurface3,
         tabBarStyle: {
           position: 'absolute',
-          backgroundColor: 'rgba(10,11,14,0.85)',
+          backgroundColor: theme.color.glass,
           borderTopColor: theme.color.border,
           borderTopWidth: 0.5,
           height: 82,
@@ -44,10 +44,10 @@ export default function TabsLayout() {
         },
         tabBarBackground: () => (
           <BlurView tint="dark" intensity={40} style={StyleSheet.absoluteFill}>
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(10,11,14,0.75)' }]} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.color.glass }]} />
           </BlurView>
         ),
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+        tabBarLabelStyle: { fontFamily: theme.font.textBold, fontSize: theme.size.sm },
       }}
     >
       <Tabs.Screen name="dashboard" options={{

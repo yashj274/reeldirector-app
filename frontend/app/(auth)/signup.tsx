@@ -44,7 +44,7 @@ export default function Signup() {
         style={StyleSheet.absoluteFill}
         contentFit="cover"
       />
-      <LinearGradient colors={['rgba(10,11,14,0.5)', 'rgba(10,11,14,0.95)', theme.color.surface]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={[theme.color.scrim, theme.color.glass, theme.color.surface]} style={StyleSheet.absoluteFill} />
       <SafeAreaView style={{ flex: 1 }}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', padding: 24 }}>
@@ -73,7 +73,7 @@ export default function Signup() {
             {info && <Text style={styles.info} testID="signup-info">{info}</Text>}
 
             <Pressable style={styles.primary} onPress={submit} disabled={busy} testID="signup-submit-button">
-              {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{t('create_account')}</Text>}
+              {busy ? <ActivityIndicator color={theme.color.white} /> : <Text style={styles.primaryText}>{t('create_account')}</Text>}
             </Pressable>
 
             <Pressable onPress={() => router.replace('/(auth)/login')} testID="signup-goto-login">
@@ -88,21 +88,21 @@ export default function Signup() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
-  brand: { color: theme.color.onSurface, fontSize: 20, fontWeight: '600', marginBottom: 40, letterSpacing: -0.5 },
-  title: { color: theme.color.onSurface, fontSize: 36, fontWeight: '700', letterSpacing: -1 },
-  sub: { color: theme.color.onSurface2, fontSize: 15, marginTop: 8, marginBottom: 32 },
+  brand: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginBottom: 40, letterSpacing: -0.5 },
+  title: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -1 },
+  sub: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.lg, marginTop: 8, marginBottom: 32 },
   input: {
     backgroundColor: theme.color.surface3, borderRadius: theme.radius.md,
     paddingHorizontal: 16, marginBottom: 12, height: 56, justifyContent: 'center',
     borderWidth: 1, borderColor: theme.color.border,
   },
-  text: { color: theme.color.onSurface, fontSize: 16 },
+  text: { fontFamily: theme.font.text, color: theme.color.onSurface, fontSize: theme.size.lg },
   primary: {
     marginTop: 12, height: 56, borderRadius: theme.radius.md,
     backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center',
   },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  link: { color: theme.color.onSurface2, textAlign: 'center', marginTop: 20 },
-  err: { color: theme.color.error, marginBottom: 8 },
-  info: { color: theme.color.brand, marginBottom: 8 },
+  primaryText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
+  link: { fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center', marginTop: 20 },
+  err: { fontFamily: theme.font.text, color: theme.color.error, marginBottom: 8 },
+  info: { fontFamily: theme.font.text, color: theme.color.brand, marginBottom: 8 },
 });

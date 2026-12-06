@@ -187,7 +187,7 @@ export default function EditStoryboard() {
                 placeholder={t('regen_notes_example')}
                 placeholderTextColor={theme.color.onSurface3}
                 multiline
-                style={{ color: theme.color.onSurface, fontSize: 15, flex: 1, textAlignVertical: 'top' }}
+                style={{ fontFamily: theme.font.text, color: theme.color.onSurface, fontSize: theme.size.lg, flex: 1, textAlignVertical: 'top' }}
                 autoFocus
                 testID="regen-notes-input"
               />
@@ -197,9 +197,9 @@ export default function EditStoryboard() {
                 <Text style={styles.modalGhostText}>{t('cancel')}</Text>
               </Pressable>
               <Pressable style={styles.modalPrimary} onPress={runRegen} disabled={regenBusy} testID="regen-run">
-                {regenBusy ? <ActivityIndicator color="#fff" /> : (
+                {regenBusy ? <ActivityIndicator color={theme.color.white} /> : (
                   <>
-                    <Ionicons name="sparkles" size={16} color="#fff" />
+                    <Ionicons name="sparkles" size={16} color={theme.color.white} />
                     <Text style={styles.modalPrimaryText}>{t('regenerate')}</Text>
                   </>
                 )}
@@ -215,28 +215,28 @@ export default function EditStoryboard() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 12 },
-  title: { flex: 1, color: theme.color.onSurface, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  saveText: { color: theme.color.brand, fontWeight: '700' },
+  title: { fontFamily: theme.font.textBold, flex: 1, color: theme.color.onSurface, fontSize: theme.size.lg, textAlign: 'center' },
+  saveText: { fontFamily: theme.font.textBold, color: theme.color.brand },
   card: { padding: 14, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, marginBottom: 10 },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   num: { width: 30, height: 30, borderRadius: 15, backgroundColor: theme.color.brandTint, alignItems: 'center', justifyContent: 'center' },
-  numText: { color: theme.color.brand, fontWeight: '800' },
-  titleInput: { flex: 1, color: theme.color.onSurface, fontWeight: '700', fontSize: 15 },
-  desc: { color: theme.color.onSurface2, fontSize: 13, marginTop: 8, backgroundColor: theme.color.surface3, borderRadius: theme.radius.sm, padding: 8, minHeight: 44 },
+  numText: { fontFamily: theme.font.textBold, color: theme.color.brand },
+  titleInput: { fontFamily: theme.font.textBold, flex: 1, color: theme.color.onSurface, fontSize: theme.size.lg },
+  desc: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, marginTop: 8, backgroundColor: theme.color.surface3, borderRadius: theme.radius.sm, padding: 8, minHeight: 44 },
   metaRow: { flexDirection: 'row', gap: 6, marginTop: 10, flexWrap: 'wrap' },
   metaChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, height: 30, borderRadius: theme.radius.pill, backgroundColor: theme.color.brandTint },
-  metaText: { color: theme.color.brand, fontSize: 12, fontWeight: '600', textTransform: 'capitalize' },
-  durInput: { color: theme.color.brand, fontSize: 12, fontWeight: '600', minWidth: 30, textAlign: 'center', padding: 0 },
+  metaText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, textTransform: 'capitalize' },
+  durInput: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, minWidth: 30, textAlign: 'center', padding: 0 },
   actionRow: { flexDirection: 'row', gap: 6, marginTop: 12 },
   act: { width: 36, height: 32, borderRadius: theme.radius.sm, borderWidth: 1, borderColor: theme.color.border, alignItems: 'center', justifyContent: 'center' },
   addBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: theme.radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: theme.color.brand, marginTop: 8 },
-  addText: { color: theme.color.brand, fontWeight: '700' },
+  addText: { fontFamily: theme.font.textBold, color: theme.color.brand },
   modalRoot: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
   modalCard: { width: '100%', maxWidth: 420, backgroundColor: theme.color.surface2, borderRadius: theme.radius.lg, padding: 20, borderWidth: 1, borderColor: theme.color.border },
-  modalTitle: { color: theme.color.onSurface, fontSize: 18, fontWeight: '700' },
-  modalSub: { color: theme.color.onSurface2, fontSize: 13, marginTop: 4 },
+  modalTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl },
+  modalSub: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, marginTop: 4 },
   modalGhost: { flex: 1, height: 48, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border, alignItems: 'center', justifyContent: 'center' },
-  modalGhostText: { color: theme.color.onSurface, fontWeight: '700' },
+  modalGhostText: { fontFamily: theme.font.textBold, color: theme.color.onSurface },
   modalPrimary: { flex: 1, height: 48, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
-  modalPrimaryText: { color: '#fff', fontWeight: '700' },
+  modalPrimaryText: { fontFamily: theme.font.textBold, color: theme.color.white },
 });

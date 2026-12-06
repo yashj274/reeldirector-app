@@ -51,9 +51,9 @@ export default function SettingsLanguage() {
 }
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
-  title: { flex: 1, textAlign: 'center', color: theme.color.onSurface, fontSize: 17, fontWeight: '700' },
+  title: { fontFamily: theme.font.textBold, flex: 1, textAlign: 'center', color: theme.color.onSurface, fontSize: theme.size.lg },
   row: { flexDirection: 'row', padding: 14, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, marginBottom: 8, borderWidth: 1, borderColor: theme.color.border, alignItems: 'center' },
   rowOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
-  name: { color: theme.color.onSurface, fontSize: 17, fontWeight: '700' },
-  sub: { color: theme.color.onSurface3, fontSize: 12, marginTop: 2 },
+  name: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg },
+  sub: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, marginTop: 2 },
 });

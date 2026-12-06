@@ -1,6 +1,7 @@
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Image } from 'expo-image';
 import { Platform, StyleSheet, Text, View } from 'react-native';
+import { theme } from '@/src/theme';
 
 type Props = {
   uri?: string | null;
@@ -34,16 +35,14 @@ const cssFilters: Record<string, string> = {
 };
 
 const nativeTint: Record<string, string> = {
-  warm: 'rgba(233, 139, 65, 0.12)',
-  cool: 'rgba(62, 129, 220, 0.12)',
-  vintage: 'rgba(185, 139, 78, 0.14)',
-  soft: 'rgba(255, 255, 255, 0.08)',
-  luxury: 'rgba(38, 24, 13, 0.12)',
+  warm: theme.filterTint.warm,
+  cool: theme.filterTint.cool,
+  vintage: theme.filterTint.vintage,
+  soft: theme.filterTint.soft,
+  luxury: theme.filterTint.luxury,
 };
 
-const titleColors: Record<string, string> = {
-  white: '#fff', gold: '#F5C869', pink: '#E0115F', black: '#101114',
-};
+const titleColors = theme.reelText;
 
 export function ClipVideoPreview({
   uri, posterUri, height = 190, filter = 'original', look = 'original', title,
@@ -86,14 +85,14 @@ export function ClipVideoPreview({
         <View style={styles.empty}><Text style={styles.emptyText}>Clip preview unavailable</Text></View>
       )}
       {Platform.OS !== 'web' && tint ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} /> : null}
-      {Platform.OS !== 'web' && brightness !== 0 ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: brightness > 0 ? '#fff' : '#000', opacity: Math.min(0.5, Math.abs(brightness)) }]} /> : null}
+      {Platform.OS !== 'web' && brightness !== 0 ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: brightness > 0 ? theme.color.onVideo : theme.color.black, opacity: Math.min(0.5, Math.abs(brightness)) }]} /> : null}
       {!!title && (
         <View pointerEvents="none" style={[styles.titleWrap, titlePosition === 'top' ? styles.titleTop : titlePosition === 'center' ? styles.titleCenter : styles.titleBottom]}>
           <Text
             numberOfLines={2}
             style={[
               styles.title,
-              { color: titleColors[titleColor] || '#fff', fontFamily, fontSize },
+              { color: titleColors[titleColor] || theme.reelText.white, fontFamily, fontSize },
               titleColor === 'black' ? styles.darkTitle : null,
             ]}
           >
@@ -111,15 +110,16 @@ export function ClipVideoPreview({
 }
 
 const styles = StyleSheet.create({
-  frame: { width: '100%', borderRadius: 12, overflow: 'hidden', backgroundColor: '#08090c' },
+  frame: { width: '100%', borderRadius: 12, overflow: 'hidden', backgroundColor: theme.color.black },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  emptyText: { color: 'rgba(255,255,255,0.66)', fontSize: 13 },
-  filterBadge: { position: 'absolute', top: 9, left: 9, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: 'rgba(0,0,0,0.58)' },
-  filterBadgeText: { color: '#fff', fontSize: 10, fontWeight: '700', textTransform: 'capitalize' },
+  emptyText: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.base },
+  filterBadge: { position: 'absolute', top: 9, left: 9, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: theme.color.scrim },
+  filterBadgeText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.sm, textTransform: 'capitalize' },
   titleWrap: { position: 'absolute', left: 12, right: 12, alignItems: 'center' },
   titleTop: { top: '14%' },
   titleCenter: { top: '43%' },
   titleBottom: { bottom: '14%' },
-  title: { maxWidth: '94%', overflow: 'hidden', textAlign: 'center', fontWeight: '800', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, color: '#fff', backgroundColor: 'rgba(0,0,0,0.35)', textShadowColor: 'rgba(0,0,0,0.75)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
-  darkTitle: { backgroundColor: 'rgba(255,255,255,0.78)', textShadowColor: 'transparent' },
+  // Reel title preview: mirrors the export renderer's content font, not app UI type.
+  title: { maxWidth: '94%', overflow: 'hidden', textAlign: 'center', fontWeight: '800', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, color: theme.color.onVideo, backgroundColor: theme.color.scrimLight, textShadowColor: theme.color.scrimStrong, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
+  darkTitle: { backgroundColor: theme.color.onVideoMuted, textShadowColor: theme.color.transparent },
 });
