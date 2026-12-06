@@ -26,7 +26,7 @@ class CreatomateRenderTests(unittest.TestCase):
             with patch.object(server, "CREATOMATE_API_KEY", "test-key"), \
                  patch.object(server, "signed_media_url", new=AsyncMock(side_effect=lambda path, *_: "https://signed.test/" + path)), \
                  patch.object(server, "provider_json", new=AsyncMock(return_value=response)) as submit, \
-                 patch.object(server, "save_project", new=AsyncMock()):
+                 patch.object(server, "patch_project", new=AsyncMock()):
                 result = await server.start_creatomate_render(
                     "p", {"storyboard": [{"on_screen_text": "Opening"}]}, [clip], body,
                     "u", "u/p/", 1080, 1920, "cinematic", "u/p/music.m4a",

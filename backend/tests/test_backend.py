@@ -182,7 +182,7 @@ class BackendTests(unittest.TestCase):
 
         with patch.object(server, "fetch_project", fake_project), \
              patch.object(server, "chat_once", unavailable_ai), \
-             patch.object(server, "save_project") as save_doc:
+             patch.object(server, "patch_project") as save_doc:
             result = asyncio.run(server.generate_storyboard("p", user={"id": "u"}))
 
         self.assertTrue(result["preserved_existing"])
@@ -208,13 +208,14 @@ class BackendTests(unittest.TestCase):
         async def fake_project(*_args):
             return doc.copy()
 
-        async def save_doc(value, _user_id):
-            doc.update(value)
+        async def save_doc(_pid, _user_id, mutate):
+            doc.update(mutate(doc.copy()) or {})
+            return doc
 
         ai = AsyncMock(side_effect=[short_response, complete_response])
         with patch.object(server, "fetch_project", fake_project), \
              patch.object(server, "chat_once", ai), \
-             patch.object(server, "save_project", save_doc):
+             patch.object(server, "patch_project", save_doc):
             result = asyncio.run(server.generate_storyboard("p", user={"id": "u"}))
 
         self.assertTrue(result["ai_generated"])
@@ -236,12 +237,13 @@ class BackendTests(unittest.TestCase):
         async def unavailable_ai(*_args, **_kwargs):
             raise RuntimeError("Gemini is temporarily unavailable")
 
-        async def save_doc(value, _user_id):
-            doc.update(value)
+        async def save_doc(_pid, _user_id, mutate):
+            doc.update(mutate(doc.copy()) or {})
+            return doc
 
         with patch.object(server, "fetch_project", fake_project), \
              patch.object(server, "chat_once", unavailable_ai), \
-             patch.object(server, "save_project", save_doc):
+             patch.object(server, "patch_project", save_doc):
             result = asyncio.run(server.generate_storyboard("p", user={"id": "u"}))
 
         self.assertFalse(result["ai_generated"])

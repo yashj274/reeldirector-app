@@ -25,3 +25,5 @@ services:
         sync: false
       - key: RENDER_WORKER_AUTOSTART
         value: "1"
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://reeldirector-web.vercel.app,reeldirector://
