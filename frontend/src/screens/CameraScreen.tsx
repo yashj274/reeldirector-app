@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Pressable, StyleSheet, Text, View,
-  Platform, ScrollView, useWindowDimensions,
+  Platform,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,11 +13,13 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { api, DirectorGuidance } from '@/src/api';
+import { api, DirectorGuidance, PENDING_CLIP_QUALITY } from '@/src/api';
 import { pickMimeType } from '@/src/camera/webRecorder';
 import { logBeta } from '@/src/betaLog';
 import { theme } from '@/src/theme';
-import { ClipVideoPreview } from '@/src/ClipVideoPreview';
+import { ClipReview, type ClipReviewRating, type ReviewAction, type ReviewStage } from '@/src/camera/ClipReview';
+import { sampleClip } from '@/src/camera/clipFrames';
+import { rateClipLocally, type LocalRating } from '@/src/clipRating';
 import { MovementGuide } from '@/src/MovementGuide';
 import { nextUnfilmedShotIndex } from '@/src/shotFlow';
 import { useT } from '@/src/i18n';
@@ -25,6 +27,29 @@ import { useT } from '@/src/i18n';
 type Mode = 'video' | 'cinematic';
 type RecordedVideo = { uri?: string; blob?: Blob; mimeType?: string };
 type VideoFrame = { frameBase64: string; durationSeconds: number };
+type SavedClip = { clip_id: string; project: any };
+type ReviewState = {
+  token: number;
+  shotIndex: number;
+  /** Local copy of the clip, so playback starts before the upload finishes. */
+  source: string;
+  rating: ClipReviewRating | null;
+  stage: ReviewStage;
+  aiPending: boolean;
+  saving: boolean;
+  saveError: string | null;
+};
+type ReviewTake = {
+  token: number;
+  video: RecordedVideo;
+  durationSeconds: number;
+  poster: string;
+  shotIndex: number;
+  brightness: number;
+  clipId: string | null;
+  finalQuality: any;
+  stored: boolean;
+};
 type ZoomOption = { label: string; factor: number; value?: number; cameraZoom?: number; lens?: string; digitalOnly?: boolean };
 
 const WEB_DIGITAL_ZOOM_OPTIONS: ZoomOption[] = [1, 1.5, 2, 3].map((factor) => ({
@@ -144,9 +169,6 @@ function readVideoFrame(file: File): Promise<VideoFrame> {
 
 export default function DirectorCamera() {
   const t = useT();
-  const { height: windowHeight } = useWindowDimensions();
-  // Large post-shot review: most of the screen height, so a 9:16 clip is easy to judge.
-  const reviewPreviewHeight = Math.round(Math.max(320, Math.min(windowHeight * 0.62, 640)));
   const { id, shot, retake: retakeParam } = useLocalSearchParams<{ id: string; shot?: string; retake?: string }>();
   const editorRetake = retakeParam === '1';
   const router = useRouter();
@@ -178,7 +200,13 @@ export default function DirectorCamera() {
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [analyzing, setAnalyzing] = useState(false);
-  const [quality, setQuality] = useState<any>(null);
+  const [review, setReview] = useState<ReviewState | null>(null);
+  const [reviewAction, setReviewAction] = useState<ReviewAction>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const reviewToken = useRef(0);
+  const reviewTake = useRef<ReviewTake | null>(null);
+  const reviewSave = useRef<Promise<SavedClip | null> | null>(null);
+  const reviewObjectUrl = useRef<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [directionBusy, setDirectionBusy] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -268,7 +296,7 @@ export default function DirectorCamera() {
     }
   }, [facing]);
 
-  const choosePhoneVideo = useCallback(() => {
+  const choosePhoneVideo = () => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const input = document.createElement('input');
     input.type = 'file';
@@ -284,33 +312,17 @@ export default function DirectorCamera() {
           const frame = await readVideoFrame(file);
           if (!id) throw new Error('The project could not be found. Go back and reopen it.');
           const mimeType = file.type || (file.name.toLowerCase().endsWith('.mov') ? 'video/quicktime' : 'video/mp4');
-          const result = await api.clipQuality(id, shotIndex, frame.frameBase64, frame.durationSeconds, {
-            blob: file, mimeType,
-          }, brightness, (review) => {
-            if (shotIndexRef.current === shotIndex) {
-              setQuality(review);
-              setProject((current: any) => current ? {
-                ...current,
-                clips: (current.clips || []).map((clip: any) => clip.shot_index === shotIndex
-                  ? { ...clip, quality: review } : clip),
-                storyboard: (current.storyboard || []).map((item: any) => item.index === shotIndex
-                  ? { ...item, status: review.recommendation === 'retake_required' ? 'retake' : 'captured' } : item),
-              } : current);
-            }
-          }, (savedProject) => {
-            setProject(savedProject);
-          });
-          setQuality((current: any) => current?.review_pending === false ? current : result);
+          openReview({ blob: file, mimeType }, frame.durationSeconds, frame.frameBase64);
         } catch (error: any) {
-          console.warn('Phone video upload failed:', error);
-          setCameraError(error?.message || 'Could not save this video. Check your connection and try again.');
+          console.warn('Phone video could not be opened:', error);
+          setCameraError(error?.message || 'Could not open this video. Try recording it again.');
         } finally {
           setAnalyzing(false);
         }
       })();
     };
     input.click();
-  }, [id, shotIndex, brightness]);
+  };
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !webStream || !webVideoRef.current) return;
@@ -672,25 +684,7 @@ export default function DirectorCamera() {
           console.warn('Could not make a review frame from the recorded clip:', error);
         }
       }
-      if (id) {
-        const q = await api.clipQuality(id, shotIndex, frameBase64 || '', dur, {
-          uri: recorded.uri, blob: recorded.blob, mimeType: recorded.mimeType,
-        }, brightness, (review) => {
-          if (shotIndexRef.current === shotIndex) {
-            setQuality(review);
-            setProject((current: any) => current ? {
-              ...current,
-              clips: (current.clips || []).map((clip: any) => clip.shot_index === shotIndex
-                ? { ...clip, quality: review } : clip),
-              storyboard: (current.storyboard || []).map((item: any) => item.index === shotIndex
-                ? { ...item, status: review.recommendation === 'retake_required' ? 'retake' : 'captured' } : item),
-            } : current);
-          }
-        }, (savedProject) => {
-          setProject(savedProject);
-        });
-        setQuality((current: any) => current?.review_pending === false ? current : q);
-      }
+      openReview(recorded, dur, frameBase64 || '');
     } catch (e) {
       if (!captured) logBeta('recording', 'failed');
       console.warn('Recording or upload failed:', e);
@@ -716,33 +710,194 @@ export default function DirectorCamera() {
     }
   };
 
-  const nextShot = async () => {
+  const updateReview = (token: number, patch: Partial<ReviewState>) => {
+    setReview((current) => current && current.token === token ? { ...current, ...patch } : current);
+  };
+
+  // Saves the final rating onto the clip once both the upload and the rating are done.
+  const storeTakeQuality = (take: ReviewTake) => {
+    if (!id || take.stored || !take.clipId || !take.finalQuality) return;
+    take.stored = true;
+    api.storeClipQuality(id, take.shotIndex, take.clipId, take.finalQuality)
+      .then((latest) => { if (latest && reviewTake.current === take) setProject(latest); })
+      .catch((error) => console.warn('Could not save the clip rating:', error));
+  };
+
+  const saveTake = (take: ReviewTake) => {
+    if (!id) return Promise.resolve(null);
+    updateReview(take.token, { saving: true, saveError: null });
+    const promise = api.saveClip(id, take.shotIndex, take.poster, take.durationSeconds, take.video, take.brightness, PENDING_CLIP_QUALITY)
+      .then((saved): SavedClip => {
+        take.clipId = saved.clip_id;
+        if (reviewTake.current === take) {
+          setProject(saved.project);
+          updateReview(take.token, { saving: false });
+        }
+        storeTakeQuality(take);
+        return saved;
+      })
+      .catch((error: any): null => {
+        console.warn('Clip upload failed:', error);
+        updateReview(take.token, { saving: false, saveError: error?.message || t('clip_save_failed') });
+        return null;
+      });
+    reviewSave.current = promise;
+    return promise;
+  };
+
+  const deviceRating = (local: LocalRating): ClipReviewRating => ({
+    overall_score: local.overall_score,
+    blur_score: local.sharpness_score,
+    exposure_score: local.exposure_score,
+    stability_score: local.stability_score,
+    recommendation: local.recommendation,
+    tips: local.issues.map((code) => t(`tip_${code}`)).slice(0, 2),
+  });
+
+  // Two-stage rating: an instant on-device score, then the AI's framing review.
+  const rateTake = async (take: ReviewTake) => {
+    const movement = project?.storyboard?.[take.shotIndex]?.camera_movement;
+    let local: LocalRating | null = null;
+    let frames: string[] = [];
+    try {
+      const sampled = await sampleClip(take.video, take.durationSeconds);
+      local = rateClipLocally(sampled.frames, movement);
+      frames = sampled.reviewFrames;
+      console.info(`Clip rated on device in ${sampled.elapsedMs}ms from ${sampled.frames.length} frames`);
+    } catch (error) {
+      console.warn('On-device clip rating failed:', error);
+    }
+    if (!frames.length && take.poster) frames = [take.poster];
+    updateReview(take.token, local
+      ? { stage: 'device', rating: deviceRating(local), aiPending: frames.length > 0 }
+      : { stage: frames.length ? 'measuring' : 'unavailable', aiPending: frames.length > 0 });
+
+    let rating: ClipReviewRating | null = local ? deviceRating(local) : null;
+    let stage: ReviewStage = local ? 'device' : 'unavailable';
+    if (frames.length && id) {
+      try {
+        const ai = await api.reviewClip(id, take.shotIndex, {
+          frames,
+          duration_seconds: take.durationSeconds,
+          brightness: take.brightness,
+          local_rating: local ? {
+            sharpness_score: local.sharpness_score, exposure_score: local.exposure_score,
+            stability_score: local.stability_score, issues: local.issues, metrics: local.metrics,
+          } : undefined,
+        });
+        if (ai?.review_available) {
+          rating = { ...ai, tips: ai.tips?.length ? ai.tips : rating?.tips || [] };
+          stage = 'ai';
+        }
+      } catch (error) {
+        console.warn('AI clip review failed:', error);
+      }
+    }
+    updateReview(take.token, { stage, rating, aiPending: false });
+    take.finalQuality = rating
+      ? { ...rating, issues: rating.tips || [], review_available: true, review_pending: false, rated_by: stage, device_metrics: local?.metrics || null }
+      : { ...PENDING_CLIP_QUALITY, review_pending: false, reason: 'Clip saved. Automatic review is unavailable right now.' };
+    storeTakeQuality(take);
+  };
+
+  // Show the clip full screen straight away; upload and rating run behind it.
+  const openReview = (video: RecordedVideo, durationSeconds: number, poster: string) => {
     if (!id) return;
-    const clips = project?.clips || [];
-    const storyboard = project?.storyboard || [];
-    const afterCurrent = nextUnfilmedShotIndex(storyboard, clips, shotIndex);
+    const source = video.blob ? URL.createObjectURL(video.blob) : video.uri;
+    if (!source) {
+      setCameraError('The camera did not return a video file.');
+      return;
+    }
+    releaseReviewSource();
+    if (video.blob) reviewObjectUrl.current = source;
+    const token = reviewToken.current + 1;
+    reviewToken.current = token;
+    const take: ReviewTake = {
+      token, video, durationSeconds, poster, shotIndex, brightness,
+      clipId: null, finalQuality: null, stored: false,
+    };
+    reviewTake.current = take;
+    setReview({
+      token, shotIndex, source, rating: null, stage: 'measuring',
+      aiPending: false, saving: true, saveError: null,
+    });
+    void saveTake(take);
+    void rateTake(take);
+  };
+
+  const releaseReviewSource = () => {
+    const url = reviewObjectUrl.current;
+    reviewObjectUrl.current = null;
+    if (url && typeof URL !== 'undefined') URL.revokeObjectURL(url);
+  };
+
+  const closeReview = () => {
+    setReview(null);
+    releaseReviewSource();
+    reviewTake.current = null;
+    reviewSave.current = null;
+  };
+
+  // Free the local clip copy if the screen closes during a review.
+  useEffect(() => () => {
+    const url = reviewObjectUrl.current;
+    if (url && typeof URL !== 'undefined') URL.revokeObjectURL(url);
+  }, []);
+
+  const goToNextShot = (latestProject: any) => {
+    if (!id) return;
+    const afterCurrent = nextUnfilmedShotIndex(latestProject?.storyboard || [], latestProject?.clips || [], shotIndex);
     if (afterCurrent >= 0) {
       shotIndexRef.current = afterCurrent;
       setShotIndex(afterCurrent);
-      setQuality(null);
       setCameraError(null);
       return;
     }
-    setQuality(null);
     router.replace({
       pathname: '/project/[id]/export',
       params: { id, ...(editorRetake ? { clip: String(shotIndex) } : {}) },
     });
   };
 
-  const retake = async () => {
-    if (id) {
-      try {
-        await api.retakeShot(id, shotIndex);
-        setProject(await api.getProject(id));
-      } catch (e: any) { setCameraError(e.message || 'Could not remove the previous take.'); }
+  // Keep / Next only wait for the upload (if it is still running), never for the AI.
+  const finishReview = async (action: 'keep' | 'next') => {
+    if (!id || reviewAction) return;
+    setReviewAction(action);
+    const saved = await reviewSave.current;
+    setReviewAction(null);
+    if (!saved) return;
+    const reviewedShot = shotIndex;
+    const upcoming = nextUnfilmedShotIndex(saved.project?.storyboard || [], saved.project?.clips || [], reviewedShot);
+    closeReview();
+    if (action === 'next' || upcoming < 0) {
+      goToNextShot(saved.project);
+      return;
     }
-    setQuality(null);
+    // Keep: open this clip in the editor; coming back resumes at the next unfilmed shot.
+    shotIndexRef.current = upcoming;
+    setShotIndex(upcoming);
+    router.push({ pathname: '/project/[id]/export', params: { id, clip: String(reviewedShot) } });
+  };
+
+  const retake = async () => {
+    if (reviewAction) return;
+    const pendingSave = reviewSave.current;
+    const retakeShot = shotIndex;
+    closeReview();
+    if (!id || !pendingSave) return;
+    // Remove the discarded take once its upload has finished; recording waits until then.
+    setDiscarding(true);
+    try {
+      const saved = await pendingSave;
+      if (saved) {
+        await api.retakeShot(id, retakeShot);
+        setProject(await api.getProject(id));
+      }
+    } catch (e: any) {
+      setCameraError(e.message || 'Could not remove the previous take.');
+    } finally {
+      setDiscarding(false);
+    }
   };
 
   if (Platform.OS !== 'web' && !permission) {
@@ -754,7 +909,7 @@ export default function DirectorCamera() {
     );
   }
   const needsPermission = Platform.OS === 'web'
-    ? !webStream && !quality
+    ? !webStream && !review
     : !permission?.granted;
   const webCameraNeedsHttps = Platform.OS === 'web'
     && typeof window !== 'undefined' && !window.isSecureContext;
@@ -853,7 +1008,7 @@ export default function DirectorCamera() {
           selectedLens={selectedLens}
           enableTorch={flash === 'on' && facing === 'back'}
         />}
-      {!quality && !cameraReady && (Platform.OS !== 'web' || !!webStream) && (
+      {!review && !cameraReady && (Platform.OS !== 'web' || !!webStream) && (
         <View style={styles.cameraLoadingOverlay} testID="camera-preview-loading">
           <ActivityIndicator size="large" color={theme.color.brand} />
           <Text style={styles.cameraLoadingText}>{cameraError || 'Connecting to camera preview…'}</Text>
@@ -895,7 +1050,7 @@ export default function DirectorCamera() {
         </View>
 
         {/* AI instruction */}
-        {!quality && (
+        {!review && (
           <View style={styles.instrWrap}>
             <BlurView tint="dark" intensity={50} style={StyleSheet.absoluteFill} />
             {directionBusy ? <ActivityIndicator color={theme.color.brand} /> : (
@@ -917,10 +1072,10 @@ export default function DirectorCamera() {
           </View>
         )}
 
-        {!quality && <MovementGuide movement={shotObj?.camera_movement || 'static'} label={t('move_guide')} movementLabel={movementLabel} />}
+        {!review && <MovementGuide movement={shotObj?.camera_movement || 'static'} label={t('move_guide')} movementLabel={movementLabel} />}
 
         {/* Right-side quick controls */}
-        {!quality && !recording && (
+        {!review && !recording && (
           <View style={styles.sideCol}>
             <IconChip label={t('grid')} on={grid} icon="grid-outline" onPress={() => setGrid((v) => !v)} testID="cam-grid" />
             <IconChip icon={flash === 'on' ? 'flash' : 'flash-off'} on={flash !== 'off'}
@@ -964,7 +1119,7 @@ export default function DirectorCamera() {
         )}
 
         {/* Zoom slider */}
-        {!quality && !recording && cameraReady && zoomOptions.length > 0 && (
+        {!review && !recording && cameraReady && zoomOptions.length > 0 && (
           <View style={styles.zoomBar} pointerEvents="box-none">
             {zoomOptions.map((option) => (
               <Pressable key={`${option.label}-${option.lens || option.value || option.cameraZoom}`}
@@ -982,81 +1137,13 @@ export default function DirectorCamera() {
 
         <View style={{ flex: 1 }} />
 
-        {/* Quality result sheet */}
-        {quality ? (
-          <View style={styles.qualityWrap}>
-            <BlurView tint="dark" intensity={70} style={StyleSheet.absoluteFill} />
-            {/* Scrolls so Retake / Next stay reachable under the large clip preview. */}
-            <ScrollView style={{ maxHeight: windowHeight * 0.9 }} contentContainerStyle={{ padding: 20 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                {quality.review_available === false && !quality.review_pending ? (
-                  <Ionicons name="eye-outline" size={30} color={theme.color.warning} />
-                ) : quality.review_pending ? (
-                  <ActivityIndicator size="large" color={theme.color.brand} />
-                ) : (
-                  <View style={[styles.qBadge, { backgroundColor: quality.recommendation === 'retake_required' ? theme.color.error : quality.recommendation === 'retake_optional' ? theme.color.warning : theme.color.success }]}>
-                    <Text style={styles.qBadgeText}>{Math.round(quality.overall_score)}</Text>
-                  </View>
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.qTitle}>{quality.review_pending ? t('rating_pending') : quality.review_available === false ? t('clip_saved') : quality.recommendation === 'keep' ? t('great_shot') : quality.recommendation === 'retake_optional' ? t('retake_suggested') : t('retake_required')}</Text>
-                  <Text style={styles.qReason} numberOfLines={2}>{quality.review_pending ? quality.reason : quality.review_available === false ? t('rating_unavailable') : quality.reason}</Text>
-                </View>
-              </View>
-              <Text style={styles.shotSavedCounter} testID="camera-shot-saved">
-                {t('shot_saved_counter').replace('{current}', String(shotIndex + 1)).replace('{total}', String(project?.storyboard?.length || 1))}
-              </Text>
-
-              {quality.review_available !== false && <View style={styles.qGrid}>
-                <QSlot label={t('blur')} v={quality.blur_score} />
-                <QSlot label={t('exposure')} v={quality.exposure_score} />
-                <QSlot label={t('framing')} v={quality.composition_score} />
-                <QSlot label={t('stability')} v={quality.stability_score} />
-              </View>}
-              {!!quality.issues?.length && quality.review_available !== false && (
-                <View style={styles.issuesList}>
-                  {quality.issues.slice(0, 3).map((issue: string, index: number) => <Text key={`${index}-${issue}`} style={styles.qIssue}>• {issue}</Text>)}
-                </View>
-              )}
-
-              {(() => {
-                const reviewedClip = (project?.clips || []).find((clip: any) => clip.shot_index === shotIndex);
-                return reviewedClip ? (
-                  <View style={styles.recordedPreview}>
-                    <Text style={styles.previewLabel}>{t('your_shot')}</Text>
-                    <ClipVideoPreview uri={reviewedClip.video_url} posterUri={reviewedClip.frame_url} height={reviewPreviewHeight} fit="contain" brightness={reviewedClip.brightness || 0} />
-                    <Pressable
-                      style={styles.editClipLink}
-                      onPress={() => router.push({ pathname: '/project/[id]/export', params: { id: id!, clip: String(shotIndex) } })}
-                      testID="camera-edit-clip"
-                    >
-                      <Ionicons name="options-outline" size={16} color="#fff" />
-                    <Text style={styles.editClipText}>{t('edit_filters_text_trim')}</Text>
-                    </Pressable>
-                  </View>
-                ) : null;
-              })()}
-
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-                <Pressable style={styles.ghost} onPress={retake} testID="camera-retake">
-                  <Text style={styles.ghostText}>{t('retake')}</Text>
-                </Pressable>
-                <Pressable style={styles.primary} onPress={nextShot} testID="camera-next">
-                  <Text style={styles.primaryText}>{hasUpcomingShot
-                    ? t('next_shot_counter').replace('{current}', String(upcomingShot + 1)).replace('{total}', String(storyboardShots.length))
-                    : t('finish_edit')}</Text>
-                  <Ionicons name="arrow-forward" size={16} color="#fff" />
-                </Pressable>
-              </View>
-            </ScrollView>
-          </View>
-        ) : (
+        {!review && (
           <View style={styles.recWrap}>
-            {analyzing ? (
+            {analyzing || discarding ? (
               <View style={styles.analyzing}>
                 <BlurView tint="dark" intensity={50} style={StyleSheet.absoluteFill} />
                 <ActivityIndicator color={theme.color.brand} />
-                <Text style={styles.analyzingText}>{t('saving_clip')}</Text>
+                <Text style={styles.analyzingText}>{discarding ? t('removing_take') : t('saving_clip')}</Text>
               </View>
             ) : (
               <>
@@ -1089,19 +1176,27 @@ export default function DirectorCamera() {
           </View>
         )}
       </SafeAreaView>
-    </View>
-  );
-}
-
-function QSlot({ label, v }: { label: string; v: number }) {
-  const val = Math.max(0, Math.min(100, v || 0));
-  return (
-    <View style={{ flex: 1, minWidth: '45%' }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={styles.qLabel}>{label}</Text>
-        <Text style={styles.qVal}>{Math.round(val)}</Text>
-      </View>
-      <View style={styles.qTrack}><View style={[styles.qFill, { width: `${val}%` }]} /></View>
+      {review && (
+        <ClipReview
+          key={review.token}
+          source={review.source}
+          rating={review.rating}
+          stage={review.stage}
+          aiPending={review.aiPending}
+          saving={review.saving}
+          saveError={review.saveError}
+          busyAction={reviewAction}
+          shotLabel={t('shot_counter').replace('{current}', String(review.shotIndex + 1)).replace('{total}', String(storyboardShots.length || 1))}
+          nextLabel={hasUpcomingShot
+            ? t('next_shot_counter').replace('{current}', String(upcomingShot + 1)).replace('{total}', String(storyboardShots.length))
+            : null}
+          keepLabel={hasUpcomingShot ? t('keep') : t('finish_edit')}
+          onRetake={retake}
+          onKeep={() => { void finishReview('keep'); }}
+          onNext={() => { void finishReview('next'); }}
+          onRetrySave={() => { if (reviewTake.current) void saveTake(reviewTake.current); }}
+        />
+      )}
     </View>
   );
 }
@@ -1153,27 +1248,6 @@ const styles = StyleSheet.create({
   analyzing: { minHeight: 100, borderRadius: theme.radius.lg, overflow: 'hidden', margin: 16, padding: 24, flexDirection: 'row', alignItems: 'center', gap: 14 },
   analyzingText: { color: '#fff', fontWeight: '700' },
   cameraError: { color: '#fff', backgroundColor: 'rgba(180,30,60,0.85)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: theme.radius.md, textAlign: 'center', maxWidth: '90%' },
-  qualityWrap: { margin: 16, borderRadius: theme.radius.lg, overflow: 'hidden' },
-  qBadge: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  qBadgeText: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  qTitle: { color: '#fff', fontSize: 17, fontWeight: '700' },
-  qReason: { color: 'rgba(255,255,255,0.8)', fontSize: 13, marginTop: 2 },
-  shotSavedCounter: { color: 'rgba(255,255,255,0.82)', fontSize: 12, fontWeight: '700', marginTop: 14 },
-  issuesList: { marginTop: 8, gap: 3 },
-  qIssue: { color: 'rgba(255,255,255,0.84)', fontSize: 12 },
-  qGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 16 },
-  qLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '600' },
-  qVal: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  qTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.15)', marginTop: 5, overflow: 'hidden' },
-  qFill: { height: '100%', backgroundColor: theme.color.brand },
-  recordedPreview: { marginTop: 16, gap: 8 },
-  previewLabel: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  editClipLink: { minHeight: 40, borderRadius: theme.radius.md, backgroundColor: 'rgba(224,17,95,0.88)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-  editClipText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  ghost: { flex: 1, height: 48, borderRadius: theme.radius.md, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', alignItems: 'center', justifyContent: 'center' },
-  ghostText: { color: '#fff', fontWeight: '700' },
-  primary: { flex: 1.4, height: 48, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  primaryText: { color: '#fff', fontWeight: '700' },
   sideCol: { position: 'absolute', right: 12, top: 176, gap: 10, zIndex: 4 },
   iconChip: { width: 40, height: 40, borderRadius: 20, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   iconChipOn: { borderWidth: 1, borderColor: theme.color.brand },

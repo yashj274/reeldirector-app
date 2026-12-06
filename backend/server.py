@@ -141,7 +141,10 @@ class DirectorInstructionIn(BaseModel):
 class ClipQualityIn(BaseModel):
     project_id: str
     shot_index: int
-    frame_base64: str  # sample frame from clip
+    frame_base64: str = ""  # one sample frame; older clients send only this
+    frames: Optional[List[str]] = None  # 4–6 frames sampled across the clip, in time order
+    # Sharpness, exposure and stability the app measured on the device (0–100 each).
+    local_rating: Optional[Dict[str, Any]] = None
     duration_seconds: float
     brightness: float = 0.0
     language: Optional[str] = None
@@ -2189,18 +2192,78 @@ Give the next short, scene-specific instruction. First choose the most relevant 
 
 
 # ---------------- AI: Clip Quality ----------------
-QUALITY_SYSTEM = """You are a QA cinematographer analyzing a still frame from a just-recorded clip.
-Return ONLY a compact JSON object:
-- overall_score (0-100)
-- blur_score (0-100, higher = sharper)
-- exposure_score (0-100)
-- composition_score (0-100)
-- stability_score (0-100, best guess)
+# The app measures sharpness, exposure and stability on the device (it can see every
+# pixel and the motion between frames). The AI judges only what needs understanding:
+# composition, subject framing and how well the clip matches the planned shot.
+QUALITY_SYSTEM = """You are a cinematographer reviewing a clip that a non-professional just filmed on a phone for a short vertical reel.
+You see 4-6 frames sampled in order across the clip, the shot they were asked to film, and sharpness, exposure and stability scores the app already measured.
+Judge only:
+- composition_score (0-100): balance, rule of thirds, horizon level, headroom, clutter at the edges
+- framing_score (0-100): is the main subject clearly visible, well placed and at the right size for the planned shot size
+- match_score (0-100): how well the clip delivers the planned shot (subject, shot size, camera movement, story purpose)
 - subject_visible (boolean)
-- issues (array of short strings, max 3)
-- recommendation (one of: keep, retake_optional, retake_required)
-- reason (1 short sentence)
-No prose. No markdown."""
+- tips: 1 or 2 specific, kind, actionable tips for a better take, each under 14 words, naming what is in the frame (e.g. "Step left so the cup sits on the right third"). If the clip is already strong, give one tip for an even better take.
+- reason: one short sentence summing up the take
+Use the measured scores as facts; mention blur, light or shake in a tip only if a measured score is below 60.
+Return ONLY a compact JSON object with those keys. No prose. No markdown."""
+
+MAX_QUALITY_FRAMES = 6
+QUALITY_AI_TIMEOUT = (5, 20)
+
+
+def _score(value: Any) -> Optional[int]:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number:  # NaN
+        return None
+    return int(round(max(0.0, min(100.0, number))))
+
+
+def recommend_clip(overall: int, scores: List[int]) -> str:
+    """Same thresholds as the app's on-device rating (src/clipRating.ts)."""
+    if overall < 45 or any(score < 25 for score in scores):
+        return "retake_required"
+    if overall < 70 or any(score < 50 for score in scores):
+        return "retake_optional"
+    return "keep"
+
+
+# Weights for the final score. Measured scores and AI scores each make up half.
+CLIP_SCORE_WEIGHTS = {
+    "blur_score": 0.18, "exposure_score": 0.14, "stability_score": 0.18,
+    "composition_score": 0.15, "framing_score": 0.15, "match_score": 0.20,
+}
+
+
+def merge_clip_rating(local: Optional[Dict[str, Any]], ai: Dict[str, Any]) -> Dict[str, Any]:
+    """Combine the device's measured scores with the AI's judgement into one review."""
+    local = local or {}
+    scores: Dict[str, Optional[int]] = {
+        "blur_score": _score(local.get("sharpness_score")),
+        "exposure_score": _score(local.get("exposure_score")),
+        "stability_score": _score(local.get("stability_score")),
+        "composition_score": _score(ai.get("composition_score")),
+        "framing_score": _score(ai.get("framing_score")),
+        "match_score": _score(ai.get("match_score")),
+    }
+    present = {key: value for key, value in scores.items() if value is not None}
+    if present:
+        weight = sum(CLIP_SCORE_WEIGHTS[key] for key in present)
+        overall = int(round(sum(CLIP_SCORE_WEIGHTS[key] * value for key, value in present.items()) / weight))
+    else:
+        overall = _score(ai.get("overall_score")) or 0
+    tips = [" ".join(str(tip).split()) for tip in (ai.get("tips") or []) if isinstance(tip, str) and tip.strip()][:2]
+    return {
+        "overall_score": overall,
+        **scores,
+        "subject_visible": ai.get("subject_visible") if isinstance(ai.get("subject_visible"), bool) else None,
+        "issues": tips,
+        "tips": tips,
+        "recommendation": recommend_clip(overall, list(present.values())),
+        "reason": " ".join(str(ai.get("reason") or "").split())[:200],
+    }
 
 
 @api.post("/clips/quality")
@@ -2210,30 +2273,46 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
     for storage_path in (body.frame_storage_path, body.video_storage_path):
         if storage_path and not is_project_media_path(storage_path, media_prefix):
             raise HTTPException(400, "Media storage path must belong to this project")
+    frames = [frame for frame in (body.frames or []) if frame][:MAX_QUALITY_FRAMES]
+    if not frames and body.frame_base64:
+        frames = [body.frame_base64]
+    if not frames:
+        raise HTTPException(400, "frames required")
 
     doc = await fetch_project(body.project_id, user["id"])
     if not doc:
         raise HTTPException(404, "Project not found")
 
+    local = body.local_rating if isinstance(body.local_rating, dict) else None
     try:
-        shot = (doc.get("storyboard") or [])[body.shot_index] if body.shot_index < len(doc.get("storyboard") or []) else {}
+        storyboard = doc.get("storyboard") or []
+        shot = storyboard[body.shot_index] if 0 <= body.shot_index < len(storyboard) else {}
+        planned = {key: shot.get(key) for key in (
+            "title", "description", "shot_size", "camera_movement", "direction", "purpose",
+        ) if shot.get(key)}
+        measured = {key: local.get(key) for key in ("sharpness_score", "exposure_score", "stability_score", "issues")
+                    if local.get(key) is not None} if local else "not measured"
         selected_code = str(body.language or doc.get("language") or "en").lower()
         raw = await chat_once(
             QUALITY_SYSTEM,
-            f"Duration: {body.duration_seconds:.1f}s. Planned shot: {json.dumps(shot, ensure_ascii=False)}. "
-            f"The project is about: {doc.get('purpose') or doc.get('title')}. "
-            f"Return all written feedback in {LANGUAGE_NAMES.get(selected_code, 'English')}. "
-            "Rate whether this frame fits the requested shot, and give one actionable, kind suggestion.",
-            [body.frame_base64], task="clip_quality",
+            f"Clip length: {body.duration_seconds:.1f}s, {len(frames)} frames in time order.\n"
+            f"Planned shot: {json.dumps(planned, ensure_ascii=False)}\n"
+            f"The reel is about: {doc.get('purpose') or doc.get('title')}\n"
+            f"Measured on the device: {json.dumps(measured, ensure_ascii=False)}\n"
+            f"Write tips and reason in {LANGUAGE_NAMES.get(selected_code, 'English')}.",
+            frames, task="clip_quality", max_output_tokens=400,
+            max_attempts=2, timeout=QUALITY_AI_TIMEOUT,
         )
-        data = extract_json(raw)
-        if not isinstance(data, dict):
+        ai = extract_json(raw)
+        if not isinstance(ai, dict):
             raise ValueError("bad quality")
+        data = merge_clip_rating(local, ai)
         data["review_available"] = True
     except Exception as e:
         log.warning("quality fail: %s", e)
         data = {"overall_score": None, "blur_score": None, "exposure_score": None, "composition_score": None,
-                "stability_score": None, "subject_visible": None, "issues": [],
+                "framing_score": None, "match_score": None,
+                "stability_score": None, "subject_visible": None, "issues": [], "tips": [],
                 "recommendation": "keep", "review_available": False,
                 "reason": "Clip saved. Review this frame manually; automatic review is unavailable."}
 
