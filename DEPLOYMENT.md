@@ -5,14 +5,16 @@ The web app can be installed from Safari or Chrome once it is served from an HTT
 ## What this project is prepared to deploy
 
 - `frontend/` builds a single-page web app and includes a Home Screen manifest and app icons.
-- `render.yaml` describes the FastAPI video/AI backend. Render asks for its three secrets during setup; do not put them in Git.
+- `render.yaml` describes the FastAPI video/AI backend. Render asks for its secrets during setup; do not put them in Git.
 - `frontend/vercel.json` builds the web app and routes app pages such as `/login` back to its single-page entry point.
 - Supabase continues to hold accounts, projects, and private video files.
 
 ## Deployment steps
 
 1. Put this project in a private GitHub repository. The root `.gitignore` excludes local `.env` files, dependency folders, and build output.
-2. In Render, create a Blueprint from that repository and select `render.yaml`. Enter `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `GEMINI_API_KEY` in Render's secret fields. Keep every service key out of the frontend.
+2. In Render, create a Blueprint from that repository and select `render.yaml`. Enter `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `ANTHROPIC_API_KEY` in Render's secret fields. Keep every service key out of the frontend.
+   - **AI provider.** The backend uses Claude whenever `ANTHROPIC_API_KEY` is set. Create the key in the [Claude Console](https://platform.claude.com/settings/keys) under the organization that holds your API credits. `CLAUDE_FAST_MODEL` (default `claude-haiku-5-5`) runs live director guidance, clip quality and project recommendations; `CLAUDE_SMART_MODEL` (default `claude-sonnet-5-5`) runs storyboards, environment scans, shot regeneration, AI auto-edit and UI translations. `GEMINI_API_KEY` is optional and is used only when `ANTHROPIC_API_KEY` is empty; leave it blank once Claude is set up. `GET /` on the API reports `ai_provider` so you can confirm which one is live after a deploy.
+   - To switch an existing Render service, open **reeldirector-api → Environment**, add `ANTHROPIC_API_KEY`, and save; Render redeploys automatically. Syncing the Blueprint also adds the two model variables.
    - To enable the admin console, set `ADMIN_EMAILS` on the Render service to the comma-separated sign-in email addresses allowed to administer the app. Leave it empty to disable admin access. The backend checks this allowlist on every admin request; user-editable profile metadata cannot grant admin access.
    - `CORS_ALLOWED_ORIGINS` (comma-separated) lists the browser origins allowed to call the API. It defaults to `https://reeldirector-web.vercel.app,reeldirector://`; add any custom web domain here. For local Expo web development, set `CORS_ALLOWED_ORIGIN_REGEX=^http://localhost:\d+$` in `backend/.env` (not on Render). Native iOS/Android builds are not affected by CORS.
    - AI endpoints are rate-limited per user. Defaults per 10 minutes: recommendations 30, storyboard/regenerate 20, scan 10, live director 60, clip review 60, auto-edit 10; AI video 5 per hour; and 400 AI requests per user per day across all features. Override with `AI_LIMIT_RECOMMENDATIONS_PER_10MIN`, `AI_LIMIT_STORYBOARD_PER_10MIN`, `AI_LIMIT_SCAN_PER_10MIN`, `AI_LIMIT_DIRECTOR_PER_10MIN`, `AI_LIMIT_CLIP_QUALITY_PER_10MIN`, `AI_LIMIT_AUTO_EDIT_PER_10MIN`, `AI_LIMIT_AI_VIDEO_PER_HOUR` and `AI_LIMIT_DAILY_PER_USER`. Limits are kept in the API process's memory, so they reset on restart and assume a single API instance.
@@ -29,7 +31,7 @@ The current local `.local` preview and these deployment settings are separate. D
 
 ## Built-in video editing
 
-The built-in FFmpeg renderer is the default. It handles clip order, trims, splits, speed, filters, real fonts, six title animations, timed and positioned captions, B-roll image overlays, original audio, music, voiceover, aspect ratio, resolution, and frame rate. It needs no video-provider account or per-render fee. Gemini is used for storyboards and scene direction; exports do not call Gemini.
+The built-in FFmpeg renderer is the default. It handles clip order, trims, splits, speed, filters, real fonts, six title animations, timed and positioned captions, B-roll image overlays, original audio, music, voiceover, aspect ratio, resolution, and frame rate. It needs no video-provider account or per-render fee. Claude is used for storyboards and scene direction; exports do not call the AI provider.
 
 Run `supabase/render_jobs.sql` in the existing Supabase project's SQL Editor before deploying this version. It creates a private queue and three functions available only to the backend service role. It does not change existing project or media access policies.
 

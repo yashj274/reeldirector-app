@@ -295,6 +295,7 @@ class BackendTests(unittest.TestCase):
             ))
         self.assertTrue(result["personalized"])
         self.assertEqual(fast_ai.await_args.kwargs["model"], server.GEMINI_SCAN_MODEL)
+        self.assertEqual(fast_ai.await_args.kwargs["task"], "director")
 
     def test_frame_review_marks_unavailable_without_fake_score(self):
         async def fake_project(*_args):

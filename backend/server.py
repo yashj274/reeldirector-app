@@ -1,4 +1,4 @@
-"""ReelDirector AI Backend - FastAPI + Supabase + Gemini API."""
+"""ReelDirector AI Backend - FastAPI + Supabase + Claude (Gemini fallback)."""
 import asyncio
 import array
 import os
@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
+import anthropic
 import requests
 import imageio_ffmpeg
 import render_jobs
@@ -37,6 +38,11 @@ load_dotenv(ROOT_DIR / ".env")
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+# Haiku handles frequent, latency-sensitive calls; Sonnet handles planning and vision analysis.
+CLAUDE_FAST_MODEL = os.environ.get("CLAUDE_FAST_MODEL", "claude-haiku-5-5")
+CLAUDE_SMART_MODEL = os.environ.get("CLAUDE_SMART_MODEL", "claude-sonnet-5-5")
+# Gemini is used only when ANTHROPIC_API_KEY is not set.
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 GEMINI_SCAN_MODEL = os.environ.get("GEMINI_SCAN_MODEL", "gemini-3.5-flash-lite")
@@ -53,8 +59,8 @@ GEMINI_GENERATE_CONTENT_URL = (
     "{model}:generateContent"
 )
 
-# AI time budgets. The free Gemini tier regularly needs more than 8 seconds for
-# vision prompts, so scan gets a longer read timeout plus one retry.
+# AI time budgets. Vision prompts regularly need more than 8 seconds, so scan
+# gets a longer read timeout plus one retry.
 SCAN_AI_TIMEOUT = (5, 20)
 SCAN_AI_ATTEMPTS = 2
 DIRECTOR_AI_TIMEOUT = (5, 15)
@@ -843,10 +849,151 @@ def _send_gemini_response(
     return "".join(text_parts)
 
 
+# ---------------- Claude API ----------------
+# Per-task settings: which model runs it, how hard it thinks, and its effort level.
+# Thinking is off for live, latency-sensitive calls; "adaptive" lets Claude reason
+# before writing storyboards and edits. Unknown tasks use the storyboard-grade model.
+CLAUDE_TASKS: Dict[str, Dict[str, str]] = {
+    "director": {"tier": "fast", "thinking": "off", "effort": "low"},
+    "clip_quality": {"tier": "fast", "thinking": "off", "effort": "low"},
+    "recommendations": {"tier": "fast", "thinking": "off", "effort": "low"},
+    "scan": {"tier": "smart", "thinking": "off", "effort": "low"},
+    "translation": {"tier": "smart", "thinking": "off", "effort": "low"},
+    "storyboard": {"tier": "smart", "thinking": "adaptive", "effort": "medium"},
+    "regenerate": {"tier": "smart", "thinking": "adaptive", "effort": "low"},
+    "auto_edit": {"tier": "smart", "thinking": "adaptive", "effort": "low"},
+}
+DEFAULT_CLAUDE_TASK = {"tier": "smart", "thinking": "adaptive", "effort": "low"}
+# Thinking tokens count toward max_tokens, so reasoning tasks get this much extra room.
+CLAUDE_THINKING_HEADROOM = 4096
+# Reasoning tasks need longer than the old Gemini read timeouts allowed.
+CLAUDE_THINKING_MIN_READ_TIMEOUT = 75.0
+CLAUDE_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+_claude_client: Optional[anthropic.Anthropic] = None
+
+
+def ai_provider() -> str:
+    """The provider chat_once will use: Claude when its key is set, else Gemini."""
+    if ANTHROPIC_API_KEY:
+        return "claude"
+    if GEMINI_API_KEY:
+        return "gemini"
+    return "none"
+
+
+def ai_configured() -> bool:
+    return ai_provider() != "none"
+
+
+def claude_model_for(task: Optional[str]) -> str:
+    settings = CLAUDE_TASKS.get(task or "", DEFAULT_CLAUDE_TASK)
+    return CLAUDE_FAST_MODEL if settings["tier"] == "fast" else CLAUDE_SMART_MODEL
+
+
+def get_claude_client() -> anthropic.Anthropic:
+    global _claude_client
+    if _claude_client is None:
+        _claude_client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    return _claude_client
+
+
+def _claude_image_block(image: str) -> Optional[Dict[str, Any]]:
+    image = (image or "").strip()
+    if not image:
+        return None
+    media_type = "image/jpeg"
+    if image.startswith("data:") and "," in image:
+        header, image = image.split(",", 1)
+        mime_match = re.match(r"data:(image/[a-zA-Z0-9.+-]+);base64", header)
+        if mime_match and mime_match.group(1).lower() in CLAUDE_IMAGE_TYPES:
+            media_type = mime_match.group(1).lower()
+    image = re.sub(r"\s+", "", image)
+    if not image:
+        return None
+    return {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image}}
+
+
+def _send_claude_response(
+    system: str, prompt: str, images: Optional[List[str]] = None, *,
+    task: Optional[str] = None, model: Optional[str] = None, max_output_tokens: int = 2048,
+    thinking_level: Optional[str] = None, max_attempts: int = 3,
+    timeout: tuple = (10, 45),
+) -> str:
+    """Send a text and optional base64 image prompt to Claude and return its text.
+
+    `model` and `thinking_level` are Gemini options; the Claude model and
+    thinking mode come from the task (see CLAUDE_TASKS).
+    """
+    if not ANTHROPIC_API_KEY:
+        raise RuntimeError("ANTHROPIC_API_KEY is not configured")
+    settings = CLAUDE_TASKS.get(task or "", DEFAULT_CLAUDE_TASK)
+    claude_model = claude_model_for(task)
+
+    content: List[Dict[str, Any]] = [
+        block for block in (_claude_image_block(image) for image in images or []) if block
+    ]
+    content.append({"type": "text", "text": prompt})
+
+    connect_timeout, read_timeout = timeout
+    max_tokens = max(64, int(max_output_tokens))
+    if settings["thinking"] == "adaptive":
+        thinking: Dict[str, Any] = {"type": "adaptive"}
+        max_tokens += CLAUDE_THINKING_HEADROOM
+        read_timeout = max(float(read_timeout), CLAUDE_THINKING_MIN_READ_TIMEOUT)
+    elif claude_model.startswith("claude-sonnet-5-5"):
+        # Sonnet 5.5 rejects "disabled"; with no tools, between_tools means no thinking.
+        thinking = {"type": "between_tools"}
+    else:
+        thinking = {"type": "disabled"}
+
+    request: Dict[str, Any] = {
+        "model": claude_model,
+        "max_tokens": max_tokens,
+        "system": system,
+        "messages": [{"role": "user", "content": content}],
+        "thinking": thinking,
+        "output_config": {"effort": settings["effort"]},
+    }
+    client = get_claude_client().with_options(
+        timeout=anthropic.Timeout(float(read_timeout), connect=float(connect_timeout)),
+        max_retries=max(0, int(max_attempts) - 1),
+    )
+    started = time.perf_counter()
+    if settings["tier"] == "smart" and not claude_model.startswith("claude-haiku"):
+        # If a safety classifier declines, the API retries on a fallback model in the same call.
+        # (Haiku has no server-side fallback.)
+        response = client.beta.messages.create(
+            **request, betas=[CLAUDE_FALLBACK_BETA], fallbacks="default",
+        )
+    else:
+        response = client.messages.create(**request)
+    usage = getattr(response, "usage", None)
+    log.info("claude task=%s model=%s ms=%s in=%s out=%s stop=%s",
+             task or "default", claude_model, round((time.perf_counter() - started) * 1000),
+             getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None),
+             response.stop_reason)
+
+    if response.stop_reason == "refusal":
+        raise RuntimeError("Claude declined this request")
+    text = "".join(block.text for block in response.content if block.type == "text")
+    if not text.strip():
+        raise RuntimeError(f"Claude returned no text content (stop_reason={response.stop_reason})")
+    return text
+
+
 async def chat_once(
     system: str, prompt: str, images: Optional[List[str]] = None, **options,
 ) -> str:
-    """Run the blocking HTTP client outside the async event loop."""
+    """Send one prompt to the configured AI provider and return its text reply.
+
+    Uses Claude when ANTHROPIC_API_KEY is set, otherwise Gemini. Pass `task=` to pick
+    the Claude model and thinking mode; Gemini ignores it.
+    """
+    if ai_provider() == "claude":
+        return await asyncio.to_thread(_send_claude_response, system, prompt, images, **options)
+    options.pop("task", None)
     return await asyncio.to_thread(_send_gemini_response, system, prompt, images, **options)
 
 def extract_json(text: str) -> Any:
@@ -873,8 +1020,10 @@ async def root():
     return {
         "service": "ReelDirector AI", "status": "ok", "database": "supabase",
         "supabase_configured": supabase is not None,
-        "ai_provider": "gemini", "gemini_configured": bool(GEMINI_API_KEY),
-        "gemini_model": GEMINI_MODEL,
+        "ai_provider": ai_provider(), "ai_configured": ai_configured(),
+        "claude_configured": bool(ANTHROPIC_API_KEY),
+        "claude_models": {"fast": CLAUDE_FAST_MODEL, "smart": CLAUDE_SMART_MODEL},
+        "gemini_configured": bool(GEMINI_API_KEY), "gemini_model": GEMINI_MODEL,
         "video_generation_configured": bool(FAL_KEY),
         "creatomate_configured": bool(CREATOMATE_API_KEY),
     }
@@ -980,6 +1129,7 @@ async def admin_overview(_user=Depends(require_admin)):
         "recent_projects": [_admin_project_summary(row) for row in (result.data or [])],
         "services": {
             "database": supabase is not None,
+            "claude": bool(ANTHROPIC_API_KEY),
             "gemini": bool(GEMINI_API_KEY),
             "local_rendering": True,
             "creatomate": bool(CREATOMATE_API_KEY),
@@ -1106,7 +1256,7 @@ async def recommend_project_settings(body: ProjectRecommendationIn, user=Depends
     purpose = body.purpose.strip()[:500]
     if len(purpose) < 10:
         raise HTTPException(422, "Add at least 10 characters about the video.")
-    if not GEMINI_API_KEY:
+    if not ai_configured():
         raise HTTPException(503, "AI recommendations are not configured.")
     categories = ["wedding", "travel", "food", "fashion", "gym", "product", "real_estate", "cafe", "restaurant", "event", "documentary", "business", "lifestyle", "daily_vlog", "social_media", "cinematic"]
     styles = ["cinematic", "fast_pace", "minimal", "editorial", "luxury", "action"]
@@ -1121,7 +1271,7 @@ async def recommend_project_settings(body: ProjectRecommendationIn, user=Depends
     try:
         raw = await asyncio.wait_for(chat_once(
             "You are a short-form video creative director. Return concise valid JSON only.", prompt,
-            model=GEMINI_SCAN_MODEL, max_output_tokens=128, max_attempts=1,
+            task="recommendations", model=GEMINI_SCAN_MODEL, max_output_tokens=128, max_attempts=1,
             timeout=(3, 7), thinking_level="minimal",
         ), timeout=8)
         recommendation = extract_json(raw)
@@ -1344,6 +1494,7 @@ async def translate_ui(language_code: str):
                 )
                 translated = extract_json(await chat_once(
                     "You are a professional mobile-app localization translator. Return valid JSON only.", prompt,
+                    task="translation",
                 ))
                 if not isinstance(translated, dict):
                     raise ValueError("translation response was not an object")
@@ -1429,183 +1580,303 @@ def storyboard_is_valid(shots: Any) -> bool:
         return False
 
 
-def fallback_storyboard(doc: Dict[str, Any]) -> tuple[str, List[Dict[str, Any]]]:
-    """Build a purpose-led offline script when Gemini is unavailable.
+PLATFORM_LABELS = {
+    "instagram_reel": "Instagram Reels", "instagram": "Instagram", "tiktok": "TikTok",
+    "youtube_shorts": "YouTube Shorts", "youtube_short": "YouTube Shorts", "youtube": "YouTube",
+    "facebook_reel": "Facebook Reels", "snapchat": "Snapchat", "linkedin": "LinkedIn",
+}
+MOOD_LABELS = {"fast_pace": "fast-paced"}
 
-    This is deliberately grounded in the creator's wording and (when available)
-    the environment scan, instead of substituting a generic shot list.
+
+def platform_label(value: Any) -> str:
+    key = str(value or "").strip().lower()
+    if not key:
+        return "short-form video"
+    return PLATFORM_LABELS.get(key) or re.sub(r"[_-]+", " ", key).strip().title()
+
+
+def mood_label(value: Any) -> str:
+    key = str(value or "").strip().lower()
+    return MOOD_LABELS.get(key) or re.sub(r"[_-]+", " ", key).strip() or "cinematic"
+
+
+# Offline storyboard templates. Each project uses exactly one: an opening shot,
+# middle shots in priority order, and a closing shot. Shot tuples are
+# (title, description, camera movement, shot size, on-camera instruction).
+FALLBACK_TEMPLATES: Dict[str, Dict[str, Any]] = {
+    "mehndi": {
+        "arc": "Open on the decorated mehndi setting, move into the henna designs and the small details that make the day personal, and close on a warm, real moment from the celebration.",
+        "opening": ("The mehndi setting", "Set the scene with the decor and atmosphere that are actually there.", "static", "wide", "Start wide on the decorated space; hold steady for a beat."),
+        "middle": [
+            ("Henna detail", "If henna is being applied, follow the pattern taking shape; otherwise frame a finished design.", "dolly_in", "close_up", "Move in slowly toward the henna; hold on the pattern."),
+            ("Personal detail", "Pick one real detail of clothing, jewellery or decor that belongs to this day.", "static", "extreme_close_up", "Frame one real detail up close; keep the phone still."),
+            ("A shared moment", "If guests are present, catch a natural moment between them; never stage one.", "tracking", "medium", "Follow a real moment gently at chest height."),
+            ("Celebration texture", "Find a second detail, like flowers, lights or fabric, that gives the event its colour.", "tilt_down", "close_up", "Tilt down from the decor to one colourful detail."),
+            ("Quiet beat", "Let a finished henna design or a still detail breathe for a moment.", "static", "close_up", "Hold a steady close frame on finished henna."),
+            ("The wider room", "Show how the celebration fills the space around the henna.", "pan_right", "wide", "Pan right slowly across the decorated room."),
+        ],
+        "closing": ("Closing memory", "End on the most expressive real detail or moment from the mehndi.", "reveal", "medium", "Reveal the strongest moment slowly; pause before stopping."),
+    },
+    "ceremony": {
+        "arc": "Build from quiet anticipation through the meaningful details of the day to an authentic emotional moment, then close on a lasting memory.",
+        "opening": ("Before the moment", "Establish the real setting and the anticipation before the ceremony.", "static", "wide", "Start wide on the venue; hold for a quiet opening beat."),
+        "middle": [
+            ("A meaningful detail", "Show a real object or decoration that matters to this ceremony.", "dolly_in", "close_up", "Move slowly toward one meaningful detail and hold."),
+            ("Getting ready", "Include preparation only if it is really happening.", "tracking", "medium", "Follow one real preparation moment with a level move."),
+            ("The connection", "Capture a genuine interaction when people are present; never stage a ritual.", "pan_right", "medium", "Pan gently toward a real interaction; hold on it."),
+            ("The central moment", "Give the highlight of the day its own clear frame, only if it is visible.", "reveal", "close_up", "Let the highlight enter frame; stop once it is clear."),
+            ("A softer beat", "Add one calm detail that carries the feeling of the occasion.", "tilt_up", "close_up", "Tilt up from a detail to show its full context."),
+            ("The setting", "Step back to show the people and place together.", "dolly_out", "wide", "Start close on the highlight; step back to show the venue."),
+        ],
+        "closing": ("A lasting memory", "Finish on the strongest authentic moment from the day.", "static", "medium", "Frame the strongest real moment; hold still to finish."),
+    },
+    "celebration": {
+        "arc": "Open on the real setting of the celebration, move into the details and people that make it personal, and finish on its happiest moment.",
+        "opening": ("Set the scene", "Introduce the celebration through the actual location and decorations.", "static", "wide", "Start wide and let the viewer read the setting."),
+        "middle": [
+            ("A detail to remember", "Move to a decoration, keepsake or detail that belongs to this celebration.", "dolly_in", "close_up", "Approach one visible detail slowly; keep it centred."),
+            ("The people", "If people are present, capture a natural interaction; otherwise stay with the details.", "tracking", "medium", "Follow a genuine moment smoothly without staging it."),
+            ("The highlight", "Give the main highlight, like a cake or a toast, its own clear moment.", "static", "close_up", "Hold steady on the highlight for a clean beat."),
+            ("Atmosphere", "Show how the place feels with a small move across the space.", "pan_left", "wide", "Pan left slowly across the room or gathering."),
+            ("Small detail", "Add a close detail that makes this celebration feel like no other.", "tilt_down", "extreme_close_up", "Tilt gently down onto one small, personal detail."),
+            ("Back to the room", "Pull back to show the whole celebration together.", "dolly_out", "wide", "Start on a detail; step back to show the whole room."),
+        ],
+        "closing": ("Closing memory", "End on the moment that best sums up the celebration.", "reveal", "medium", "Ease into the strongest moment; hold for a clean ending."),
+    },
+    "space": {
+        "arc": "Open with the strongest first impression of the space, guide the viewer through what makes it distinctive, and finish on its best hero view.",
+        "opening": ("The first impression", "Reveal the space through its clearest, most inviting view.", "reveal", "wide", "Start at the widest clear view; glide forward slowly."),
+        "middle": [
+            ("The signature area", "Show the part of the space that best explains what it offers.", "pan_right", "wide", "Pan right from the entrance toward the signature area."),
+            ("A crafted detail", "Feature a finish, display or feature that is actually present.", "dolly_in", "close_up", "Start with the feature in context; move closer and hold."),
+            ("A working moment", "Show genuine work or service only when someone is really doing it.", "tracking", "medium", "Move past the real activity at a calm, even pace."),
+            ("The visitor's view", "Show how a visitor would naturally see and move through the space.", "pan_left", "wide", "Pan left along the path a visitor would follow."),
+            ("One more detail", "Add a second real feature that gives the place its character.", "tilt_down", "close_up", "Tilt down slowly onto a distinctive detail."),
+            ("The full room", "Step back to show how the pieces fit together.", "dolly_out", "wide", "Start on a feature; step back to reveal the room."),
+        ],
+        "closing": ("The hero view", "End on the clearest, most memorable view of the space.", "static", "wide", "Frame the strongest view; hold steady to finish."),
+    },
+    "food": {
+        "arc": "Open on the table or kitchen, move close enough to almost taste the textures, and finish on the finished dish looking its best.",
+        "opening": ("The setting", "Introduce the food with the real kitchen, counter or table in view.", "static", "wide", "Start with a steady frame of the table or kitchen."),
+        "middle": [
+            ("Texture close-up", "Show the most appetising texture or ingredient that is really there.", "dolly_in", "extreme_close_up", "Move in slowly; hold on one texture or ingredient."),
+            ("The making", "If food is being prepared, follow one clear action; otherwise stay on the dish.", "tracking", "medium", "Track one real cooking action smoothly."),
+            ("Second detail", "Capture another ingredient, garnish or serving detail for rhythm.", "tilt_down", "close_up", "Tilt down gently onto a garnish or ingredient."),
+            ("The plate", "Give the finished food a clean, well-lit frame.", "reveal", "close_up", "Reveal the plate with one small, controlled move."),
+            ("Atmosphere", "Show the place and mood around the food without inventing anything.", "pan_right", "wide", "Pan right slowly across the table or room."),
+            ("Last bite", "Linger on the detail you most want viewers to notice.", "dolly_in", "close_up", "Ease into the best detail; stop before the shot ends."),
+        ],
+        "closing": ("Ready to serve", "Finish on the finished dish and give viewers a moment to take it in.", "static", "medium", "Centre the dish and hold the camera still."),
+    },
+    "product": {
+        "arc": "Introduce the product clearly, show the details and use that make it worth having, and end on a clean hero shot.",
+        "opening": ("Meet the product", "Introduce the product in a clean frame that keeps it recognisable.", "static", "wide", "Start with a clean wide frame of the product."),
+        "middle": [
+            ("Signature detail", "Feature one real design detail or feature of the product.", "dolly_in", "close_up", "Move in slowly toward the key feature; keep focus."),
+            ("In use", "If someone is using it, show that real use; otherwise show a new angle.", "tracking", "medium", "Follow the product in use with a smooth move."),
+            ("Material and finish", "Show its texture, finish or packaging without adding claims.", "tilt_down", "extreme_close_up", "Tilt slowly over the material or finish."),
+            ("Another angle", "Add a second angle so the edit does not repeat the opening.", "pan_left", "medium", "Pan left gently to a second angle of the product."),
+            ("Hero frame", "Give the product a clear, uncluttered hero frame.", "reveal", "medium", "Reveal the product with a small, steady move."),
+            ("Closing detail", "Hold on the feature that matters most to the buyer.", "static", "close_up", "Hold on the key feature long enough to read it."),
+        ],
+        "closing": ("Final hero shot", "Return to the product for a simple, upload-ready final image.", "static", "medium", "Centre the product and keep the phone still."),
+    },
+    "fashion": {
+        "arc": "Open on the full look, move through the fabric, fit and accessories that define it, and finish on a confident final pose.",
+        "opening": ("The full look", "Introduce the outfit head to toe in a clean frame.", "static", "wide", "Frame the full outfit head to toe; hold steady."),
+        "middle": [
+            ("Fabric and texture", "Show the fabric, print or texture up close.", "dolly_in", "extreme_close_up", "Move in slowly onto the fabric; hold on the texture."),
+            ("In motion", "Show how the outfit moves with a natural walk or turn.", "tracking", "medium", "Track alongside a slow walk, keeping the outfit framed."),
+            ("Accessories", "Feature one accessory, like shoes, jewellery or a bag, that completes the look.", "tilt_down", "close_up", "Tilt down from the outfit onto one accessory."),
+            ("The silhouette", "Show the outfit's shape from a new angle.", "orbit", "medium", "Move in a short arc around the outfit; keep it centred."),
+            ("A styling detail", "Highlight a detail like a cuff, collar or hem that shows care.", "static", "close_up", "Hold a steady close frame on one styling detail."),
+            ("Step back", "Pull back to show the look in its setting.", "dolly_out", "wide", "Start close; step back to show the full look."),
+        ],
+        "closing": ("Final pose", "End on a confident pose that shows the whole look.", "static", "medium", "Frame the final pose and hold for a clean beat."),
+    },
+    "fitness": {
+        "arc": "Open on the training space, show the effort and form in the key movements, and finish on a strong, satisfied final frame.",
+        "opening": ("The training space", "Set the scene with the real gym or workout space.", "static", "wide", "Start wide on the workout space; hold steady."),
+        "middle": [
+            ("The first rep", "Show one real exercise clearly so viewers can follow the form.", "static", "medium", "Frame the full movement from the side; keep still."),
+            ("Effort up close", "Capture hands, grip or equipment up close during the effort.", "dolly_in", "close_up", "Move in slowly on the grip or equipment."),
+            ("In motion", "Follow a movement with a smooth camera to add energy.", "tracking", "medium", "Track alongside the movement at the same pace."),
+            ("Equipment detail", "Show a piece of equipment or gear that is part of the routine.", "tilt_down", "close_up", "Tilt down onto the weights or gear."),
+            ("A new angle", "Show the same effort from a fresh angle.", "orbit", "medium", "Move in a short arc around the exercise."),
+            ("Catch your breath", "Hold a short pause between sets to change the pace.", "static", "close_up", "Hold a steady close frame during the rest."),
+        ],
+        "closing": ("Strong finish", "End on a confident final frame after the last rep.", "dolly_out", "wide", "Start close; step back to show the finished workout."),
+    },
+    "travel": {
+        "arc": "Arrive in the place, move through it the way a visitor would, discover a detail most people miss, and end on its best view.",
+        "opening": ("Arrive in the scene", "Introduce the place through the landscape that is actually in view.", "static", "wide", "Start wide and hold still so viewers read the place."),
+        "middle": [
+            ("A place detail", "Move in on a landmark, sign or texture that belongs to this place.", "dolly_in", "close_up", "Approach one visible detail at a slow, even pace."),
+            ("Move through it", "Show a safe, walkable path from the traveller's point of view.", "tracking", "medium", "Walk slowly and keep the phone level along the path."),
+            ("Look around", "Reveal a second angle that makes the place feel specific.", "pan_right", "wide", "Pan right gently across the surroundings."),
+            ("Small discovery", "Capture one smaller detail a quick wide shot would miss.", "tilt_down", "close_up", "Tilt down slowly onto a small detail."),
+            ("Local texture", "Add a close-up of a colour, surface or object from this place.", "static", "extreme_close_up", "Frame one real texture and hold it steady."),
+            ("Wider view", "Step back to show how big the place feels.", "dolly_out", "wide", "Start on a detail; step back to the wide view."),
+        ],
+        "closing": ("Last look", "Finish with the clearest, most beautiful view of the place.", "reveal", "wide", "Ease into the best view and hold the final frame."),
+    },
+    "generic": {
+        "arc": "Open with the real setting, move closer into the details that make this idea specific, and finish on one clear, memorable image.",
+        "opening": ("Opening context", "Show the real setting before moving closer.", "static", "wide", "Start wide on the setting; hold steady for a beat."),
+        "middle": [
+            ("Key detail", "Feature one specific detail that is visible or that you described.", "dolly_in", "close_up", "Move slowly toward the key detail and hold."),
+            ("A moment in motion", "Show the main action if it is happening; otherwise find a second angle.", "tracking", "medium", "Follow the action smoothly at a steady pace."),
+            ("Texture and mood", "Use framing and light to set the feel of the video.", "tilt_up", "close_up", "Tilt up slowly across a detail; keep the phone steady."),
+            ("Second perspective", "Add a different composition that gives the idea more context.", "pan_left", "wide", "Pan left across the setting to a new view."),
+            ("A quieter beat", "Leave a brief, steady moment on the main subject.", "static", "close_up", "Hold still on the detail that best represents the video."),
+            ("Step back", "Pull back to show the subject in its setting.", "dolly_out", "wide", "Start close on the subject; step back slowly."),
+        ],
+        "closing": ("Closing image", "Finish on the clearest image that sums up the story.", "reveal", "medium", "Make one gentle reveal and hold the final image."),
+    },
+}
+
+# A saved category picks its template directly; broad categories fall back to keywords.
+FALLBACK_TEMPLATE_BY_SHOOT_TYPE = {
+    "wedding": "ceremony", "event": "celebration", "travel": "travel", "food": "food",
+    "cafe": "food", "restaurant": "food", "product": "product", "fashion": "fashion",
+    "gym": "fitness", "real_estate": "space", "business": "space",
+}
+FALLBACK_TEMPLATE_KEYWORDS: Dict[str, Tuple[str, ...]] = {
+    "ceremony": ("wedding", "ceremony", "haldi", "sangeet", "engagement", "reception", "nikah", "baraat",
+                 "mehndi", "mehendi", "henna"),
+    "celebration": ("birthday", "anniversary", "celebration", "party", "festival", "diwali", "eid", "christmas"),
+    "space": ("office", "showroom", "workspace", "workplace", "salon", "clinic", "studio", "store", "shop",
+              "property", "apartment", "villa", "hotel", "interior"),
+    "food": ("food", "recipe", "dish", "cooking", "cafe", "restaurant", "coffee", "bakery", "kitchen", "menu"),
+    "product": ("product", "launch", "unboxing", "gadget", "skincare"),
+    "fashion": ("fashion", "outfit", "lookbook", "clothing", "saree", "dress", "ootd"),
+    "fitness": ("gym", "workout", "fitness", "yoga", "exercise", "training"),
+    "travel": ("travel", "trip", "holiday", "vacation", "beach", "mountain", "trek", "tour"),
+}
+MEHNDI_KEYWORDS = ("mehndi", "mehendi", "henna")
+
+
+def _keyword_hits(text: str, keywords: Tuple[str, ...]) -> int:
+    return sum(1 for word in keywords if re.search(rf"\b{re.escape(word)}s?\b", text))
+
+
+def fallback_template_key(doc: Dict[str, Any]) -> str:
+    """Pick exactly one offline template, so shots from different occasions never mix."""
+    text = f"{doc.get('title') or ''} {doc.get('purpose') or ''}".casefold()
+    key = FALLBACK_TEMPLATE_BY_SHOOT_TYPE.get(str(doc.get("shoot_type") or "").strip().lower())
+    if not key:
+        scores = {name: _keyword_hits(text, words) for name, words in FALLBACK_TEMPLATE_KEYWORDS.items()}
+        best = max(scores.values())
+        leaders = [name for name, score in scores.items() if score == best]
+        # No signal, or an even split between occasions: stay neutral rather than guess.
+        key = leaders[0] if best > 0 and len(leaders) == 1 else "generic"
+    if key in {"ceremony", "celebration"} and _keyword_hits(text, MEHNDI_KEYWORDS):
+        key = "mehndi"
+    return key
+
+
+def _scan_elements(scan: Dict[str, Any]) -> Tuple[List[str], Dict[str, str]]:
+    elements: List[str] = []
+    positions: Dict[str, str] = {}
+    if not scan.get("ai_generated", True):
+        return elements, positions
+    for item in scan.get("focus_elements") or []:
+        name = item.get("name") if isinstance(item, dict) else item
+        if isinstance(name, str) and name.strip():
+            elements.append(name.strip())
+            if isinstance(item, dict) and item.get("position") in {"left", "center", "right", "foreground", "background"}:
+                positions[name.strip()] = item["position"]
+    for field in ("objects", "subjects"):
+        values = scan.get(field) or []
+        if isinstance(values, list):
+            elements.extend(name.strip() for name in values if isinstance(name, str) and name.strip())
+    # Long scan labels read as sentences, not subjects; keep short, distinct names.
+    elements = [name for name in dict.fromkeys(elements) if len(name) <= 40]
+    return elements[:5], positions
+
+
+FALLBACK_SIZE_LABELS = {
+    "extreme_wide": "wide shot", "wide": "wide shot", "medium": "medium shot",
+    "close_up": "close-up", "extreme_close_up": "close-up",
+}
+FALLBACK_SCENE_DIRECTIONS = {
+    "static": "Frame {subject} within its setting; hold steady for a clean beat.",
+    "pan_left": "Start beside {subject}; pan left slowly to reveal the setting.",
+    "pan_right": "Start beside {subject}; pan right slowly to reveal the setting.",
+    "tilt_up": "Start low on {subject}; tilt up slowly to its full form.",
+    "tilt_down": "Start above {subject}; tilt down slowly onto its detail.",
+    "dolly_in": "Start wide on {subject}; move closer slowly and hold.",
+    "dolly_out": "Start close on {subject}; step back slowly to its setting.",
+    "tracking": "Move past {subject} slowly; keep it framed and level.",
+    "orbit": "Move in a short, steady arc around {subject}; keep it centred.",
+    "reveal": "Let {subject} enter from frame right; stop once it is revealed.",
+    "handheld": "Frame {subject} at chest height; move slowly without shaking.",
+}
+
+
+def fallback_storyboard(doc: Dict[str, Any]) -> tuple[str, List[Dict[str, Any]]]:
+    """Build an offline storyboard when the AI provider is unavailable.
+
+    Uses one template chosen from the project's category (or, for broad
+    categories, its wording) and, when available, real elements from the
+    environment scan. Shot text never repeats the creator's raw description.
     """
     purpose = str(doc.get("purpose") or doc.get("title") or "").strip()
     # Older projects have no duration_mode; their saved duration was a creator target.
-    auto_duration = doc.get("duration_mode") == "auto"
-    if auto_duration:
+    if doc.get("duration_mode") == "auto":
         words = re.findall(r"\b[\w'-]+\b", purpose)
         story_beats = len(re.findall(r"\b(then|before|after|while|journey|story|from|through|finally|celebrate|process|steps|behind)\b", purpose, re.I))
         duration = max(12, min(60, int(round(10 + len(words) * 0.45 + story_beats * 4))))
         count = max(3, min(8, int(math.ceil(duration / 6))))
     else:
-        duration = max(1, int(round(float(doc.get("duration_seconds") or 30))))
+        duration = max(5, min(90, int(round(float(doc.get("duration_seconds") or 30)))))
         count = max(4, min(8, int(math.ceil(duration / 6))))
+    # Every shot must be at least 1.5 seconds long.
+    count = max(3, min(count, int(duration // 1.5)))
     shot_duration = round(duration / count, 1)
     durations = [shot_duration] * count
     durations[-1] = round(duration - sum(durations[:-1]), 1)
-    title = str(doc.get("title") or "Your video").strip()
-    purpose = str(doc.get("purpose") or title).strip()
-    subject = purpose if len(purpose) <= 92 else purpose[:89].rsplit(" ", 1)[0] + "…"
+
+    template = FALLBACK_TEMPLATES[fallback_template_key(doc)]
+    blueprints = [template["opening"], *template["middle"][:count - 2], template["closing"]]
+
     scan = doc.get("scene_map") or {}
-    scan_summary = str(scan.get("summary") or "").strip() if scan.get("ai_generated", True) else ""
-    scene_elements: List[str] = []
-    scene_positions: Dict[str, str] = {}
-    if scan.get("ai_generated", True):
-        scanned = scan.get("focus_elements") or []
-        for item in scanned:
-            name = item.get("name") if isinstance(item, dict) else item
-            if isinstance(name, str) and name.strip():
-                scene_elements.append(name.strip())
-                if isinstance(item, dict) and item.get("position") in {"left", "center", "right", "foreground", "background"}:
-                    scene_positions[name.strip()] = item["position"]
-        for field in ("objects", "subjects"):
-            values = scan.get(field) or []
-            if isinstance(values, list):
-                scene_elements.extend(name.strip() for name in values if isinstance(name, str) and name.strip())
-        scene_elements = list(dict.fromkeys(scene_elements))[:5]
-    scan_context = f"Use the scanned setting ({scan_summary}) as the visual anchor. " if scan_summary else "Use only details that are actually visible in the filming environment. "
-    mood = (doc.get("mood") or doc.get("style") or "cinematic").strip()
-    lower = f"{title} {purpose} {doc.get('shoot_type') or ''}".casefold()
-    if any(word in lower for word in ("mehndi", "mehendi", "henna")):
-        blueprints = [
-            ("The mehndi setting", f"Introduce {subject} with the decorated setting and atmosphere that are actually visible.", "static", "wide", "Begin with a steady wide frame; include only the decor and people present."),
-            ("Henna detail", "If henna is being applied, follow the pattern taking shape; otherwise frame a finished design that is visible.", "dolly_in", "close_up", "Move in slowly toward the visible henna detail and hold focus on the pattern."),
-            ("Personal detail", "Capture a visible detail of clothing, jewelry, hands, or decor that supports this celebration.", "static", "extreme_close_up", "Choose one real detail in the scene, move close, and keep the phone still."),
-            ("A human moment", "If guests are present, capture a natural shared moment; if not, stay with the celebration details in frame.", "tracking", "medium", "Follow a real moment gently; do not ask anyone to pose unless the creator wants that."),
-            ("Celebration texture", "Use the scanned surroundings and the creator's notes to find a second distinctive celebration detail.", "tilt_down", "close_up", "Tilt slowly from the visible setting to one detail that makes this mehndi personal."),
-            ("Closing memory", "End on the most expressive real detail from the mehndi, holding a calm final frame.", "reveal", "medium", "Make a small, smooth reveal and pause on the strongest detail before stopping."),
-            ("Quiet beat", "Add a still moment that lets the henna design and celebration atmosphere register.", "static", "close_up", "Hold a steady close frame on a visible henna or decor detail."),
-            ("Final frame", "Return to the clearest visible part of this celebration to complete its story.", "pan_right", "wide", "Pan gently across the scene and finish on the best-lit real detail."),
-        ]
-    elif any(word in lower for word in ("office", "showroom", "workspace", "workplace", "business", "real_estate", "salon", "clinic", "studio", "store", "shop")):
-        scan_words = " ".join([scan_summary, *scene_elements]).casefold()
-        opening = "Start at the visible doorway; glide forward to reveal the showroom." if any(
-            word in scan_words for word in ("door", "entrance", "entry")
-        ) else "Start with the widest clear view; glide forward to reveal the main space."
-        blueprints = [
-            ("The first impression", f"Reveal {subject} through the clearest real view of the office or showroom.", "reveal", "wide", opening),
-            ("The signature area", "Show the part of the space that best explains what this business offers.", "pan_right", "wide", "Pan right from the entrance toward the most distinctive area."),
-            ("A working moment", "Show genuine work or service only when a person is visibly doing it.", "tracking", "medium", "Move past the real activity at a calm, even pace."),
-            ("A crafted detail", "Feature a distinctive finish, display, tool, or feature that is actually present.", "dolly_in", "close_up", "Start with the feature in context; move closer and hold on its detail."),
-            ("The customer view", "Show how a visitor would naturally see and move through this space.", "pan_left", "wide", "Pan left across the clear path a visitor would follow."),
-            ("The hero space", "End on the clearest view of the space that matches the creator's goal.", "dolly_out", "wide", "Start on the main feature; step back to reveal the full space."),
-            ("One final detail", "Add a second real feature that gives the place its own character.", "tilt_down", "close_up", "Tilt down slowly and finish on the most distinctive visible detail."),
-            ("A clean close", "Leave the viewer with a memorable, uncluttered view of the real space.", "static", "wide", "Frame the strongest view; hold steady for a clean final beat."),
-        ]
-    elif any(word in lower for word in ("wedding", "ceremony", "haldi", "engagement", "reception", "anniversary")):
-        blueprints = [
-            ("Before the moment", f"Establish the real setting and anticipation around {subject}.", "static", "wide", "Start wide on the actual setting; hold for a quiet opening beat."),
-            ("A meaningful detail", "Show a real object or decoration that matters to this ceremony.", "dolly_in", "close_up", "Move slowly toward one meaningful visible detail and hold."),
-            ("Getting ready", "Include preparation only if it is happening in the scene.", "tracking", "medium", "Follow one real preparation moment with a smooth, level move."),
-            ("The connection", "Capture a genuine interaction when people are present; never stage a ritual.", "pan_right", "medium", "Pan gently toward a real interaction and hold on the shared moment."),
-            ("The central moment", "Build toward the creator's named highlight, only if it is visible or described.", "reveal", "close_up", "Let the real highlight enter frame; stop moving once it is clear."),
-            ("A lasting memory", "Finish on the strongest authentic detail or moment from this ceremony.", "dolly_out", "wide", "Ease back from the highlight to include its real surroundings."),
-            ("A softer beat", "Add one calm detail that supports the feeling of this occasion.", "tilt_up", "close_up", "Tilt up from the detail and finish on its full context."),
-            ("The final frame", "End on a clear image that feels personal to this event.", "static", "medium", "Frame the strongest real moment and hold still to finish."),
-        ]
-    elif any(word in lower for word in ("birthday", "anniversary", "celebration", "party")):
-        blueprints = [
-            ("Set the scene", f"Introduce {subject} through the actual location and decorations in view.", "static", "wide", "Start wide and let the viewer understand the real setting."),
-            ("A detail to remember", "Move to a specific visible decoration, keepsake, or detail named by the creator.", "dolly_in", "close_up", "Approach one visible detail slowly and keep it centered."),
-            ("The people", "If people are present, capture a natural interaction; otherwise stay with the details that are there.", "tracking", "medium", "Follow a genuine moment smoothly without staging one."),
-            ("The highlight", "Give the creator's named highlight its own clear moment, only if it is present in the scene.", "static", "close_up", "Hold steady on the real highlight described for this video."),
-            ("Atmosphere", "Show how the setting feels through a small movement across the visible space.", "pan_left", "wide", "Pan slowly across the actual room or gathering."),
-            ("Closing memory", "End on the strongest visible moment that best expresses this celebration.", "reveal", "medium", "Ease into the strongest real detail and hold for a clean ending."),
-            ("Small detail", "Add a close detail that makes this celebration distinct from a generic party video.", "tilt_down", "extreme_close_up", "Tilt gently toward a detail the creator mentioned or the camera can see."),
-            ("Final frame", "Return to the celebration's main subject for a simple final image.", "static", "wide", "Reframe the main visible subject and hold still."),
-        ]
-    elif any(word in lower for word in ("food", "recipe", "dish", "cooking", "cafe", "restaurant")):
-        blueprints = [
-            ("The setting", f"Introduce {subject} with the real kitchen, table, or dining setting in view.", "static", "wide", "Start with a steady frame of the actual setting."),
-            ("Texture close-up", "Show the most appetizing visible texture or ingredient mentioned by the creator.", "dolly_in", "extreme_close_up", "Move in slowly and hold on a real texture or ingredient."),
-            ("Making moment", "If preparation is happening, follow one clear action; otherwise focus on the finished dish.", "tracking", "medium", "Track one real action smoothly, or hold on the plated food."),
-            ("Final presentation", "Give the finished food or the creator's stated highlight a clean hero frame.", "reveal", "close_up", "Reveal the finished dish with one small, controlled move."),
-            ("Second detail", "Capture another distinct, visible ingredient or serving detail for visual rhythm.", "tilt_down", "close_up", "Tilt gently to one detail that is actually present."),
-            ("Closing frame", "Finish on the finished dish and leave a moment for the viewer to take it in.", "static", "medium", "Center the dish and hold the camera still for the last beat."),
-            ("Atmosphere", "Show the real place and mood around the food without inventing a restaurant or a cook.", "pan_right", "wide", "Pan slowly across the available setting."),
-            ("Last detail", "End with a tight frame on the dish detail the creator most wants viewers to notice.", "dolly_in", "close_up", "Ease into the selected detail and stop moving before the shot ends."),
-        ]
-    elif any(word in lower for word in ("product", "launch", "brand", "shop", "review", "unboxing")):
-        blueprints = [
-            ("Product introduction", f"Introduce {subject} using the actual product and setting available.", "static", "wide", "Start with a clean wide frame that keeps the product recognizable."),
-            ("Signature detail", "Feature one real design detail or feature named by the creator.", "dolly_in", "close_up", "Move in slowly toward the named feature and keep it in focus."),
-            ("In use", "If the product is being used, show that real use; otherwise reveal another visible angle.", "tracking", "medium", "Follow the actual use smoothly, or move around the product a little."),
-            ("Material and finish", "Show the product's visible texture, finish, or packaging without adding claims.", "tilt_down", "extreme_close_up", "Tilt slowly over the real material or finish."),
-            ("Hero view", "Give the product a clear hero frame with the background present in the scan.", "reveal", "medium", "Reveal the product with a small, steady movement."),
-            ("Closing detail", "End on the product feature that best matches the creator's stated goal.", "static", "close_up", "Hold on that real feature long enough to read and recognize it."),
-            ("Alternate angle", "Add one distinct angle so the edit does not repeat the opening composition.", "pan_left", "wide", "Pan gently to a second real angle of the product."),
-            ("Final hero frame", "Return to the product for a simple, upload-ready final image.", "static", "medium", "Center the product and keep the phone still."),
-        ]
-    elif any(word in lower for word in ("travel", "trip", "holiday", "vacation", "visit")):
-        blueprints = [
-            ("Arrive in the scene", f"Introduce {subject} through the place and landscape actually visible.", "static", "wide", "Start wide and hold still so the viewer can read the location."),
-            ("A place detail", "Move in on a visible landmark, texture, sign, or landscape detail relevant to the description.", "dolly_in", "close_up", "Approach one visible detail at a slow, even pace."),
-            ("Move through it", "Show a safe, walkable part of the real environment from the creator's point of view.", "tracking", "medium", "Walk slowly and keep the phone level while following the path."),
-            ("Look around", "Reveal a second angle of the scanned location to make the place feel specific.", "pan_right", "wide", "Pan gently across the real surroundings."),
-            ("Small discovery", "Capture one smaller detail that a quick wide shot would miss.", "tilt_down", "close_up", "Tilt slowly to a detail that is actually in view."),
-            ("Last look", "Finish with the clearest view of the actual place from the creator's description.", "reveal", "wide", "Ease into the strongest real view and hold the final frame."),
-            ("Travel texture", "Add a close-up of a real color, surface, or object from this location.", "static", "extreme_close_up", "Frame a real texture and hold it steady."),
-            ("Closing view", "Return to the main landmark or landscape and leave a quiet ending.", "static", "wide", "Settle on the best visible view and stop moving."),
-        ]
-    else:
-        blueprints = [
-            ("Opening context", f"Introduce {subject} through the real setting and details the creator described.", "static", "wide", "Start wide and show the actual environment before moving closer."),
-            ("Named detail", f"Feature a specific detail connected to {subject}, using only what is visible or described.", "dolly_in", "close_up", "Move slowly toward one real detail from the creator's description."),
-            ("A moment in motion", "Show the main action if it is happening; if not, reveal a second angle of the subject.", "tracking", "medium", "Follow the real action smoothly, or move gently to a new angle."),
-            ("Texture and mood", f"Use framing and light to give {subject} the requested {mood} feel.", "tilt_up", "close_up", "Tilt slowly across a visible detail and keep the phone steady."),
-            ("Second perspective", "Add a different composition that gives this specific idea more context.", "pan_left", "wide", "Pan across the actual setting without adding unseen objects."),
-            ("Closing image", "Finish on the clearest real detail that expresses the creator's intended story.", "reveal", "medium", "Make one gentle reveal and hold the strongest visible image."),
-            ("A quieter beat", "Leave a brief, steady moment on the subject or detail described by the creator.", "static", "close_up", "Hold still on the detail that best represents this video."),
-            ("Final frame", "Return to the main subject for a clean ending that fits the requested platform.", "static", "wide", "Reframe the main subject and hold the phone steady."),
-        ]
+    reliable_scan = bool(scan) and scan.get("ai_generated", True)
+    scan_summary = str(scan.get("summary") or "").strip() if reliable_scan else ""
+    scene_elements, scene_positions = _scan_elements(scan) if reliable_scan else ([], {})
 
     shots = []
-    scene_directions = {
-        "static": "Frame {subject} within its setting; hold steady for a clean beat.",
-        "pan_left": "Start beside {subject}; pan left slowly to reveal more of the setting.",
-        "pan_right": "Start beside {subject}; pan right slowly to reveal more of the setting.",
-        "tilt_up": "Start low on {subject}; tilt up slowly to reveal its full form.",
-        "tilt_down": "Start above {subject}; tilt down slowly and settle on its key detail.",
-        "dolly_in": "Start wide on {subject}; move closer slowly and hold on its detail.",
-        "dolly_out": "Start close on {subject}; step back slowly to reveal its setting.",
-        "tracking": "Move past {subject} slowly; keep it framed and the phone level.",
-        "orbit": "Move in a short, steady arc around {subject}; keep it centered.",
-        "reveal": "Let {subject} enter from frame right; stop once it is fully revealed.",
-        "handheld": "Frame {subject} at chest height; move slowly without shaking.",
-    }
-    for index in range(count):
-        title, description, movement, size, direction = blueprints[index]
-        if index > 0 and scene_elements:
-            element = scene_elements[(index - 1) % len(scene_elements)]
+    middle_elements = iter(scene_elements)
+    for index, (title, description, movement, size, direction) in enumerate(blueprints):
+        # The opening and closing keep their story role; middle shots feature scanned
+        # elements, each used once, before falling back to the template's own shots.
+        element = next(middle_elements, None) if 0 < index < count - 1 else None
+        if element:
             visible_name = element if element.lower().startswith(("a ", "an ", "the ")) else f"the {element}"
-            title = f"{title}: {element}"
-            description = f"Feature {visible_name}, identified in the scene scan. {description}"
-            direction = scene_directions.get(movement, "Frame {subject} clearly; move slowly and finish on its strongest detail.").format(subject=visible_name)
+            title = f"{element[0].upper()}{element[1:]} {FALLBACK_SIZE_LABELS.get(size, 'shot')}"
+            description = f"Feature {visible_name}, which your scan found in this location."
+            direction = FALLBACK_SCENE_DIRECTIONS.get(
+                movement, "Frame {subject} clearly; move slowly and finish on its detail.",
+            ).format(subject=visible_name)
             position = scene_positions.get(element)
             if position in {"left", "center", "right"} and movement == "static":
-                direction = f"Keep {visible_name} in the {position} third; hold steady for a clean beat."
+                direction = f"Keep {visible_name} in the {position} third; hold steady for a beat."
         shots.append({
             "index": index,
-            "title": f"{title} · {subject[:40]}",
-            "description": f"{scan_context}{description} Keep the {mood} feeling consistent.",
+            "title": title,
+            "description": description,
             "camera_movement": movement,
             "shot_size": size,
             "duration_seconds": durations[index],
             "direction": direction,
             "status": "pending",
         })
-    scene_line = f"Use the scanned setting, {scan_summary}, as the visual anchor." if scan_summary else "Build from the details the creator actually entered and the real setting on camera."
-    platform = str(doc.get("platform") or "short-form video")
-    audience = str(doc.get("audience") or "its intended audience")
-    script = (f"Tell the story of {purpose} in a {mood} style for {platform}. "
-              f"{scene_line} Move from the real context into the details that make this video personal, "
-              f"then finish on a clear final image for {audience}.")
+
+    mood = mood_label(doc.get("mood") or doc.get("style"))
+    script = f"{template['arc']} Keep it {mood} and made for {platform_label(doc.get('platform'))}."
+    if scan_summary:
+        script += f" Your scan found: {scan_summary.rstrip('.')}."
     return script, shots
 
 
@@ -1646,7 +1917,7 @@ Creator's explanation of the video and desired story: {doc['purpose'] or 'No add
 {no_scan_rule}
 Mood: {doc['mood'] or 'cinematic'}
 Style: {doc['style']}
-Platform: {doc['platform']}
+Platform: {platform_label(doc.get('platform'))}
 {duration_instruction}
 Audience: {doc['audience'] or 'general'}
 Selected language: {language}
@@ -1655,12 +1926,12 @@ Creator skill level: {user.get('creator_skill_level', 'beginner')}
 Environment scan: {scene_context}
 
 Use the title and creator's explanation as the source of truth. Notice cultural/event references and make the storytelling, shot ideas, props/details, and narration fit that occasion. Use the environment scan to choose actual subjects, positions, backgrounds, lighting, and safe feasible framing; never claim a person or object is present unless the scan supports it. Return the complete structured storyboard with title, concept, style, goal, totalDuration, hook, cta, and a story-appropriate number of shots. In auto mode, make the shot count and total duration a real decision based on this description, not a reused preset; each shot duration must be 1.5 to 12 seconds and the durations must add up to totalDuration. In target mode, aim close to the creator's requested total while still varying the shot count to fit the story. Write `concept` as a warm, natural 2–4 sentence mini-script in {language}, with phrasing a real person could say aloud. Tell this creator's specific story from its opening to an emotional payoff; do not make it a plan summary, shot list, or generic promotional copy. Make each shot `description` conversational and explain why that moment matters, while keeping the practical camera `instruction` short and separate. Use specific supported details, natural sentence rhythm, and avoid clichés, filler, exaggerated claims, and repeated phrases. Add concise, speakable `voiceover` only when it improves this story; otherwise leave it empty. Keep on-screen text short and worth reading.
-Make it practical to film on a phone and tailored to {doc['platform']}. Match the creator skill level in every instruction and use everyday words. Every instruction must name its target, starting composition, one camera action, and finishing composition in 12 words or fewer. Fill `cameraStart`, `cameraEnd`, and `subjectPosition` with matching concrete framing details. Choose a visual story arc for this exact idea: for an office/showroom, use an entrance reveal only when one is visible or described, then the hero space, distinctive features, authentic activity, and final view; for ceremonies, move from anticipation through meaningful details to a real emotional payoff; for travel, reveal the location, move through it, find a distinctive detail, then end on its strongest view. For all other ideas, invent a fresh sequence from the creator's explanation. Use the stored creator style only as a light preference when it fits this description and setting. Make every shot filmable and different from the previous one. Do not use generic directions or repeat one object across the reel. Without a scan, do not invent props, people, doors, or actions. Before returning, silently critique each shot and rewrite any vague, repetitive, unsafe, scan-inconsistent, or movement-mismatched direction."""
+Make it practical to film on a phone and tailored to {platform_label(doc.get('platform'))}. Match the creator skill level in every instruction and use everyday words. Every instruction must name its target, starting composition, one camera action, and finishing composition in 12 words or fewer. Fill `cameraStart`, `cameraEnd`, and `subjectPosition` with matching concrete framing details. Choose a visual story arc for this exact idea: for an office/showroom, use an entrance reveal only when one is visible or described, then the hero space, distinctive features, authentic activity, and final view; for ceremonies, move from anticipation through meaningful details to a real emotional payoff; for travel, reveal the location, move through it, find a distinctive detail, then end on its strongest view. For all other ideas, invent a fresh sequence from the creator's explanation. Use the stored creator style only as a light preference when it fits this description and setting. Make every shot filmable and different from the previous one. Do not use generic directions or repeat one object across the reel. Without a scan, do not invent props, people, doors, or actions. Before returning, silently critique each shot and rewrite any vague, repetitive, unsafe, scan-inconsistent, or movement-mismatched direction."""
 
     ai_generated = True
     script = ""
     try:
-        raw = await chat_once(STORYBOARD_SYSTEM, prompt, max_output_tokens=4096)
+        raw = await chat_once(STORYBOARD_SYSTEM, prompt, task="storyboard", max_output_tokens=4096)
         response_data = extract_json(raw)
         if isinstance(response_data, dict):
             proposed_shots = response_data.get("shots")
@@ -1669,7 +1940,8 @@ Make it practical to film on a phone and tailored to {doc['platform']}. Match th
                     f"{prompt}\n\nThe last draft had only {len(proposed_shots)} shots, so it lacked a clear story arc. "
                     "Return at least three distinct, purposeful shots; shorten descriptions if needed."
                 )
-                raw = await chat_once(STORYBOARD_SYSTEM, repair_prompt, max_output_tokens=4096, max_attempts=1)
+                raw = await chat_once(STORYBOARD_SYSTEM, repair_prompt, task="storyboard",
+                                      max_output_tokens=4096, max_attempts=1)
                 response_data = extract_json(raw)
             if not isinstance(response_data, dict):
                 raise ValueError("storyboard response was not a complete JSON object")
@@ -1783,10 +2055,10 @@ Keep event and cultural context in mind, but describe only visual evidence in th
             SCAN_SYSTEM,
             f"Analyze these {len(frames)} views of the same filming environment for the user's planned video. Combine evidence across views, avoid guessing objects that are not visible, and return all descriptive text in {language}.\n{context}",
             frames,
-            model=GEMINI_SCAN_MODEL, max_output_tokens=512,
+            task="scan", model=GEMINI_SCAN_MODEL, max_output_tokens=512,
             thinking_level="minimal", max_attempts=SCAN_AI_ATTEMPTS, timeout=SCAN_AI_TIMEOUT,
         )
-        gemini_ms = round((time.perf_counter() - stage_started) * 1000)
+        ai_ms = round((time.perf_counter() - stage_started) * 1000)
         data = extract_json(raw)
         if not isinstance(data, dict):
             raise ValueError("bad scan json")
@@ -1803,9 +2075,9 @@ Keep event and cultural context in mind, but describe only visual evidence in th
         project_save_ms = round((time.perf_counter() - stage_started) * 1000)
     else:
         project_save_ms = 0
-    log.info("scan timing project_fetch_ms=%s gemini_ms=%s project_save_ms=%s total_ms=%s frames=%s model=%s",
-             project_fetch_ms, gemini_ms, project_save_ms,
-             round((time.perf_counter() - scan_started) * 1000), len(frames), GEMINI_SCAN_MODEL)
+    log.info("scan timing project_fetch_ms=%s ai_ms=%s project_save_ms=%s total_ms=%s frames=%s provider=%s",
+             project_fetch_ms, ai_ms, project_save_ms,
+             round((time.perf_counter() - scan_started) * 1000), len(frames), ai_provider())
     return data
 
 
@@ -1844,7 +2116,7 @@ Give the next short, scene-specific instruction. First choose the most relevant 
     try:
         images = [body.image_base64] if body.image_base64 else []
         raw = await chat_once(
-            DIRECTOR_SYSTEM, prompt, images, model=GEMINI_SCAN_MODEL, max_output_tokens=256,
+            DIRECTOR_SYSTEM, prompt, images, task="director", model=GEMINI_SCAN_MODEL, max_output_tokens=256,
             thinking_level="minimal", max_attempts=1, timeout=DIRECTOR_AI_TIMEOUT,
         )
         data = extract_json(raw)
@@ -1894,7 +2166,7 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
             f"The project is about: {doc.get('purpose') or doc.get('title')}. "
             f"Return all written feedback in {LANGUAGE_NAMES.get(selected_code, 'English')}. "
             "Rate whether this frame fits the requested shot, and give one actionable, kind suggestion.",
-            [body.frame_base64],
+            [body.frame_base64], task="clip_quality",
         )
         data = extract_json(raw)
         if not isinstance(data, dict):
@@ -2351,7 +2623,7 @@ async def suggest_auto_edit(pid: str, body: AutoEditIn, user=Depends(ai_rate_lim
     doc = await fetch_project(pid, user["id"])
     if not doc:
         raise HTTPException(404, "Project not found")
-    if not GEMINI_API_KEY:
+    if not ai_configured():
         raise HTTPException(503, "AI editing is not connected yet. Your current edits are safe.")
 
     supported_styles = {"cinematic", "luxury", "minimal", "action", "editorial", "warm", "fast_pace"}
@@ -2413,7 +2685,7 @@ async def suggest_auto_edit(pid: str, body: AutoEditIn, user=Depends(ai_rate_lim
     )
     try:
         result = extract_json(await chat_once(
-            system, json.dumps(context, ensure_ascii=False), max_output_tokens=1800,
+            system, json.dumps(context, ensure_ascii=False), task="auto_edit", max_output_tokens=1800,
             max_attempts=1, timeout=(8, 35),
         ))
         return normalize_auto_edit_result(result, shots, style)
@@ -2927,7 +3199,7 @@ Creator skill level: {user.get('creator_skill_level', 'beginner')}
 {style_context}
 Return one shot object using the storyboard shot fields shotNumber, purpose, shotType, duration, cameraMovement, animationTemplate, subjectPosition, cameraStart, cameraEnd, instruction, voiceover, onScreenText, difficulty, title, and description. Keep all written fields in {language}. Make the description sound like a thoughtful human director explaining why this moment matters, not another command. Write any voiceover as a concise, natural spoken line that fits this exact video; leave it empty if it adds nothing. In 12 words or fewer, the separate camera instruction must name the real target, starting frame, one camera move, and ending frame. Make this shot advance the story and use a new composition; its animation, movement, start, and end must agree. Use only supported scan details, or only the creator's description when no reliable scan exists. Never use vague instructions such as “show the scene” or invent doors, people, objects, or actions. Silently check that the revised direction is specific, cinematic, practical to film, and distinct from adjacent shots."""
     try:
-        raw = await chat_once("You are a culturally informed short-form film director. Return only one valid JSON shot object; do not include a storyboard wrapper or prose. Reject generic directions and require a named subject, purposeful composition, controlled camera move, and clear end frame.", prompt)
+        raw = await chat_once("You are a culturally informed short-form film director. Return only one valid JSON shot object; do not include a storyboard wrapper or prose. Reject generic directions and require a named subject, purposeful composition, controlled camera move, and clear end frame.", prompt, task="regenerate")
         newshot = extract_json(raw)
         if isinstance(newshot, list) and newshot:
             newshot = newshot[0]

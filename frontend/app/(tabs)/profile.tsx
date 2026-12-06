@@ -98,7 +98,7 @@ export default function Profile() {
     },
     privacy: {
       title: t('privacy'),
-      body: 'ReelDirector uses Supabase for sign-in and to save project details and media. When you use AI features, your description and relevant scanned or recorded still frames are sent through the ReelDirector service to Gemini to generate guidance. Media may also be sent to configured video rendering services when you render a reel. Avoid including sensitive information or people who have not agreed to be recorded. You can delete a project from Projects; deleting a project also requests removal of its stored media. Account deletion and a full data export are not currently available in the app.',
+      body: 'ReelDirector uses Supabase for sign-in and to save project details and media. When you use AI features, your description and relevant scanned or recorded still frames are sent through the ReelDirector service to Claude, Anthropic’s AI, to generate guidance. Media may also be sent to configured video rendering services when you render a reel. Avoid including sensitive information or people who have not agreed to be recorded. You can delete a project from Projects; deleting a project also requests removal of its stored media. Account deletion and a full data export are not currently available in the app.',
     },
   } as const;
 
