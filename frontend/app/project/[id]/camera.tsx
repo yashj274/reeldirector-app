@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Pressable, StyleSheet, Text, View,
-  Platform,
+  Platform, ScrollView, useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -144,6 +144,9 @@ function readVideoFrame(file: File): Promise<VideoFrame> {
 
 export default function DirectorCamera() {
   const t = useT();
+  const { height: windowHeight } = useWindowDimensions();
+  // Large post-shot review: most of the screen height, so a 9:16 clip is easy to judge.
+  const reviewPreviewHeight = Math.round(Math.max(320, Math.min(windowHeight * 0.62, 640)));
   const { id, shot, retake: retakeParam } = useLocalSearchParams<{ id: string; shot?: string; retake?: string }>();
   const editorRetake = retakeParam === '1';
   const router = useRouter();
@@ -983,7 +986,8 @@ export default function DirectorCamera() {
         {quality ? (
           <View style={styles.qualityWrap}>
             <BlurView tint="dark" intensity={70} style={StyleSheet.absoluteFill} />
-            <View style={{ padding: 20 }}>
+            {/* Scrolls so Retake / Next stay reachable under the large clip preview. */}
+            <ScrollView style={{ maxHeight: windowHeight * 0.9 }} contentContainerStyle={{ padding: 20 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 {quality.review_available === false && !quality.review_pending ? (
                   <Ionicons name="eye-outline" size={30} color={theme.color.warning} />
@@ -1020,7 +1024,7 @@ export default function DirectorCamera() {
                 return reviewedClip ? (
                   <View style={styles.recordedPreview}>
                     <Text style={styles.previewLabel}>{t('your_shot')}</Text>
-                    <ClipVideoPreview uri={reviewedClip.video_url} posterUri={reviewedClip.frame_url} height={200} brightness={reviewedClip.brightness || 0} />
+                    <ClipVideoPreview uri={reviewedClip.video_url} posterUri={reviewedClip.frame_url} height={reviewPreviewHeight} fit="contain" brightness={reviewedClip.brightness || 0} />
                     <Pressable
                       style={styles.editClipLink}
                       onPress={() => router.push({ pathname: '/project/[id]/export', params: { id: id!, clip: String(shotIndex) } })}
@@ -1044,7 +1048,7 @@ export default function DirectorCamera() {
                   <Ionicons name="arrow-forward" size={16} color="#fff" />
                 </Pressable>
               </View>
-            </View>
+            </ScrollView>
           </View>
         ) : (
           <View style={styles.recWrap}>

@@ -14,6 +14,8 @@ type Props = {
   titleColor?: string;
   titleSize?: string;
   brightness?: number;
+  /** 'cover' fills the frame (cards); 'contain' shows the whole clip (review). */
+  fit?: 'cover' | 'contain';
 };
 
 const cssFilters: Record<string, string> = {
@@ -46,7 +48,7 @@ const titleColors: Record<string, string> = {
 export function ClipVideoPreview({
   uri, posterUri, height = 190, filter = 'original', look = 'original', title,
   titleFont = 'sans', titlePosition = 'bottom', titleColor = 'white', titleSize = 'medium',
-  brightness = 0,
+  brightness = 0, fit = 'cover',
 }: Props) {
   const player = useVideoPlayer(uri || null, (videoPlayer) => {
     videoPlayer.loop = true;
@@ -55,7 +57,12 @@ export function ClipVideoPreview({
   const activePresets = [filter !== 'original' ? filter : null, look !== 'original' ? look : null].filter(Boolean) as string[];
   const effectiveFilter = activePresets.map((preset) => preset.replace('_', ' ')).join(' · ');
   const brightnessFilter = `brightness(${Math.max(0.5, Math.min(1.5, 1 + brightness))})`;
-  const webFilter = [...activePresets.map((preset) => cssFilters[preset]).filter(Boolean), brightnessFilter].join(' ');
+  // Only add a CSS filter when it changes the picture: iOS Safari mis-sizes videos
+  // that carry any CSS filter (even brightness(1)), which shrank the clip preview.
+  const webFilter = [
+    ...activePresets.map((preset) => cssFilters[preset]).filter(Boolean),
+    brightness !== 0 ? brightnessFilter : '',
+  ].filter(Boolean).join(' ');
   const tint = nativeTint[filter !== 'original' ? filter : look];
   const fontFamily = titleFont === 'serif' ? 'Georgia' : titleFont === 'mono' ? 'Courier New' : undefined;
   const fontSize = titleSize === 'large' ? 22 : titleSize === 'small' ? 14 : 18;
@@ -66,11 +73,15 @@ export function ClipVideoPreview({
         <VideoView
           player={player}
           style={[StyleSheet.absoluteFill, Platform.OS === 'web' && webFilter ? ({ filter: webFilter } as any) : null]}
-          contentFit="cover"
+          contentFit={fit}
           nativeControls
+          playsInline
+          // Keep playback inside the app; Safari's own fullscreen player drew clips at the wrong size.
+          fullscreenOptions={{ enable: false }}
+          allowsPictureInPicture={false}
         />
       ) : posterUri ? (
-        <Image source={{ uri: posterUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+        <Image source={{ uri: posterUri }} style={StyleSheet.absoluteFill} contentFit={fit} />
       ) : (
         <View style={styles.empty}><Text style={styles.emptyText}>Clip preview unavailable</Text></View>
       )}
