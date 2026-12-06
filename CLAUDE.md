@@ -1,0 +1,108 @@
+# ReelDirector — project context for Claude
+
+Put this file in the root of the `reeldirector-app` repo. Claude Code reads `CLAUDE.md` automatically at the start of every session.
+
+## What the app is
+
+ReelDirector is a "pocket film director" that helps non-professionals shoot professional-looking short-form reels (business, lifestyle, daily use).
+
+User flow:
+1. New project → user describes the reel.
+2. AI chooses creative direction: category, style (cinematic, luxury, minimal, editorial, action, fast_pace), mood, duration.
+3. Optional environment scan: AI identifies real, usable elements in the location.
+4. AI writes a storyboard / shot list grounded in the description and the scan.
+5. Camera screen guides each shot live (framing, movement arrows, short instructions).
+6. After each clip, AI rates it (sharpness, exposure, composition, stability) and suggests keep/retake.
+7. Preview + editor (trim, order, filters, speed, captions/fonts, B-roll overlays, music, beat-sync).
+8. Export the finished reel.
+
+Owner: Yash (GitHub: yashj274). Repo: https://github.com/yashj274/reeldirector-app
+Live web app: https://reeldirector-web.vercel.app
+Originally built with Codex; development is moving to Claude.
+
+## Stack
+
+- `frontend/` — Expo (SDK 54) + Expo Router, React Native 0.81, React 19. Targets web (Vercel), iOS and Android (EAS). Supabase JS client for auth, project data and media uploads.
+- `backend/` — FastAPI (`server.py`, ~2,900 lines) on Render (free tier, Singapore). Handles AI calls, scan, director guidance, clip quality, storyboard, auto-edit, beat-sync, export.
+  - `render_jobs.py`, `render_worker.py`, `render_filters.py`, `render_text.py` — durable FFmpeg export queue backed by Supabase (`render_jobs` table + RPCs).
+  - Optional providers: Creatomate (cloud rendering), fal.ai (AI video).
+- `supabase/` — `setup.sql` (projects table with RLS, private `project-media` bucket with per-user folder policies) and `render_jobs.sql` (export queue, service-role only).
+- AI: currently Google Gemini via one function, `_send_gemini_response` / `chat_once` in `server.py`. All AI calls go through it.
+
+Secrets live only in environment variables (Render / Vercel / EAS). Never commit keys or put the Supabase secret key or AI keys in the frontend bundle.
+
+## Current state (review as of early Dec 2026)
+
+Healthy:
+- Auth check on every backend endpoint; Supabase RLS restricts users to their own projects and media.
+- TypeScript compiles clean, ESLint clean, frontend tests pass (11/11), web build succeeds.
+- Export runs as a background job queue with retries, heartbeats and progress.
+- Web camera records 1080p/30fps at 10 Mbps, preferring H.264 MP4.
+- Editor has bundled fonts (Anton, Bebas Neue, Fraunces, etc.) and a B-roll overlay track.
+
+Known problems, in priority order:
+1. AI timeouts too tight: scan 8s with one attempt, live director 8s. Users on the Gemini free tier often see "AI unavailable". Scan should get ~20s and one retry.
+2. Backend `save_project` overwrites the whole project with no `updated_at` check, while the frontend uses optimistic concurrency. Backend writes (scan, storyboard, retake, regenerate) can clobber app edits or trigger sync-conflict states. Fix: conditional update on `updated_at`, or patch only changed fields.
+3. No per-user rate limits on AI endpoints. Required before switching to paid Claude credits.
+4. CORS is `allow_origins=["*"]`. Restrict it to the Vercel domain and the app scheme.
+5. `/clips/quality` validates storage-path ownership after the AI call. Move the check to the top.
+6. `plan` is read from user-editable `user_metadata`. Before adding paid plans, store it in a backend-only table.
+7. Export worker runs inside the API process on Render free, so renders slow down live guidance for everyone. Run `render_worker.py` as a separate Render background worker, or default to Creatomate.
+8. Failing backend test: slow-motion export comes out 3.98s instead of 4s (`tests/test_ffmpeg_jobs.py::RealVideoTests::test_slow_motion_duration_and_real_broll_title_audio_composition`).
+9. Design: the app UI still uses system fonts (`theme.ts` font = 'System') even though `design_guidelines.json` specifies Fraunces + Satoshi. About 72 hard-coded colours and 20 distinct font sizes across screens. Needs a real type scale and theme usage everywhere.
+10. Web bundle is one 2.3 MB JS file. Lazy-load the editor and camera screens.
+11. `export.tsx` (~2,000 lines) and `camera.tsx` (~1,200 lines) are too large. Split them into components.
+
+## Camera quality (owner's complaint: clips look worse than the iPhone 15 Pro Max camera)
+
+- The web/PWA version can't access iOS stabilization, and browser recording quality is limited.
+- Real fix: ship as a native iOS app via EAS + TestFlight (needs an Apple Developer account, $99/yr). Consider replacing `expo-camera` with `react-native-vision-camera` for 4K/60fps, HDR, stabilization modes, higher bitrate and on-device frame analysis.
+
+## Editor goal
+
+The owner wants the editor to feel like Instagram's Edits app. Plan:
+- Keep the edit as a JSON description (`edit_json` with tracks); preview it live in the app and render it in the cloud (Creatomate already partly integrated) so the server doesn't do heavy video work.
+- Phase 1: multi-track timeline (main video, B-roll overlay, text, audio), 8–10 good fonts with styles and animations, filters/colour presets, transitions, speed, volume, 1080p export to Reels/TikTok spec.
+- Phase 2: auto-captions (needs speech-to-text such as Whisper or Deepgram; Claude can't transcribe audio), stickers, templates, voiceover, AI auto-edit to the beat.
+- Phase 3: keyframes, green screen, advanced colour grading.
+
+## AI provider plan: Gemini → Claude
+
+- The owner has $1,000 in Claude API credits.
+- Replace `_send_gemini_response` with a Claude Messages API implementation (keep the same function signature so call sites don't change). Images go in as base64 image blocks. Claude doesn't accept video, so clip review uses extracted frames (already done: one frame per clip, could extend to 4–8).
+- Models: `claude-haiku-5-5` for live director guidance, clip quality and quick recommendations (frequent, latency-sensitive); `claude-sonnet-5-5` for storyboards, scan analysis and auto-edit.
+- Add an `ANTHROPIC_API_KEY` env var on Render. Add rate limiting first so credits can't be drained.
+- Update the privacy policy to reflect the AI provider used for camera images.
+
+## Hosting / cost plan
+
+- Vercel (frontend): keep.
+- Supabase Pro ($25/mo): worth it at launch (no pausing, backups, more storage). Watch video bandwidth; consider Cloudflare R2 for media if egress grows.
+- Render: the $20 plan is a workspace plan and doesn't fix cold starts. Upgrade the API service to the Starter instance (~$7/mo), plus a separate background worker for exports. Railway or Fly.io are alternatives.
+
+## Roadmap (Dec 2026)
+
+Problems the owner reported:
+1. The app loads slowly.
+2. The environment scan only uses 2 frames.
+3. The preview after each shot shrinks. An interim fix was merged in PR #3 (the review is shown larger and stays inside the app); a full-screen review is still to do.
+4. Clip rating is slow and inaccurate because it rates a single frame.
+5. The editor must match CapCut / Instagram Edits.
+
+New feature: an AI reference library of professional reel breakdowns, so the director can base storyboards and guidance on proven examples.
+
+Fix order (stability fixes, items 1–5 under "Known problems", were merged in PR #1):
+1. Switch the AI provider to Claude (with rate limits in place).
+2. Load speed (problem 1).
+3. Environment scan (problem 2).
+4. Camera review + clip rating (problems 3 and 4).
+5. Editor rebuild (problem 5), including the visual redesign: load real fonts, use theme colours everywhere, and add a type scale.
+6. Reference library.
+7. Native iOS build for camera quality (EAS + TestFlight, `react-native-vision-camera`).
+
+## Working agreements
+
+- Work on a branch and open pull requests; the owner reviews and merges.
+- The owner applies Supabase SQL changes by pasting them into the SQL Editor; ship migrations as new files under `supabase/`.
+- The owner tests on an iPhone and reports back with screenshots or recordings.
+- Run `npx tsc --noEmit`, `npx eslint .`, `npm run test:flow` (frontend) and `python -m pytest backend/tests` before proposing changes.
