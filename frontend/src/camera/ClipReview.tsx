@@ -11,7 +11,7 @@ import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 
 export type ReviewStage = 'measuring' | 'device' | 'ai' | 'unavailable';
-export type ReviewAction = 'keep' | 'next' | 'retake' | null;
+export type ReviewAction = 'keep' | 'edit' | 'retake' | null;
 
 export type ClipReviewRating = {
   overall_score: number | null;
@@ -36,11 +36,12 @@ type Props = {
   saveError: string | null;
   busyAction: ReviewAction;
   shotLabel: string;
-  nextLabel: string | null;
+  /** "Keep" while shots remain; "Finish & edit" on the last one. */
   keepLabel: string;
   onRetake: () => void;
+  /** Accept this take and move to the next unfilmed shot (or finish). */
   onKeep: () => void;
-  onNext: () => void;
+  onEditClip: () => void;
   onRetrySave: () => void;
 };
 
@@ -49,8 +50,8 @@ const scoreColor = (rating: ClipReviewRating | null) =>
     : rating?.recommendation === 'retake_optional' ? theme.color.warning : theme.color.success;
 
 export function ClipReview({
-  source, rating, stage, aiPending, saving, saveError, busyAction, shotLabel, nextLabel, keepLabel,
-  onRetake, onKeep, onNext, onRetrySave,
+  source, rating, stage, aiPending, saving, saveError, busyAction, shotLabel, keepLabel,
+  onRetake, onKeep, onEditClip, onRetrySave,
 }: Props) {
   const t = useT();
   const insets = useSafeAreaInsets();
@@ -168,11 +169,18 @@ export function ClipReview({
 
         <View style={styles.actions}>
           <ActionButton label={t('retake')} icon="refresh" onPress={onRetake} disabled={busy} busy={busyAction === 'retake'} testID="camera-retake" />
-          <ActionButton label={keepLabel} icon="checkmark" primary={!nextLabel} onPress={onKeep} disabled={busy || !!saveError} busy={busyAction === 'keep'} testID="camera-keep" />
-          {nextLabel && (
-            <ActionButton label={nextLabel} icon="arrow-forward" primary onPress={onNext} disabled={busy || !!saveError} busy={busyAction === 'next'} testID="camera-next" />
-          )}
+          <ActionButton label={keepLabel} icon="checkmark" primary onPress={onKeep} disabled={busy || !!saveError} busy={busyAction === 'keep'} testID="camera-keep" />
         </View>
+        <Pressable
+          onPress={onEditClip}
+          disabled={busy || !!saveError}
+          style={[styles.editLink, (busy || !!saveError) && busyAction !== 'edit' && styles.actionDisabled]}
+          accessibilityRole="link"
+          testID="camera-edit-clip"
+        >
+          {busyAction === 'edit' && <ActivityIndicator size="small" color={theme.color.onVideo} />}
+          <Text style={styles.editLinkText}>{t('edit_this_clip')}</Text>
+        </Pressable>
         {saving && busy && busyAction !== 'retake' && <Text style={styles.savingNote}>{t('saving_clip')}</Text>}
       </View>
     </View>
@@ -242,5 +250,7 @@ const styles = StyleSheet.create({
   actionPrimary: { flex: 1.3, backgroundColor: theme.color.brand, borderColor: theme.color.brand },
   actionDisabled: { opacity: 0.5 },
   actionText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base, flexShrink: 1 },
+  editLink: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 4 },
+  editLinkText: { fontFamily: theme.font.textBold, color: theme.color.onVideoMuted, fontSize: theme.size.base, textDecorationLine: 'underline' },
   savingNote: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.sm, textAlign: 'center' },
 });

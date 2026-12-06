@@ -56,6 +56,7 @@ export function PreviewStage(props: Props) {
             style={[StyleSheet.absoluteFill, Platform.OS === 'web' && webFilter ? ({ filter: webFilter } as any) : null]}
             contentFit={doc.meta?.fitMode === 'fit' ? 'contain' : 'cover'}
             nativeControls={false}
+            playsInline
             fullscreenOptions={{ enable: false }}
             pointerEvents="none"
           />

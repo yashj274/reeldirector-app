@@ -859,24 +859,30 @@ export default function DirectorCamera() {
     });
   };
 
-  // Keep / Next only wait for the upload (if it is still running), never for the AI.
-  const finishReview = async (action: 'keep' | 'next') => {
+  // Keep and "Edit this clip" only wait for the upload (if it is still running), never for the AI.
+  const finishReview = async (action: 'keep' | 'edit') => {
     if (!id || reviewAction) return;
     setReviewAction(action);
     const saved = await reviewSave.current;
     setReviewAction(null);
     if (!saved) return;
     const reviewedShot = shotIndex;
-    const upcoming = nextUnfilmedShotIndex(saved.project?.storyboard || [], saved.project?.clips || [], reviewedShot);
     closeReview();
-    if (action === 'next' || upcoming < 0) {
+    if (action === 'keep') {
+      // Accept the take and move to the next unfilmed shot, or finish on the last one.
       goToNextShot(saved.project);
       return;
     }
-    // Keep: open this clip in the editor; coming back resumes at the next unfilmed shot.
+    const upcoming = nextUnfilmedShotIndex(saved.project?.storyboard || [], saved.project?.clips || [], reviewedShot);
+    const editClip = { pathname: '/project/[id]/export' as const, params: { id, clip: String(reviewedShot) } };
+    if (upcoming < 0) {
+      router.replace(editClip);
+      return;
+    }
+    // Coming back from the editor resumes at the next unfilmed shot.
     shotIndexRef.current = upcoming;
     setShotIndex(upcoming);
-    router.push({ pathname: '/project/[id]/export', params: { id, clip: String(reviewedShot) } });
+    router.push(editClip);
   };
 
   const retake = async () => {
@@ -1187,13 +1193,10 @@ export default function DirectorCamera() {
           saveError={review.saveError}
           busyAction={reviewAction}
           shotLabel={t('shot_counter').replace('{current}', String(review.shotIndex + 1)).replace('{total}', String(storyboardShots.length || 1))}
-          nextLabel={hasUpcomingShot
-            ? t('next_shot_counter').replace('{current}', String(upcomingShot + 1)).replace('{total}', String(storyboardShots.length))
-            : null}
           keepLabel={hasUpcomingShot ? t('keep') : t('finish_edit')}
           onRetake={retake}
           onKeep={() => { void finishReview('keep'); }}
-          onNext={() => { void finishReview('next'); }}
+          onEditClip={() => { void finishReview('edit'); }}
           onRetrySave={() => { if (reviewTake.current) void saveTake(reviewTake.current); }}
         />
       )}
