@@ -61,8 +61,11 @@ GEMINI_GENERATE_CONTENT_URL = (
 
 # AI time budgets. Vision prompts regularly need more than 8 seconds, so scan
 # gets a longer read timeout plus one retry.
-SCAN_AI_TIMEOUT = (5, 20)
+# A full scan sends up to MAX_SCAN_FRAMES images (about 768px on the long side,
+# resized by the app) and asks for a detailed answer, so it gets a longer read timeout.
+SCAN_AI_TIMEOUT = (5, 45)
 SCAN_AI_ATTEMPTS = 2
+MAX_SCAN_FRAMES = 8
 DIRECTOR_AI_TIMEOUT = (5, 15)
 
 # Browsers may call the API only from these origins. Native apps do not send an
@@ -1453,6 +1456,12 @@ UI_TRANSLATION_SOURCE = {
     "environment_scan": "AI environment scan", "scan_explainer": "Scan the place you will film. The AI will use the scene and your description to write a custom shot plan.",
     "camera_access_needed": "Camera access needed", "scan_permission": "Allow camera access to scan the filming environment.",
     "grant_access": "Grant access", "scan_scene": "Scan scene", "analyzing_scene": "Analyzing scene…",
+    "scan_start": "Start scan", "scan_stop": "Stop scan & analyze", "starting_camera": "Starting camera…",
+    "scan_capture_hint": "Pan slowly around the space. The scan keeps 6–8 sharp, different angles.",
+    "scan_angles_progress": "{count} of {total} angles", "scan_pan_hint": "Pan slowly to the right",
+    "scan_slow_down": "Too blurry. Slow down a little.", "scan_keep_panning": "Same view. Keep panning.",
+    "scan_found": "What I found", "scan_best_spots": "Best spots to film", "scan_watch_out": "Watch out for",
+    "scan_light": "Light", "scan_backgrounds": "Best backgrounds",
     "scene_analyzed": "Scene analyzed", "lighting": "Lighting", "composition": "Composition",
     "suggested_shots": "Suggested shots", "scan_again": "Scan again", "generate_script": "Use scan & write my script",
     "skip_scan": "Continue without a scan", "start_shooting": "Start shooting", "generating_story": "Writing your custom story…",
@@ -2006,31 +2015,79 @@ Make it practical to film on a phone and tailored to {platform_label(doc.get('pl
 
 
 # ---------------- AI: Environment Scanner (vision) ----------------
-SCAN_SYSTEM = """You are an expert cinematographer analyzing several views of one filming environment.
-Compare all supplied frames as one place, then return ONLY a compact JSON object with these keys:
-- summary (1 short sentence describing the scene)
+SCAN_SYSTEM = """You are an expert cinematographer scouting a location for a phone-shot short-form reel.
+The frames are views of ONE place, taken while the person panned slowly around it. Treat them as a
+single space: combine evidence across views and work out where things are relative to each other.
+Describe only what is visible; never invent people, objects or light sources.
+Return ONLY a compact JSON object with these keys:
+- summary (1 short sentence describing the space)
 - location_type (short label), environment (indoor/outdoor/unclear), main_subject (short label)
-- light_direction (left/right/front/back/overhead/diffuse/unclear), movement_space (limited/moderate/open)
+- focus_elements (array of 3-5 usable subjects or props, each {"name", "position", "use"}: position is where it sits in the space, e.g. "left wall", "center table", "by the window"; use is a 4-8 word idea for featuring it)
+- subjects (array of short strings: who/what could be the subject), objects (array of short strings: notable props)
+- light_sources (array of 1-4 objects {"source", "direction", "quality"}: source like "large window"; direction it falls from relative to the main subject (left/right/front/back/overhead/diffuse); quality like "soft daylight", "hard warm spotlight")
+- light_direction (left/right/front/back/overhead/diffuse/unclear), lighting (one of: natural_bright, natural_soft, natural_low, indoor_warm, indoor_cool, mixed, backlit)
+- best_backgrounds (array of 1-3 objects {"description", "position"}: clean or attractive areas to put behind a subject)
+- problem_areas (array of 0-4 objects {"issue", "fix"}: visible clutter, mixed colour temperatures, harsh backlight, reflections, dark corners, distracting signs; fix is one short practical action)
+- camera_positions (array of 3-5 objects {"position", "aim", "why"}: position says exactly where to stand or place the phone, e.g. "Back right corner, chest height"; aim says what to frame; why gives the benefit in a few words. Order them best first and use different parts of the space)
+- movement_space (limited/moderate/open)
 - available_movements (array chosen from: push_in, pull_back, pan_left, pan_right, tilt_up, tilt_down, orbit, top_down, static)
 - recommended_angles (array chosen from: wide, eye_level, 45_degree, close_up, top_down)
-- visual_warnings (array of visible filming issues; empty when none)
-- lighting (one of: natural_bright, natural_soft, natural_low, indoor_warm, indoor_cool, mixed, backlit)
-- lighting_quality_score (0-100)
-- composition_score (0-100)
-- subjects (array of short strings, what/who is in view)
-- objects (array of short strings, notable objects)
-- focus_elements (array of up to 3 objects with `name` and `position` (left/center/right/foreground/background/unclear)); prefer distinctive visible elements that could make a personalized shot
+- lighting_quality_score (0-100), composition_score (0-100)
 - background (short string, e.g., "cluttered", "clean", "urban", "nature")
-- best_time_of_day (string)
-- recommended_style (one of: cinematic, luxury, minimal, action, editorial, warm)
-- suggested_shots (array of 3 short strings, e.g., "Wide static of window light", "Close-up of hands", "Tracking shot along counter")
-- tips (array of 3 short actionable tips)
-No prose. No markdown."""
+- best_time_of_day (string), recommended_style (one of: cinematic, luxury, minimal, action, editorial, warm)
+- suggested_shots (array of 3 short strings, e.g., "Wide static of window light", "Close-up of hands")
+Keep every string short. No prose. No markdown."""
+
+# Limits on what the scan stores, so one long AI answer cannot bloat the project.
+SCAN_LIST_LIMITS = {
+    "focus_elements": 5, "subjects": 8, "objects": 10, "light_sources": 4, "best_backgrounds": 3,
+    "problem_areas": 4, "camera_positions": 5, "suggested_shots": 5,
+    "available_movements": 9, "recommended_angles": 5,
+}
+SCAN_ITEM_FIELDS = {
+    "focus_elements": ("name", "position", "use"),
+    "light_sources": ("source", "direction", "quality"),
+    "best_backgrounds": ("description", "position"),
+    "problem_areas": ("issue", "fix"),
+    "camera_positions": ("position", "aim", "why"),
+}
+
+
+def _clean_scan_text(value: Any, limit: int = 160) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit] if isinstance(value, (str, int, float)) else ""
+
+
+def normalize_scan(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Give every list in a scan result a predictable shape and size."""
+    for key, limit in SCAN_LIST_LIMITS.items():
+        items = data.get(key)
+        if not isinstance(items, list):
+            data[key] = []
+            continue
+        fields = SCAN_ITEM_FIELDS.get(key)
+        cleaned: List[Any] = []
+        for item in items:
+            if fields:
+                if isinstance(item, str):
+                    item = {fields[0]: item}
+                if not isinstance(item, dict):
+                    continue
+                entry = {field: _clean_scan_text(item.get(field)) for field in fields}
+                if entry[fields[0]]:
+                    cleaned.append(entry)
+            else:
+                text = _clean_scan_text(item)
+                if text:
+                    cleaned.append(text)
+            if len(cleaned) >= limit:
+                break
+        data[key] = cleaned
+    return data
 
 
 @api.post("/scan")
 async def scan_environment(body: SceneScanIn, user=Depends(ai_rate_limit("scan"))):
-    frames = [frame for frame in (body.frames or []) if frame][:2]
+    frames = [frame for frame in (body.frames or []) if frame][:MAX_SCAN_FRAMES]
     if not frames and body.image_base64:
         frames = [body.image_base64]
     if not frames:
@@ -2053,15 +2110,16 @@ Keep event and cultural context in mind, but describe only visual evidence in th
         stage_started = time.perf_counter()
         raw = await chat_once(
             SCAN_SYSTEM,
-            f"Analyze these {len(frames)} views of the same filming environment for the user's planned video. Combine evidence across views, avoid guessing objects that are not visible, and return all descriptive text in {language}.\n{context}",
+            f"These {len(frames)} frames were captured in order while panning around one filming location for the user's planned video. Combine evidence across views, avoid guessing objects that are not visible, and return all descriptive text in {language}.\n{context}",
             frames,
-            task="scan", model=GEMINI_SCAN_MODEL, max_output_tokens=512,
+            task="scan", model=GEMINI_SCAN_MODEL, max_output_tokens=1500,
             thinking_level="minimal", max_attempts=SCAN_AI_ATTEMPTS, timeout=SCAN_AI_TIMEOUT,
         )
         ai_ms = round((time.perf_counter() - stage_started) * 1000)
         data = extract_json(raw)
         if not isinstance(data, dict):
             raise ValueError("bad scan json")
+        data = normalize_scan(data)
         data["ai_generated"] = True
     except Exception as e:
         log.exception("scan fail: %s", e)

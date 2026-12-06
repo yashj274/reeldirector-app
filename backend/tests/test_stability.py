@@ -1,5 +1,6 @@
 """Tests for AI timeouts, safe project writes, AI rate limits, CORS and media checks."""
 import asyncio
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -187,6 +188,36 @@ class AiTimeoutTests(unittest.TestCase):
             asyncio.run(server.scan_environment(server.SceneScanIn(image_base64="aGVsbG8="), user={"id": "u"}))
         self.assertGreaterEqual(ai.await_args.kwargs["timeout"][1], 20)
         self.assertEqual(ai.await_args.kwargs["max_attempts"], 2)
+
+    def test_scan_sends_up_to_eight_frames_in_one_request(self):
+        ai = AsyncMock(return_value='{"summary": "A cafe"}')
+        frames = [f"frame{i}" for i in range(10)]
+        with patch.object(server, "chat_once", ai):
+            asyncio.run(server.scan_environment(server.SceneScanIn(frames=frames), user={"id": "u"}))
+        self.assertEqual(ai.await_count, 1)
+        self.assertEqual(ai.await_args.args[2], frames[:8])
+        self.assertEqual(ai.await_args.kwargs["task"], "scan")
+
+    def test_scan_result_lists_are_cleaned_and_bounded(self):
+        raw = json.dumps({
+            "summary": "A bakery",
+            "camera_positions": [{"position": f"Spot {i}", "aim": "Counter", "why": "Clean light"} for i in range(8)]
+            + [{"aim": "no position"}],
+            "light_sources": ["Window", {"source": "Pendant lamp", "direction": "overhead", "quality": "warm"}, 7],
+            "problem_areas": [{"issue": "Mixed light", "fix": "Turn off the pendant"}, "not an object"],
+            "best_backgrounds": "brick wall",
+            "subjects": ["Baker", "", None, "  Bread  "],
+        })
+        with patch.object(server, "chat_once", AsyncMock(return_value=raw)):
+            data = asyncio.run(server.scan_environment(server.SceneScanIn(frames=["a"]), user={"id": "u"}))
+        self.assertEqual(len(data["camera_positions"]), 5)
+        self.assertEqual(data["camera_positions"][0], {"position": "Spot 0", "aim": "Counter", "why": "Clean light"})
+        self.assertEqual(data["light_sources"][0], {"source": "Window", "direction": "", "quality": ""})
+        self.assertEqual(len(data["light_sources"]), 2)
+        self.assertEqual(data["problem_areas"][1]["issue"], "not an object")
+        self.assertEqual(data["best_backgrounds"], [])
+        self.assertEqual(data["subjects"], ["Baker", "Bread"])
+        self.assertTrue(data["ai_generated"])
 
     def test_director_read_timeout_is_longer_than_eight_seconds(self):
         async def fake_project(*_args):
