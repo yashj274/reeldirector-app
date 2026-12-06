@@ -14,9 +14,10 @@ import signal
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from collections import deque
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
@@ -51,6 +52,22 @@ GEMINI_GENERATE_CONTENT_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
     "{model}:generateContent"
 )
+
+# AI time budgets. The free Gemini tier regularly needs more than 8 seconds for
+# vision prompts, so scan gets a longer read timeout plus one retry.
+SCAN_AI_TIMEOUT = (5, 20)
+SCAN_AI_ATTEMPTS = 2
+DIRECTOR_AI_TIMEOUT = (5, 15)
+
+# Browsers may call the API only from these origins. Native apps do not send an
+# Origin header, so the app scheme is listed only for completeness.
+DEFAULT_CORS_ORIGINS = "https://reeldirector-web.vercel.app,reeldirector://"
+CORS_ALLOWED_ORIGINS = [
+    origin.strip() for origin in os.environ.get("CORS_ALLOWED_ORIGINS", DEFAULT_CORS_ORIGINS).split(",")
+    if origin.strip()
+]
+# Optional regex, e.g. for local development: ^http://localhost:\d+$
+CORS_ALLOWED_ORIGIN_REGEX = os.environ.get("CORS_ALLOWED_ORIGIN_REGEX") or None
 
 supabase: Optional[AsyncClient] = None
 
@@ -288,6 +305,66 @@ async def require_admin(user=Depends(current_user)) -> Dict[str, Any]:
         raise HTTPException(403, "Admin access is not enabled for this account")
     return user
 
+
+# ---------------- AI rate limits ----------------
+def _limit_from_env(name: str, default: int) -> int:
+    try:
+        return max(0, int(os.environ.get(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+# Per-user (requests, window seconds) for each AI feature. Every bucket also counts
+# toward a daily cap so one account cannot drain the provider budget.
+AI_RATE_LIMITS: Dict[str, Tuple[int, int]] = {
+    "recommendations": (_limit_from_env("AI_LIMIT_RECOMMENDATIONS_PER_10MIN", 30), 600),
+    "storyboard": (_limit_from_env("AI_LIMIT_STORYBOARD_PER_10MIN", 20), 600),
+    "scan": (_limit_from_env("AI_LIMIT_SCAN_PER_10MIN", 10), 600),
+    "director": (_limit_from_env("AI_LIMIT_DIRECTOR_PER_10MIN", 60), 600),
+    "clip_quality": (_limit_from_env("AI_LIMIT_CLIP_QUALITY_PER_10MIN", 60), 600),
+    "auto_edit": (_limit_from_env("AI_LIMIT_AUTO_EDIT_PER_10MIN", 10), 600),
+    "ai_video": (_limit_from_env("AI_LIMIT_AI_VIDEO_PER_HOUR", 5), 3600),
+}
+AI_DAILY_LIMIT = _limit_from_env("AI_LIMIT_DAILY_PER_USER", 400)
+# In-process sliding windows. The API runs as one uvicorn process; move this to a
+# shared store (Postgres/Redis) before running several API instances.
+_ai_request_log: Dict[Tuple[str, str], Deque[float]] = {}
+
+
+def check_ai_rate_limit(user_id: str, bucket: str, now: Optional[float] = None) -> None:
+    """Record one AI request for this user, or raise 429 when a limit is reached."""
+    now = time.monotonic() if now is None else now
+    limit, window = AI_RATE_LIMITS[bucket]
+    checks = [((user_id, bucket), limit, window), ((user_id, "_daily"), AI_DAILY_LIMIT, 86400)]
+    for key, max_requests, period in checks:
+        history = _ai_request_log.setdefault(key, deque())
+        while history and history[0] <= now - period:
+            history.popleft()
+        if len(history) >= max_requests:
+            retry_after = max(1, int(history[0] + period - now) + 1) if history else period
+            log.info("AI rate limit reached user=%s bucket=%s", user_id, key[1])
+            raise HTTPException(
+                429, "AI rate limit reached. Please wait a moment and try again.",
+                headers={"Retry-After": str(retry_after)},
+            )
+    for key, _max_requests, _period in checks:
+        _ai_request_log[key].append(now)
+    if len(_ai_request_log) > 50_000:
+        for key in [key for key, history in _ai_request_log.items() if not history]:
+            del _ai_request_log[key]
+
+
+def ai_rate_limit(bucket: str) -> Callable:
+    """FastAPI dependency: authenticate the user, then apply the bucket's AI limit."""
+    if bucket not in AI_RATE_LIMITS:
+        raise ValueError(f"Unknown AI rate limit bucket: {bucket}")
+
+    async def dependency(user=Depends(current_user)) -> Dict[str, Any]:
+        check_ai_rate_limit(user["id"], bucket)
+        return user
+
+    return dependency
+
 def sanitize_creator_style_profile(value: Any) -> Dict[str, Any]:
     styles = {"cinematic", "fast_pace", "minimal", "editorial", "luxury", "action"}
     moods = {"Cinematic", "Emotional", "Energetic", "Luxury", "Minimal", "Warm"}
@@ -373,11 +450,56 @@ async def insert_project(doc: Dict[str, Any]) -> None:
         "id": doc["id"], "user_id": doc["user_id"], "data": doc,
     }).execute()
 
-async def save_project(doc: Dict[str, Any], user_id: str) -> None:
-    await get_supabase().table("projects").update({
-        "data": doc,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }).eq("id", doc["id"]).eq("user_id", user_id).execute()
+PROJECT_WRITE_ATTEMPTS = 4
+
+
+def _next_revision(previous: Optional[str]) -> str:
+    """A UTC timestamp strictly after the previous revision (matches the app's rule)."""
+    now = datetime.now(timezone.utc)
+    try:
+        prior = datetime.fromisoformat(str(previous).replace("Z", "+00:00")) if previous else None
+    except ValueError:
+        prior = None
+    if prior is not None and prior.tzinfo is not None and now <= prior:
+        now = prior + timedelta(milliseconds=1)
+    return now.isoformat()
+
+
+async def patch_project(
+    pid: str, user_id: str, mutate: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]],
+) -> Dict[str, Any]:
+    """Apply a backend change to the latest copy of a project without clobbering app edits.
+
+    `mutate` receives the freshly read project data and returns only the fields to
+    change (or None to write nothing). The write is conditional on the row's
+    `updated_at`, the same revision the app uses for optimistic concurrency, and is
+    retried against the newer copy when someone else saved in between. Returns the
+    saved project data.
+    """
+    for attempt in range(1, PROJECT_WRITE_ATTEMPTS + 1):
+        result = await get_supabase().table("projects").select("data,updated_at").eq(
+            "id", pid
+        ).eq("user_id", user_id).maybe_single().execute()
+        if not result or not result.data:
+            raise HTTPException(404, "Project not found")
+        current = result.data["data"]
+        revision = result.data.get("updated_at")
+        changes = mutate(json.loads(json.dumps(current)))
+        if not changes:
+            return current
+        updated_at = _next_revision(revision)
+        saved = {**current, **changes, "updated_at": updated_at}
+        query = get_supabase().table("projects").update({
+            "data": saved, "updated_at": updated_at,
+        }).eq("id", pid).eq("user_id", user_id)
+        if revision:
+            query = query.eq("updated_at", revision)
+        written = await query.execute()
+        if written.data:
+            return saved
+        log.info("project %s changed during a backend write; retry %s/%s",
+                 pid, attempt, PROJECT_WRITE_ATTEMPTS)
+    raise HTTPException(409, "This project is being edited elsewhere. Please try again.")
 
 async def download_media(storage_path: str) -> bytes:
     data = await get_supabase().storage.from_("project-media").download(storage_path)
@@ -980,7 +1102,7 @@ async def list_projects(user=Depends(current_user)):
 
 
 @api.post("/projects/recommendations")
-async def recommend_project_settings(body: ProjectRecommendationIn, user=Depends(current_user)):
+async def recommend_project_settings(body: ProjectRecommendationIn, user=Depends(ai_rate_limit("recommendations"))):
     purpose = body.purpose.strip()[:500]
     if len(purpose) < 10:
         raise HTTPException(422, "Add at least 10 characters about the video.")
@@ -1488,7 +1610,7 @@ def fallback_storyboard(doc: Dict[str, Any]) -> tuple[str, List[Dict[str, Any]]]
 
 
 @api.post("/projects/{pid}/storyboard")
-async def generate_storyboard(pid: str, body: Optional[StoryboardRequest] = None, user=Depends(current_user)):
+async def generate_storyboard(pid: str, body: Optional[StoryboardRequest] = None, user=Depends(ai_rate_limit("storyboard"))):
     doc = await fetch_project(pid, user["id"])
     if not doc:
         raise HTTPException(404, "Project not found")
@@ -1590,21 +1712,24 @@ Make it practical to film on a phone and tailored to {doc['platform']}. Match th
             "hook": shots[0]["description"], "cta": shots[-1]["description"],
         }
 
-    existing_status_by_index = {
-        int(previous.get("index", index)): previous.get("status")
-        for index, previous in enumerate(doc.get("storyboard") or [])
-        if isinstance(previous, dict)
-    }
-    for i, s in enumerate(shots):
-        previous_status = existing_status_by_index.get(i)
-        s["status"] = previous_status if previous_status in {"captured", "retake"} else "pending"
+    def apply_storyboard(current: Dict[str, Any]) -> Dict[str, Any]:
+        # Keep capture progress from the latest copy, which may have changed while the AI ran.
+        existing_status_by_index = {
+            int(previous.get("index", index)): previous.get("status")
+            for index, previous in enumerate(current.get("storyboard") or [])
+            if isinstance(previous, dict)
+        }
+        for i, shot in enumerate(shots):
+            previous_status = existing_status_by_index.get(i)
+            shot["status"] = previous_status if previous_status in {"captured", "retake"} else "pending"
+        changes = {"storyboard": shots, "storyboard_plan": plan, "script": script,
+                   "duration_seconds": int(round(plan["totalDuration"])), "status": "storyboarded",
+                   "storyboard_ai_generated": ai_generated, "storyboard_user_edited": False}
+        if selected_code in LANGUAGE_NAMES:
+            changes["language"] = selected_code
+        return changes
 
-    doc.update({"storyboard": shots, "storyboard_plan": plan, "script": script,
-                "duration_seconds": int(round(plan["totalDuration"])), "status": "storyboarded",
-                "storyboard_ai_generated": ai_generated,
-                "storyboard_user_edited": False,
-                "updated_at": datetime.now(timezone.utc).isoformat()})
-    await save_project(doc, user["id"])
+    await patch_project(pid, user["id"], apply_storyboard)
     return {"storyboard": shots, "storyboard_plan": plan, "script": script, "ai_generated": ai_generated}
 
 
@@ -1632,7 +1757,7 @@ No prose. No markdown."""
 
 
 @api.post("/scan")
-async def scan_environment(body: SceneScanIn, user=Depends(current_user)):
+async def scan_environment(body: SceneScanIn, user=Depends(ai_rate_limit("scan"))):
     frames = [frame for frame in (body.frames or []) if frame][:2]
     if not frames and body.image_base64:
         frames = [body.image_base64]
@@ -1659,7 +1784,7 @@ Keep event and cultural context in mind, but describe only visual evidence in th
             f"Analyze these {len(frames)} views of the same filming environment for the user's planned video. Combine evidence across views, avoid guessing objects that are not visible, and return all descriptive text in {language}.\n{context}",
             frames,
             model=GEMINI_SCAN_MODEL, max_output_tokens=512,
-            thinking_level="minimal", max_attempts=1, timeout=(5, 8),
+            thinking_level="minimal", max_attempts=SCAN_AI_ATTEMPTS, timeout=SCAN_AI_TIMEOUT,
         )
         gemini_ms = round((time.perf_counter() - stage_started) * 1000)
         data = extract_json(raw)
@@ -1670,10 +1795,11 @@ Keep event and cultural context in mind, but describe only visual evidence in th
         log.exception("scan fail: %s", e)
         raise HTTPException(503, "AI scene analysis is temporarily unavailable. Please try again.") from e
     if doc:
-        doc.update({"scene_map": data, "language": selected_code if selected_code in LANGUAGE_NAMES else doc.get("language", "en"),
-                    "updated_at": datetime.now(timezone.utc).isoformat()})
+        scan_changes = {"scene_map": data}
+        if selected_code in LANGUAGE_NAMES:
+            scan_changes["language"] = selected_code
         stage_started = time.perf_counter()
-        await save_project(doc, user["id"])
+        await patch_project(body.project_id, user["id"], lambda _current: scan_changes)
         project_save_ms = round((time.perf_counter() - stage_started) * 1000)
     else:
         project_save_ms = 0
@@ -1695,7 +1821,7 @@ No prose. No markdown. Prefer a specific, scanned element that fits the requeste
 
 
 @api.post("/director/instruct")
-async def director_instruct(body: DirectorInstructionIn, user=Depends(current_user)):
+async def director_instruct(body: DirectorInstructionIn, user=Depends(ai_rate_limit("director"))):
     doc = await fetch_project(body.project_id, user["id"])
     if not doc or not doc.get("storyboard"):
         raise HTTPException(404, "Project or storyboard not found")
@@ -1719,7 +1845,7 @@ Give the next short, scene-specific instruction. First choose the most relevant 
         images = [body.image_base64] if body.image_base64 else []
         raw = await chat_once(
             DIRECTOR_SYSTEM, prompt, images, model=GEMINI_SCAN_MODEL, max_output_tokens=256,
-            thinking_level="minimal", max_attempts=1, timeout=(4, 8),
+            thinking_level="minimal", max_attempts=1, timeout=DIRECTOR_AI_TIMEOUT,
         )
         data = extract_json(raw)
         if not isinstance(data, dict):
@@ -1748,7 +1874,13 @@ No prose. No markdown."""
 
 
 @api.post("/clips/quality")
-async def clip_quality(body: ClipQualityIn, user=Depends(current_user)):
+async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_quality"))):
+    # Reject foreign media paths before any database or AI work is done.
+    media_prefix = f"{user['id']}/{body.project_id}/"
+    for storage_path in (body.frame_storage_path, body.video_storage_path):
+        if storage_path and not is_project_media_path(storage_path, media_prefix):
+            raise HTTPException(400, "Media storage path must belong to this project")
+
     doc = await fetch_project(body.project_id, user["id"])
     if not doc:
         raise HTTPException(404, "Project not found")
@@ -1775,16 +1907,12 @@ async def clip_quality(body: ClipQualityIn, user=Depends(current_user)):
                 "recommendation": "keep", "review_available": False,
                 "reason": "Clip saved. Review this frame manually; automatic review is unavailable."}
 
-    for storage_path in (body.frame_storage_path, body.video_storage_path):
-        if storage_path and not storage_path.startswith(f"{user['id']}/{body.project_id}/"):
-            raise HTTPException(400, "Media storage path must belong to this project")
-
     return data
 
 
 # ---------------- AI video generation ----------------
 @api.post("/projects/{pid}/ai-video")
-async def start_ai_video(pid: str, body: AiVideoIn, user=Depends(current_user)):
+async def start_ai_video(pid: str, body: AiVideoIn, user=Depends(ai_rate_limit("ai_video"))):
     if not FAL_KEY:
         raise HTTPException(503, "AI video is not configured yet. Add FAL_KEY to the backend environment.")
     doc = await fetch_project(pid, user["id"])
@@ -1829,10 +1957,20 @@ async def start_ai_video(pid: str, body: AiVideoIn, user=Depends(current_user)):
         "aspect_ratio": body.aspect_ratio, "resolution": body.resolution,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    doc["ai_video_jobs"] = (jobs[-19:] + [job])
-    doc["updated_at"] = datetime.now(timezone.utc).isoformat()
-    await save_project(doc, user["id"])
+    await patch_project(pid, user["id"], lambda current: {
+        "ai_video_jobs": (current.get("ai_video_jobs") or [])[-19:] + [job],
+    })
     return {"job_id": job_id, "status": job["status"], "shot_index": body.shot_index}
+
+
+def _with_ai_video_job(current: Dict[str, Any], job: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The latest job list with this job's state written over its saved copy."""
+    jobs = list(current.get("ai_video_jobs") or [])
+    for index, item in enumerate(jobs):
+        if item.get("id") == job.get("id"):
+            jobs[index] = job
+            return jobs
+    return jobs + [job]
 
 
 @api.get("/projects/{pid}/ai-video/{job_id}")
@@ -1862,8 +2000,9 @@ async def get_ai_video_status(pid: str, job_id: str, user=Depends(current_user))
             raise RuntimeError("The video provider returned an unknown job status")
         if status != "COMPLETED":
             job["status"] = status
-            doc["updated_at"] = datetime.now(timezone.utc).isoformat()
-            await save_project(doc, user["id"])
+            await patch_project(pid, user["id"], lambda current: {
+                "ai_video_jobs": _with_ai_video_job(current, job),
+            })
             return {"job_id": job_id, "status": status, "shot_index": job.get("shot_index"),
                     "queue_position": status_data.get("queue_position")}
         if status_data.get("error"):
@@ -1879,9 +2018,7 @@ async def get_ai_video_status(pid: str, job_id: str, user=Depends(current_user))
         await get_supabase().storage.from_("project-media").upload(
             storage_path, video_bytes, {"content-type": "video/mp4", "upsert": "false"},
         )
-        previous_clips = [clip for clip in (doc.get("clips") or []) if clip.get("shot_index") == shot_index]
-        clips = [clip for clip in (doc.get("clips") or []) if clip.get("shot_index") != shot_index]
-        clips.append({
+        new_clip = {
             "shot_index": shot_index, "duration_seconds": float(job.get("duration_seconds") or 5),
             "quality": {"review_available": False, "recommendation": "keep",
                         "reason": "AI-generated clip saved. Review it in the finished reel."},
@@ -1889,17 +2026,24 @@ async def get_ai_video_status(pid: str, job_id: str, user=Depends(current_user))
             "video_storage_path": storage_path, "frame_storage_path": None,
             "ai_generated": True, "ai_provider": "fal.ai", "generation_job_id": job_id,
             "generated_prompt": job.get("prompt"),
-        })
-        clips.sort(key=lambda clip: clip.get("shot_index", 0))
-        storyboard = doc.get("storyboard") or []
-        if shot_index < len(storyboard):
-            storyboard[shot_index]["status"] = "captured"
+        }
         job.update({"status": "COMPLETED", "video_storage_path": storage_path,
                     "completed_at": datetime.now(timezone.utc).isoformat()})
-        doc.update({"clips": clips, "storyboard": storyboard, "ai_video_jobs": jobs,
-                    "status": "shooting", "updated_at": datetime.now(timezone.utc).isoformat()})
+        previous_clips: List[Dict[str, Any]] = []
+
+        def apply_generated_clip(current: Dict[str, Any]) -> Dict[str, Any]:
+            previous_clips[:] = [clip for clip in (current.get("clips") or []) if clip.get("shot_index") == shot_index]
+            clips = [clip for clip in (current.get("clips") or []) if clip.get("shot_index") != shot_index]
+            clips.append(new_clip)
+            clips.sort(key=lambda clip: clip.get("shot_index", 0))
+            storyboard = current.get("storyboard") or []
+            if shot_index < len(storyboard):
+                storyboard[shot_index]["status"] = "captured"
+            return {"clips": clips, "storyboard": storyboard, "status": "shooting",
+                    "ai_video_jobs": _with_ai_video_job(current, job)}
+
         try:
-            await save_project(doc, user["id"])
+            await patch_project(pid, user["id"], apply_generated_clip)
         except Exception:
             await get_supabase().storage.from_("project-media").remove([storage_path])
             raise
@@ -1918,9 +2062,10 @@ async def get_ai_video_status(pid: str, job_id: str, user=Depends(current_user))
     except Exception as error:
         log.exception("fal video generation failed")
         job.update({"status": "FAILED", "error": str(error)[:500]})
-        doc.update({"ai_video_jobs": jobs, "updated_at": datetime.now(timezone.utc).isoformat()})
         try:
-            await save_project(doc, user["id"])
+            await patch_project(pid, user["id"], lambda current: {
+                "ai_video_jobs": _with_ai_video_job(current, job),
+            })
         except Exception:
             log.exception("could not persist fal generation failure")
         raise HTTPException(502, f"AI video generation failed: {error}")
@@ -2094,7 +2239,7 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         raise HTTPException(502, f"Could not start Creatomate rendering: {error}")
 
     job_id = str(uuid.uuid4())
-    doc["creatomate_render_job"] = {
+    render_job = {
         "id": job_id, "provider_render_id": render_id,
         "status": str(render.get("status") or "planned").lower(),
         "aspect_ratio": body.aspect_ratio, "resolution": body.resolution,
@@ -2105,9 +2250,9 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         "captions": bool(body.captions_enabled), "title_animation": body.title_animation,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    doc["updated_at"] = datetime.now(timezone.utc).isoformat()
+    doc["creatomate_render_job"] = render_job
     try:
-        await save_project(doc, user_id)
+        await patch_project(pid, user_id, lambda _current: {"creatomate_render_job": render_job})
     except Exception as error:
         raise HTTPException(502, f"Creatomate started a render but the project could not save its status: {error}")
     return {"status": "processing", "job_id": job_id, "provider": "creatomate"}
@@ -2142,16 +2287,14 @@ async def get_creatomate_render_status(pid: str, job_id: str, user=Depends(curre
             raise RuntimeError(str(render.get("error_message") or "Creatomate could not render this video")[:500])
         if status != "succeeded":
             job["status"] = status
-            doc["updated_at"] = datetime.now(timezone.utc).isoformat()
-            await save_project(doc, user["id"])
+            await patch_project(pid, user["id"], lambda _current: {"creatomate_render_job": job})
             return {"job_id": job_id, "status": status}
 
         output_url = str(render.get("url") or "")
         export_path = f"{user['id']}/{pid}/exports/{uuid.uuid4()}.mp4"
         rendered = await download_remote_media(output_url, (".creatomate.com",))
         job["status"] = "FINALIZING"
-        doc["updated_at"] = datetime.now(timezone.utc).isoformat()
-        await save_project(doc, user["id"])
+        await patch_project(pid, user["id"], lambda _current: {"creatomate_render_job": job})
         await get_supabase().storage.from_("project-media").upload(
             export_path, rendered, {"content-type": "video/mp4", "upsert": "false"},
         )
@@ -2172,11 +2315,15 @@ async def get_creatomate_render_status(pid: str, job_id: str, user=Depends(curre
         }
         old_export_path = (doc.get("export") or {}).get("storage_path")
         job.update({"status": "COMPLETED", "completed_at": datetime.now(timezone.utc).isoformat()})
-        doc.update({"status": "exported", "export": export, "export_url": url,
-                    "thumbnail_url": thumb, "creatomate_render_job": job,
-                    "updated_at": datetime.now(timezone.utc).isoformat()})
+
+        def apply_export(current: Dict[str, Any]) -> Dict[str, Any]:
+            nonlocal old_export_path
+            old_export_path = (current.get("export") or {}).get("storage_path")
+            return {"status": "exported", "export": export, "export_url": url,
+                    "thumbnail_url": thumb, "creatomate_render_job": job}
+
         try:
-            await save_project(doc, user["id"])
+            await patch_project(pid, user["id"], apply_export)
         except Exception:
             await get_supabase().storage.from_("project-media").remove([export_path])
             raise
@@ -2191,16 +2338,15 @@ async def get_creatomate_render_status(pid: str, job_id: str, user=Depends(curre
     except Exception as error:
         log.exception("Creatomate render finalization failed")
         job.update({"status": "FAILED", "error": str(error)[:500]})
-        doc.update({"creatomate_render_job": job, "updated_at": datetime.now(timezone.utc).isoformat()})
         try:
-            await save_project(doc, user["id"])
+            await patch_project(pid, user["id"], lambda _current: {"creatomate_render_job": job})
         except Exception:
             log.exception("could not persist Creatomate render failure")
         raise HTTPException(502, f"Creatomate render failed: {error}")
 
 
 @api.post("/projects/{pid}/auto-edit")
-async def suggest_auto_edit(pid: str, body: AutoEditIn, user=Depends(current_user)):
+async def suggest_auto_edit(pid: str, body: AutoEditIn, user=Depends(ai_rate_limit("auto_edit"))):
     """Suggest a non-destructive first cut using the saved shot plan and clip reviews."""
     doc = await fetch_project(pid, user["id"])
     if not doc:
@@ -2745,21 +2891,18 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
 # ---------------- Storyboard editing ----------------
 @api.patch("/projects/{pid}/storyboard")
 async def update_storyboard(pid: str, body: StoryboardPatch, user=Depends(current_user)):
-    doc = await fetch_project(pid, user["id"])
-    if not doc:
-        raise HTTPException(404, "Project not found")
     # Reindex
     for i, s in enumerate(body.shots):
         s["index"] = i
         s.setdefault("status", "pending")
-    doc.update({"storyboard": body.shots, "storyboard_user_edited": True,
-                "updated_at": datetime.now(timezone.utc).isoformat()})
-    await save_project(doc, user["id"])
+    await patch_project(pid, user["id"], lambda _current: {
+        "storyboard": body.shots, "storyboard_user_edited": True,
+    })
     return {"storyboard": body.shots}
 
 
 @api.post("/projects/{pid}/storyboard/regenerate")
-async def regen_shot(pid: str, body: RegenShotIn, user=Depends(current_user)):
+async def regen_shot(pid: str, body: RegenShotIn, user=Depends(ai_rate_limit("storyboard"))):
     doc = await fetch_project(pid, user["id"])
     if not doc or not doc.get("storyboard"):
         raise HTTPException(404, "Project or storyboard not found")
@@ -2794,34 +2937,43 @@ Return one shot object using the storyboard shot fields shotNumber, purpose, sho
     except Exception as e:
         log.warning("regen fail: %s", e)
         shots[body.shot_index] = {**existing, "status": "pending"}
-    if selected_code in LANGUAGE_NAMES:
-        doc["language"] = selected_code
-    doc["storyboard"] = shots
-    doc["updated_at"] = datetime.now(timezone.utc).isoformat()
-    await save_project(doc, user["id"])
-    return shots[body.shot_index]
+    regenerated = shots[body.shot_index]
+
+    def apply_regenerated_shot(current: Dict[str, Any]) -> Dict[str, Any]:
+        # Replace only this shot in the latest storyboard so other edits are kept.
+        storyboard = list(current.get("storyboard") or [])
+        if body.shot_index >= len(storyboard):
+            raise HTTPException(409, "The storyboard changed while this shot was regenerating. Please try again.")
+        storyboard[body.shot_index] = regenerated
+        changes: Dict[str, Any] = {"storyboard": storyboard}
+        if selected_code in LANGUAGE_NAMES:
+            changes["language"] = selected_code
+        return changes
+
+    await patch_project(pid, user["id"], apply_regenerated_shot)
+    return regenerated
 
 
 @api.post("/projects/{pid}/clips/retake")
 async def mark_retake(pid: str, body: RetakeIn, user=Depends(current_user)):
     """Mark a shot as pending retake and remove the last clip for that shot."""
-    doc = await fetch_project(pid, user["id"])
-    if not doc:
-        raise HTTPException(404, "Project not found")
-    clips = [c for c in doc.get("clips", []) if c.get("shot_index") != body.shot_index]
-    storyboard = doc.get("storyboard") or []
-    if 0 <= body.shot_index < len(storyboard):
-        storyboard[body.shot_index]["status"] = "pending"
-    doc.update({"clips": clips, "storyboard": storyboard,
-                "updated_at": datetime.now(timezone.utc).isoformat()})
-    await save_project(doc, user["id"])
+    def apply_retake(current: Dict[str, Any]) -> Dict[str, Any]:
+        clips = [c for c in current.get("clips", []) if c.get("shot_index") != body.shot_index]
+        storyboard = current.get("storyboard") or []
+        if 0 <= body.shot_index < len(storyboard):
+            storyboard[body.shot_index]["status"] = "pending"
+        return {"clips": clips, "storyboard": storyboard}
+
+    await patch_project(pid, user["id"], apply_retake)
     return {"ok": True, "shot_index": body.shot_index}
 
 
 # ---------------- Mount ----------------
 app.include_router(api)
 app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_credentials=True,
+    # The app authenticates with a bearer token, not cookies, so credentials stay off.
+    CORSMiddleware, allow_origins=CORS_ALLOWED_ORIGINS,
+    allow_origin_regex=CORS_ALLOWED_ORIGIN_REGEX, allow_credentials=False,
     allow_methods=["*"], allow_headers=["*"],
 )
 

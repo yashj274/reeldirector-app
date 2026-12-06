@@ -861,6 +861,8 @@ export const api = {
       const result = await request('/scan', {
         method: 'POST', body: JSON.stringify({ project_id, frames: frames.length ? frames : [image_base64], language: await getLanguage() }),
       });
+      // The backend saved the scan; refresh the cached revision so the next app save does not conflict.
+      if (project_id) await readProject(project_id).catch(() => null);
       logBeta('scan', 'completed');
       logBeta('ai_request', 'completed');
       return result;
@@ -1052,9 +1054,14 @@ export const api = {
     void rememberCreatorStyleChoice(updated);
     return { storyboard: shots };
   },
-  regenerateShot: async (id: string, shot_index: number, notes?: string) => request(`/projects/${id}/storyboard/regenerate`, {
-    method: 'POST', body: JSON.stringify({ shot_index, notes, language: await getLanguage() }),
-  }),
+  regenerateShot: async (id: string, shot_index: number, notes?: string) => {
+    const shot = await request(`/projects/${id}/storyboard/regenerate`, {
+      method: 'POST', body: JSON.stringify({ shot_index, notes, language: await getLanguage() }),
+    });
+    // The backend saved the project; refresh the cached revision so the next app save does not conflict.
+    await readProject(id).catch(() => null);
+    return shot;
+  },
   retakeShot: async (id: string, shot_index: number) => {
     const project = await readProject(id);
     const removed = (project.clips || []).filter((clip: any) => clip.shot_index === shot_index);

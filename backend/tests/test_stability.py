@@ -1,0 +1,251 @@
+"""Tests for AI timeouts, safe project writes, AI rate limits, CORS and media checks."""
+import asyncio
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from fastapi import HTTPException
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import server
+
+
+class FakeProjectsTable:
+    """Just enough of the Supabase query builder for patch_project."""
+
+    def __init__(self, store):
+        self.store = store
+        self.filters = {}
+        self.payload = None
+
+    def select(self, _columns):
+        self.payload = None
+        return self
+
+    def update(self, payload):
+        self.payload = payload
+        return self
+
+    def eq(self, column, value):
+        self.filters[column] = value
+        return self
+
+    def maybe_single(self):
+        return self
+
+    async def execute(self):
+        row = self.store["row"]
+        if self.payload is None:
+            return SimpleNamespace(data={"data": row["data"], "updated_at": row["updated_at"]})
+        hook = self.store.pop("before_update", None)
+        if hook:
+            hook(self.store)
+            row = self.store["row"]
+        if self.filters.get("updated_at") not in (None, row["updated_at"]):
+            return SimpleNamespace(data=[])
+        row.update(self.payload)
+        self.store["writes"] += 1
+        return SimpleNamespace(data=[row])
+
+
+class FakeSupabase:
+    """`before_update` simulates another save landing between our read and our write."""
+
+    def __init__(self, store, before_update=None):
+        self.store = store
+        if before_update:
+            store["before_update"] = before_update
+
+    def table(self, _name):
+        return FakeProjectsTable(self.store)
+
+
+def project_store():
+    return {
+        "writes": 0,
+        "row": {
+            "updated_at": "2026-12-01T10:00:00+00:00",
+            "data": {"id": "p", "user_id": "u", "title": "Cafe", "edit_json": {"tracks": []},
+                     "updated_at": "2026-12-01T10:00:00+00:00"},
+        },
+    }
+
+
+class SafeProjectWriteTests(unittest.TestCase):
+    def test_backend_write_keeps_app_edit_made_in_between(self):
+        store = project_store()
+
+        def app_saves_meanwhile(current):
+            current["row"] = {
+                "updated_at": "2026-12-01T10:00:05+00:00",
+                "data": {**current["row"]["data"], "edit_json": {"tracks": ["app edit"]}},
+            }
+
+        with patch.object(server, "supabase", FakeSupabase(store, app_saves_meanwhile)):
+            saved = asyncio.run(server.patch_project("p", "u", lambda _current: {"scene_map": {"summary": "Cafe"}}))
+
+        row = store["row"]
+        self.assertEqual(store["writes"], 1)
+        self.assertEqual(row["data"]["edit_json"], {"tracks": ["app edit"]})
+        self.assertEqual(row["data"]["scene_map"], {"summary": "Cafe"})
+        self.assertEqual(row["data"]["updated_at"], row["updated_at"])
+        self.assertGreater(row["updated_at"], "2026-12-01T10:00:05+00:00")
+        self.assertEqual(saved, row["data"])
+
+    def test_mutation_is_reapplied_to_the_latest_copy(self):
+        store = project_store()
+        store["row"]["data"]["clips"] = [{"shot_index": 0}, {"shot_index": 1}]
+
+        def app_records_clip(current):
+            data = current["row"]["data"]
+            current["row"] = {
+                "updated_at": "2026-12-01T10:00:05+00:00",
+                "data": {**data, "clips": data["clips"] + [{"shot_index": 2}]},
+            }
+
+        def drop_shot_one(current):
+            return {"clips": [clip for clip in current["clips"] if clip["shot_index"] != 1]}
+
+        with patch.object(server, "supabase", FakeSupabase(store, app_records_clip)):
+            asyncio.run(server.patch_project("p", "u", drop_shot_one))
+
+        self.assertEqual(store["row"]["data"]["clips"], [{"shot_index": 0}, {"shot_index": 2}])
+
+    def test_gives_up_with_conflict_when_project_keeps_changing(self):
+        store = project_store()
+
+        class AlwaysStale(FakeSupabase):
+            def table(self, _name):
+                self.store["before_update"] = lambda current: current["row"].update(
+                    updated_at=server._next_revision(current["row"]["updated_at"]))
+                return FakeProjectsTable(self.store)
+
+        with patch.object(server, "supabase", AlwaysStale(store)):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(server.patch_project("p", "u", lambda _current: {"status": "x"}))
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(store["writes"], 0)
+
+    def test_no_changes_means_no_write(self):
+        store = project_store()
+        with patch.object(server, "supabase", FakeSupabase(store)):
+            asyncio.run(server.patch_project("p", "u", lambda _current: None))
+        self.assertEqual(store["writes"], 0)
+
+
+class AiRateLimitTests(unittest.TestCase):
+    def setUp(self):
+        server._ai_request_log.clear()
+
+    def tearDown(self):
+        server._ai_request_log.clear()
+
+    def test_bucket_limit_returns_429_with_retry_after_then_recovers(self):
+        limit, window = server.AI_RATE_LIMITS["scan"]
+        for _ in range(limit):
+            server.check_ai_rate_limit("user-a", "scan", now=100.0)
+        with self.assertRaises(HTTPException) as raised:
+            server.check_ai_rate_limit("user-a", "scan", now=101.0)
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertGreater(int(raised.exception.headers["Retry-After"]), 0)
+        # Another user and another feature are unaffected.
+        server.check_ai_rate_limit("user-b", "scan", now=101.0)
+        server.check_ai_rate_limit("user-a", "director", now=101.0)
+        # The window slides.
+        server.check_ai_rate_limit("user-a", "scan", now=100.0 + window + 1)
+
+    def test_daily_cap_applies_across_features(self):
+        with patch.object(server, "AI_DAILY_LIMIT", 3):
+            server.check_ai_rate_limit("user-a", "scan", now=10.0)
+            server.check_ai_rate_limit("user-a", "director", now=10.0)
+            server.check_ai_rate_limit("user-a", "storyboard", now=10.0)
+            with self.assertRaises(HTTPException):
+                server.check_ai_rate_limit("user-a", "clip_quality", now=10.0)
+
+    def test_ai_endpoints_use_the_limiter(self):
+        limited = {
+            "/api/projects/recommendations", "/api/projects/{pid}/storyboard", "/api/scan",
+            "/api/director/instruct", "/api/clips/quality", "/api/projects/{pid}/auto-edit",
+            "/api/projects/{pid}/ai-video", "/api/projects/{pid}/storyboard/regenerate",
+        }
+        found = set()
+        for route in server.app.routes:
+            if getattr(route, "path", None) in limited and "POST" in route.methods:
+                names = {dep.call.__qualname__ for dep in route.dependant.dependencies}
+                if any(name.startswith("ai_rate_limit") for name in names):
+                    found.add(route.path)
+        self.assertEqual(found, limited)
+
+
+class AiTimeoutTests(unittest.TestCase):
+    def test_scan_gets_longer_timeout_and_one_retry(self):
+        ai = AsyncMock(return_value='{"summary": "A cafe"}')
+        with patch.object(server, "chat_once", ai):
+            asyncio.run(server.scan_environment(server.SceneScanIn(image_base64="aGVsbG8="), user={"id": "u"}))
+        self.assertGreaterEqual(ai.await_args.kwargs["timeout"][1], 20)
+        self.assertEqual(ai.await_args.kwargs["max_attempts"], 2)
+
+    def test_director_read_timeout_is_longer_than_eight_seconds(self):
+        async def fake_project(*_args):
+            return {"storyboard": [{"title": "Wide", "description": "d", "camera_movement": "static",
+                                    "shot_size": "wide", "direction": "Hold steady."}]}
+
+        ai = AsyncMock(return_value='{"instruction": "Hold", "ready": false, "confidence": 50}')
+        with patch.object(server, "fetch_project", fake_project), patch.object(server, "chat_once", ai):
+            asyncio.run(server.director_instruct(
+                server.DirectorInstructionIn(project_id="p", shot_index=0), user={"id": "u"}))
+        self.assertGreater(ai.await_args.kwargs["timeout"][1], 8)
+
+
+class ClipQualityOwnershipTests(unittest.TestCase):
+    def test_foreign_media_path_is_rejected_before_ai_or_database(self):
+        ai = AsyncMock()
+        fetch = AsyncMock(return_value={"id": "p"})
+        for path in ("someone-else/p/clip.mp4", "u/p/../other/clip.mp4", "u/other-project/clip.mp4"):
+            with patch.object(server, "fetch_project", fetch), patch.object(server, "chat_once", ai):
+                with self.assertRaises(HTTPException) as raised:
+                    asyncio.run(server.clip_quality(server.ClipQualityIn(
+                        project_id="p", shot_index=0, frame_base64="aGVsbG8=", duration_seconds=2,
+                        video_storage_path=path,
+                    ), user={"id": "u"}))
+            self.assertEqual(raised.exception.status_code, 400)
+        ai.assert_not_awaited()
+        fetch.assert_not_awaited()
+
+    def test_own_media_path_is_reviewed(self):
+        ai = AsyncMock(return_value='{"overall_score": 80, "recommendation": "keep"}')
+        with patch.object(server, "fetch_project", AsyncMock(return_value={"id": "p"})), \
+             patch.object(server, "chat_once", ai):
+            result = asyncio.run(server.clip_quality(server.ClipQualityIn(
+                project_id="p", shot_index=0, frame_base64="aGVsbG8=", duration_seconds=2,
+                video_storage_path="u/p/clips/0.mp4", frame_storage_path="u/p/frames/0.jpg",
+            ), user={"id": "u"}))
+        self.assertTrue(result["review_available"])
+
+
+class CorsTests(unittest.TestCase):
+    def preflight(self, origin):
+        async def run():
+            transport = httpx.ASGITransport(app=server.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                return await client.options("/api/scan", headers={
+                    "Origin": origin, "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "authorization,content-type",
+                })
+        return asyncio.run(run())
+
+    def test_web_app_origin_is_allowed(self):
+        response = self.preflight("https://reeldirector-web.vercel.app")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["access-control-allow-origin"], "https://reeldirector-web.vercel.app")
+
+    def test_other_origins_are_refused(self):
+        response = self.preflight("https://evil.example")
+        self.assertNotIn("access-control-allow-origin", response.headers)
+
+
+if __name__ == "__main__":
+    unittest.main()
