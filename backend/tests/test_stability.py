@@ -280,3 +280,55 @@ class CorsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClipRatingMergeTests(unittest.TestCase):
+    def test_measured_and_ai_scores_are_combined(self):
+        result = server.merge_clip_rating(
+            {"sharpness_score": 90, "exposure_score": 80, "stability_score": 85},
+            {"composition_score": 70, "framing_score": 75, "match_score": 80,
+             "tips": ["Step left so the cup sits on the right third", "", "Tilt down a little", "extra"],
+             "reason": "Good take.", "subject_visible": True},
+        )
+        self.assertEqual(result["blur_score"], 90)
+        self.assertEqual(result["match_score"], 80)
+        self.assertTrue(70 <= result["overall_score"] <= 90)
+        self.assertEqual(result["tips"], ["Step left so the cup sits on the right third", "Tilt down a little"])
+        self.assertEqual(result["recommendation"], "keep")
+
+    def test_one_very_low_score_requires_a_retake(self):
+        result = server.merge_clip_rating(
+            {"sharpness_score": 15, "exposure_score": 90, "stability_score": 90},
+            {"composition_score": 90, "framing_score": 90, "match_score": 90},
+        )
+        self.assertEqual(result["recommendation"], "retake_required")
+
+    def test_without_measured_scores_the_ai_scores_decide(self):
+        result = server.merge_clip_rating(None, {"composition_score": "60", "framing_score": 60, "match_score": 60})
+        self.assertIsNone(result["blur_score"])
+        self.assertEqual(result["overall_score"], 60)
+        self.assertEqual(result["recommendation"], "retake_optional")
+
+    def test_sampled_frames_and_measured_scores_reach_the_ai(self):
+        ai = AsyncMock(return_value='{"composition_score": 80, "framing_score": 80, "match_score": 80, "tips": ["Hold still"]}')
+        frames = [f"frame{i}" for i in range(8)]
+        with patch.object(server, "fetch_project", AsyncMock(return_value={"id": "p", "storyboard": [{"title": "Cup", "camera_movement": "static"}]})), \
+             patch.object(server, "chat_once", ai):
+            result = asyncio.run(server.clip_quality(server.ClipQualityIn(
+                project_id="p", shot_index=0, frames=frames, duration_seconds=4,
+                local_rating={"sharpness_score": 70, "exposure_score": 70, "stability_score": 30},
+            ), user={"id": "u"}))
+        sent_frames = ai.await_args.args[2]
+        self.assertEqual(sent_frames, frames[:server.MAX_QUALITY_FRAMES])
+        self.assertEqual(ai.await_args.kwargs["task"], "clip_quality")
+        self.assertIn('"stability_score": 30', ai.await_args.args[1])
+        self.assertEqual(result["stability_score"], 30)
+        self.assertTrue(result["review_available"])
+
+    def test_no_frames_is_rejected(self):
+        with patch.object(server, "fetch_project", AsyncMock(return_value={"id": "p"})):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(server.clip_quality(server.ClipQualityIn(
+                    project_id="p", shot_index=0, duration_seconds=2,
+                ), user={"id": "u"}))
+        self.assertEqual(raised.exception.status_code, 400)

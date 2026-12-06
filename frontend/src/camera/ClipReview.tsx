@@ -1,0 +1,246 @@
+// Full-screen review shown right after a shot, like Instagram's camera: the clip
+// loops at 9:16 (letterboxed, never cropped) with the rating and Retake / Keep / Next
+// on top. Playback always stays inline; Safari's own fullscreen player is disabled.
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { theme } from '@/src/theme';
+import { useT } from '@/src/i18n';
+
+export type ReviewStage = 'measuring' | 'device' | 'ai' | 'unavailable';
+export type ReviewAction = 'keep' | 'next' | 'retake' | null;
+
+export type ClipReviewRating = {
+  overall_score: number | null;
+  blur_score?: number | null;
+  exposure_score?: number | null;
+  stability_score?: number | null;
+  composition_score?: number | null;
+  framing_score?: number | null;
+  match_score?: number | null;
+  recommendation?: 'keep' | 'retake_optional' | 'retake_required';
+  tips?: string[];
+  reason?: string;
+};
+
+type Props = {
+  source: string;
+  rating: ClipReviewRating | null;
+  stage: ReviewStage;
+  /** True while the AI framing check is still running (never blocks the buttons). */
+  aiPending: boolean;
+  saving: boolean;
+  saveError: string | null;
+  busyAction: ReviewAction;
+  shotLabel: string;
+  nextLabel: string | null;
+  keepLabel: string;
+  onRetake: () => void;
+  onKeep: () => void;
+  onNext: () => void;
+  onRetrySave: () => void;
+};
+
+const scoreColor = (rating: ClipReviewRating | null) =>
+  rating?.recommendation === 'retake_required' ? theme.color.error
+    : rating?.recommendation === 'retake_optional' ? theme.color.warning : theme.color.success;
+
+export function ClipReview({
+  source, rating, stage, aiPending, saving, saveError, busyAction, shotLabel, nextLabel, keepLabel,
+  onRetake, onKeep, onNext, onRetrySave,
+}: Props) {
+  const t = useT();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  // Browsers only autoplay muted video; on the phone app the clip plays with sound.
+  const [muted, setMuted] = useState(Platform.OS === 'web');
+  const [paused, setPaused] = useState(false);
+  const player = useVideoPlayer(source, (videoPlayer) => {
+    videoPlayer.loop = true;
+    videoPlayer.muted = Platform.OS === 'web';
+    videoPlayer.play();
+  });
+  useEffect(() => { player.muted = muted; }, [player, muted]);
+
+  // The largest 9:16 frame that fits the screen.
+  const frameWidth = Math.min(width, (height * 9) / 16);
+  const frameHeight = (frameWidth * 16) / 9;
+
+  const togglePlay = () => {
+    if (paused) player.play(); else player.pause();
+    setPaused(!paused);
+  };
+
+  const title = stage === 'measuring' ? t('rating_pending')
+    : !rating || stage === 'unavailable' ? t('clip_saved')
+      : rating.recommendation === 'keep' ? t('great_shot')
+        : rating.recommendation === 'retake_optional' ? t('retake_suggested') : t('retake_required');
+  const subtitle = saveError ? saveError
+    : stage === 'unavailable' ? t('rating_unavailable')
+      : aiPending ? t('ai_checking_framing')
+        : stage === 'device' ? t('ai_review_unavailable')
+          : rating?.reason || '';
+  const tips = (rating?.tips || []).slice(0, 2);
+  const busy = busyAction !== null;
+
+  return (
+    <View style={styles.root} testID="clip-review">
+      <Pressable
+        onPress={togglePlay}
+        accessibilityRole="button"
+        accessibilityLabel={paused ? t('play') : t('pause')}
+        style={[styles.frame, { width: frameWidth, height: frameHeight, left: (width - frameWidth) / 2, top: (height - frameHeight) / 2 }]}
+      >
+        <VideoView
+          player={player}
+          style={StyleSheet.absoluteFill}
+          contentFit="contain"
+          nativeControls={false}
+          playsInline
+          fullscreenOptions={{ enable: false }}
+          allowsPictureInPicture={false}
+        />
+        {paused && (
+          <View pointerEvents="none" style={styles.pausedIcon}>
+            <Ionicons name="play" size={44} color="#fff" />
+          </View>
+        )}
+      </Pressable>
+
+      <View style={[styles.topBar, { top: insets.top + 10 }]} pointerEvents="box-none">
+        <View style={styles.pill}><Text style={styles.pillText}>{shotLabel}</Text></View>
+        <Pressable
+          onPress={() => setMuted((value) => !value)}
+          style={styles.roundButton}
+          accessibilityRole="button"
+          accessibilityLabel={muted ? t('sound_on') : t('sound_off')}
+          testID="clip-review-mute"
+        >
+          <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={20} color="#fff" />
+        </Pressable>
+      </View>
+
+      <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]} pointerEvents="box-none">
+        <View style={styles.card}>
+          <View style={styles.headerRow}>
+            {stage === 'measuring' || rating?.overall_score == null ? (
+              <View style={[styles.badge, styles.badgeEmpty]}>
+                {stage === 'measuring' ? <ActivityIndicator color="#fff" /> : <Ionicons name="eye-outline" size={22} color="#fff" />}
+              </View>
+            ) : (
+              <View style={[styles.badge, { backgroundColor: scoreColor(rating) }]} testID="clip-review-score">
+                <Text style={styles.badgeText}>{Math.round(rating.overall_score)}</Text>
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>{title}</Text>
+              {!!subtitle && (
+                <View style={styles.subtitleRow}>
+                  {aiPending && !saveError && <ActivityIndicator size="small" color="rgba(255,255,255,0.8)" />}
+                  <Text style={[styles.subtitle, saveError ? styles.errorText : null]} numberOfLines={2}>{subtitle}</Text>
+                </View>
+              )}
+            </View>
+          </View>
+
+          {stage !== 'measuring' && stage !== 'unavailable' && rating && (
+            <View style={styles.meters}>
+              <Meter label={t('sharpness')} value={rating.blur_score} />
+              <Meter label={t('exposure')} value={rating.exposure_score} />
+              <Meter label={t('stability')} value={rating.stability_score} />
+              <Meter label={t('framing')} value={rating.framing_score ?? rating.composition_score} pending={aiPending} />
+              <Meter label={t('shot_match')} value={rating.match_score} pending={aiPending} />
+            </View>
+          )}
+          {tips.map((tip, index) => (
+            <Text key={`${index}-${tip}`} style={styles.tip} numberOfLines={2}>💡 {tip}</Text>
+          ))}
+          {!!saveError && (
+            <Pressable onPress={onRetrySave} style={styles.retrySave} testID="clip-review-retry-save">
+              <Ionicons name="refresh" size={14} color="#fff" />
+              <Text style={styles.retrySaveText}>{t('sync_try_again')}</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.actions}>
+          <ActionButton label={t('retake')} icon="refresh" onPress={onRetake} disabled={busy} busy={busyAction === 'retake'} testID="camera-retake" />
+          <ActionButton label={keepLabel} icon="checkmark" primary={!nextLabel} onPress={onKeep} disabled={busy || !!saveError} busy={busyAction === 'keep'} testID="camera-keep" />
+          {nextLabel && (
+            <ActionButton label={nextLabel} icon="arrow-forward" primary onPress={onNext} disabled={busy || !!saveError} busy={busyAction === 'next'} testID="camera-next" />
+          )}
+        </View>
+        {saving && busy && busyAction !== 'retake' && <Text style={styles.savingNote}>{t('saving_clip')}</Text>}
+      </View>
+    </View>
+  );
+}
+
+function Meter({ label, value, pending }: { label: string; value?: number | null; pending?: boolean }) {
+  const known = typeof value === 'number';
+  const shown = known ? Math.max(0, Math.min(100, value)) : 0;
+  return (
+    <View style={styles.meter}>
+      <Text style={styles.meterLabel} numberOfLines={1}>{label}</Text>
+      <Text style={styles.meterValue}>{known ? Math.round(shown) : pending ? '…' : '–'}</Text>
+      <View style={styles.meterTrack}><View style={[styles.meterFill, { width: `${shown}%` }]} /></View>
+    </View>
+  );
+}
+
+function ActionButton({ label, icon, onPress, disabled, busy, primary, testID }: {
+  label: string; icon: keyof typeof Ionicons.glyphMap; onPress: () => void;
+  disabled?: boolean; busy?: boolean; primary?: boolean; testID: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={[styles.action, primary && styles.actionPrimary, disabled && !busy && styles.actionDisabled]}
+      accessibilityRole="button"
+      accessibilityState={{ disabled, busy }}
+      testID={testID}
+    >
+      {busy ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name={icon} size={16} color="#fff" />}
+      <Text style={styles.actionText} numberOfLines={1}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { ...StyleSheet.absoluteFillObject, zIndex: 20, backgroundColor: '#000' },
+  frame: { position: 'absolute', backgroundColor: '#000', overflow: 'hidden' },
+  pausedIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.2)' },
+  topBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: theme.radius.pill, backgroundColor: 'rgba(0,0,0,0.55)' },
+  pillText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  roundButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.55)' },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14, gap: 12 },
+  card: { borderRadius: theme.radius.lg, padding: 14, gap: 10, backgroundColor: 'rgba(12,13,17,0.78)' },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  badge: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  badgeEmpty: { backgroundColor: 'rgba(255,255,255,0.16)' },
+  badgeText: { color: '#fff', fontWeight: '800', fontSize: 17 },
+  title: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  subtitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  subtitle: { flex: 1, color: 'rgba(255,255,255,0.78)', fontSize: 12 },
+  errorText: { color: '#ffb4c4' },
+  meters: { flexDirection: 'row', gap: 8 },
+  meter: { flex: 1, minWidth: 0 },
+  meterLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 10, fontWeight: '600' },
+  meterValue: { color: '#fff', fontSize: 13, fontWeight: '800', marginTop: 1 },
+  meterTrack: { height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.15)', marginTop: 4, overflow: 'hidden' },
+  meterFill: { height: '100%', backgroundColor: theme.color.brand },
+  tip: { color: 'rgba(255,255,255,0.9)', fontSize: 13, lineHeight: 18 },
+  retrySave: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 32, borderRadius: theme.radius.pill, backgroundColor: theme.color.error },
+  retrySaveText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  actions: { flexDirection: 'row', gap: 10 },
+  action: { flex: 1, height: 50, borderRadius: theme.radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10, backgroundColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)' },
+  actionPrimary: { flex: 1.3, backgroundColor: theme.color.brand, borderColor: theme.color.brand },
+  actionDisabled: { opacity: 0.5 },
+  actionText: { color: '#fff', fontWeight: '700', fontSize: 14, flexShrink: 1 },
+  savingNote: { color: 'rgba(255,255,255,0.75)', fontSize: 12, textAlign: 'center' },
+});

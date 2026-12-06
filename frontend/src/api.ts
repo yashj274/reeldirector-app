@@ -767,6 +767,13 @@ async function removeAudioTrack(projectId: string, track: 'soundtrack' | 'voiceo
   if (oldPath) await deleteStoredFrames([oldPath]);
 }
 
+export const PENDING_CLIP_QUALITY = {
+  overall_score: null, blur_score: null, exposure_score: null, composition_score: null,
+  stability_score: null, subject_visible: null, issues: [], recommendation: 'keep',
+  review_available: false, review_pending: true,
+  reason: 'Your clip is saved. Rating it now.',
+};
+
 export const api = {
   warmBackend,
   adminAccess: async () => request('/auth/me'),
@@ -963,21 +970,23 @@ export const api = {
       throw error;
     }
   },
-  clipQuality: async (
+  /**
+   * Upload a just-recorded clip (and its poster frame) and add it to the project.
+   * Rating happens separately (reviewClip / storeClipQuality) so the upload never waits for it.
+   */
+  saveClip: async (
     project_id: string,
     shot_index: number,
-    frame_base64: string,
+    poster_base64: string,
     duration_seconds: number,
     video: { uri?: string; blob?: Blob; mimeType?: string },
     brightness = 0,
-    onReview?: (quality: any) => void,
-    onSaved?: (project: any) => void,
-  ) => {
+    quality: any = PENDING_CLIP_QUALITY,
+  ): Promise<{ clip_id: string; project: any; frame_storage_path: string | null; video_storage_path: string }> => {
     const user = await currentUser();
-    const language = await getLanguage();
     const prefix = `${user.id}/${project_id}`;
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const frame_storage_path = frame_base64 ? `${prefix}/${stamp}.jpg` : null;
+    const frame_storage_path = poster_base64 ? `${prefix}/${stamp}.jpg` : null;
     if (!video.uri && !video.blob) throw new Error('The recorded video is missing. Record the shot again.');
     const inferredMimeType = video.uri?.toLowerCase().endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
     const mimeType = (video.mimeType || video.blob?.type || inferredMimeType).split(';')[0].trim();
@@ -992,7 +1001,7 @@ export const api = {
         : await new (await import('expo-file-system')).File(video.uri!).arrayBuffer();
       const [frameUpload, videoUpload] = await Promise.all([
         frame_storage_path
-          ? storage.upload(frame_storage_path, decode(frame_base64), { contentType: 'image/jpeg', upsert: false })
+          ? storage.upload(frame_storage_path, decode(poster_base64), { contentType: 'image/jpeg', upsert: false })
           : Promise.resolve(null),
         storage.upload(video_storage_path, videoBytes, { contentType: mimeType, upsert: false }),
       ]);
@@ -1001,20 +1010,12 @@ export const api = {
       if (frameUpload?.error) throw frameUpload.error;
       if (videoUpload.error) throw videoUpload.error;
 
-      const pendingQuality = {
-        overall_score: null, blur_score: null, exposure_score: null, composition_score: null,
-        stability_score: null, subject_visible: null, issues: [], recommendation: 'keep',
-        review_available: false, review_pending: !!frame_base64,
-        reason: frame_base64
-          ? 'Your clip is saved. AI is checking the framing in the background.'
-          : 'Your clip is saved. This device could not create a review frame, so automatic rating is unavailable.',
-      };
       const [project, signedByPath] = await Promise.all([
         readProject(project_id),
         signMediaPaths([...(frame_storage_path ? [frame_storage_path] : []), video_storage_path]),
       ]);
       const clip = {
-        shot_index, clip_id: stamp, duration_seconds, quality: pendingQuality,
+        shot_index, clip_id: stamp, duration_seconds, quality,
         brightness: Math.max(-0.5, Math.min(0.5, brightness)), recorded_at: new Date().toISOString(),
         frame_storage_path, video_storage_path,
         frame_url: frame_storage_path ? signedByPath.get(frame_storage_path) || null : null,
@@ -1029,47 +1030,44 @@ export const api = {
       await updateProjectData(savedProject);
       logBeta('upload', 'completed');
       void deleteStoredFrames(replacedClips.flatMap((item: any) => [item.frame_storage_path, item.video_storage_path]).filter(Boolean));
-      onSaved?.(savedProject);
-
-      if (!frame_base64) {
-        onReview?.(pendingQuality);
-        return pendingQuality;
-      }
-
-      // Let the creator move to the next shot while Gemini reviews this frame.
-      logBeta('ai_request', 'started');
-      void request('/clips/quality', {
-          method: 'POST',
-          body: JSON.stringify({ project_id, shot_index, frame_base64, duration_seconds, brightness, language, frame_storage_path, video_storage_path }),
-        }).then(async (quality) => {
-          logBeta('ai_request', 'completed');
-          const latest = await readProject(project_id);
-          const current = (latest.clips || []).find((item: any) => item.clip_id === stamp);
-          if (!current) return;
-          current.quality = { ...quality, review_pending: false };
-          if (latest.storyboard?.[shot_index]) {
-            latest.storyboard[shot_index].status = quality.recommendation === 'retake_required' ? 'retake' : 'captured';
-          }
-          await updateProjectData(latest);
-          onReview?.({ ...quality, review_pending: false });
-        }).catch((error) => {
-          logBeta('ai_request', 'failed');
-          console.warn('Background clip review failed:', error);
-          const unavailable = { ...pendingQuality, review_pending: false, reason: 'Clip saved. Automatic review is unavailable right now.' };
-          void readProject(project_id).then(async (latest) => {
-            const current = (latest.clips || []).find((item: any) => item.clip_id === stamp);
-            if (!current) return;
-            current.quality = unavailable;
-            await updateProjectData(latest);
-          }).catch(() => {});
-          onReview?.(unavailable);
-        });
-      return pendingQuality;
+      return { clip_id: stamp, project: savedProject, frame_storage_path, video_storage_path };
     } catch (error) {
       logBeta('upload', 'failed');
       if (!(error as any)?.localSaved) await deleteStoredFrames(uploaded);
       throw error;
     }
+  },
+  /** AI review of 4–6 sampled frames: composition, framing and shot match, merged with the device scores. */
+  reviewClip: async (
+    project_id: string,
+    shot_index: number,
+    review: { frames: string[]; local_rating?: any; duration_seconds: number; brightness?: number },
+  ) => {
+    const language = await getLanguage();
+    logBeta('ai_request', 'started');
+    try {
+      const quality = await request('/clips/quality', {
+        method: 'POST',
+        body: JSON.stringify({ project_id, shot_index, language, ...review }),
+      });
+      logBeta('ai_request', 'completed');
+      return quality;
+    } catch (error) {
+      logBeta('ai_request', 'failed');
+      throw error;
+    }
+  },
+  /** Save a rating onto the clip it belongs to (if that take is still the current one). */
+  storeClipQuality: async (project_id: string, shot_index: number, clip_id: string, quality: any) => {
+    const latest = await readProject(project_id);
+    const current = (latest.clips || []).find((item: any) => item.clip_id === clip_id);
+    if (!current) return null;
+    current.quality = quality;
+    if (latest.storyboard?.[shot_index]) {
+      latest.storyboard[shot_index].status = quality.recommendation === 'retake_required' ? 'retake' : 'captured';
+    }
+    await updateProjectData(latest);
+    return latest;
   },
   saveSoundtrack: async (project_id: string, file: { uri: string; name: string; mimeType?: string; file?: Blob }) =>
     saveAudioTrack(project_id, 'soundtrack', file),
