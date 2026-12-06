@@ -155,7 +155,10 @@ const STRINGS: Record<string, Record<string, string>> = {
     environment_scan: 'AI environment scan', scan_explainer: 'Scan the place you will film. The AI will use the scene and your description to write a custom shot plan.',
     camera_access_needed: 'Camera access needed', scan_permission: 'Allow camera access to scan the filming environment.', starting_camera: 'Starting camera…',
     grant_access: 'Grant access', scan_scene: 'Scan scene', scan_start: 'Start scan', scan_stop: 'Stop scan & analyze',
-    scan_capture_hint: 'Slowly pan to show the space; two views are enough.', scan_views_captured: '{count} views captured',
+    scan_capture_hint: 'Pan slowly around the space. The scan keeps 6–8 sharp, different angles.', scan_views_captured: '{count} views captured',
+    scan_angles_progress: '{count} of {total} angles', scan_pan_hint: 'Pan slowly to the right', scan_slow_down: 'Too blurry. Slow down a little.',
+    scan_keep_panning: 'Same view. Keep panning.', scan_found: 'What I found', scan_best_spots: 'Best spots to film', scan_watch_out: 'Watch out for',
+    scan_light: 'Light', scan_backgrounds: 'Best backgrounds',
     analyzing_scene: 'Analyzing scene…', scene_analyzed: 'Scene analyzed',
     lighting: 'Lighting', composition: 'Composition', suggested_shots: 'Suggested shots', scan_again: 'Scan again',
     generate_script: 'Use scan & write my script', skip_scan: 'Continue without a scan',
@@ -200,7 +203,10 @@ const STRINGS: Record<string, Record<string, string>> = {
     scan_explainer: 'जहाँ फिल्माना है उसे स्कैन करें। AI दृश्य और आपके विवरण से खास शॉट योजना बनाएगा।',
     camera_access_needed: 'कैमरा एक्सेस ज़रूरी है', scan_permission: 'फिल्माने की जगह स्कैन करने के लिए कैमरा अनुमति दें।', starting_camera: 'कैमरा शुरू हो रहा है…',
     grant_access: 'अनुमति दें', scan_scene: 'दृश्य स्कैन करें', scan_start: 'स्कैन शुरू करें', scan_stop: 'स्कैन रोकें और विश्लेषण करें',
-    scan_capture_hint: 'जगह दिखाने के लिए कैमरा धीरे-धीरे घुमाएँ; दो दृश्य काफ़ी हैं।', scan_views_captured: '{count} दृश्य कैप्चर हुए',
+    scan_capture_hint: 'कैमरा धीरे-धीरे पूरी जगह में घुमाएँ। स्कैन 6–8 साफ़, अलग-अलग एंगल रखेगा।', scan_views_captured: '{count} दृश्य कैप्चर हुए',
+    scan_angles_progress: '{total} में से {count} एंगल', scan_pan_hint: 'धीरे-धीरे दाईं ओर घुमाएँ', scan_slow_down: 'धुंधला है। थोड़ा धीरे घुमाएँ।',
+    scan_keep_panning: 'यही दृश्य है। घुमाते रहें।', scan_found: 'मुझे क्या मिला', scan_best_spots: 'फिल्माने की सबसे अच्छी जगहें', scan_watch_out: 'इनसे बचें',
+    scan_light: 'रोशनी', scan_backgrounds: 'सबसे अच्छे बैकग्राउंड',
     analyzing_scene: 'दृश्य का विश्लेषण हो रहा है…',
     scene_analyzed: 'दृश्य का विश्लेषण पूरा', lighting: 'रोशनी', composition: 'कंपोज़िशन', suggested_shots: 'सुझाए गए शॉट',
     creator_skill_level: 'फिल्म बनाने का आपका अनुभव कितना है?', skill_help: 'आप इसे कभी भी बदल सकते हैं। शुरुआत के लिए Beginner चुनें।',
@@ -250,7 +256,10 @@ const STRINGS: Record<string, Record<string, string>> = {
     scan_explainer: 'Escanea el lugar donde grabarás. La IA usará la escena y tu descripción para crear un plan de tomas.',
     camera_access_needed: 'Se necesita acceso a la cámara', scan_permission: 'Permite el acceso para escanear el lugar de grabación.', starting_camera: 'Iniciando cámara…',
     grant_access: 'Permitir acceso', scan_scene: 'Escanear escena', scan_start: 'Iniciar escaneo', scan_stop: 'Detener y analizar',
-    scan_capture_hint: 'Gira lentamente para mostrar el espacio; dos vistas son suficientes.', scan_views_captured: '{count} vistas capturadas',
+    scan_capture_hint: 'Gira lentamente por el espacio. El escaneo guarda 6–8 ángulos nítidos y distintos.', scan_views_captured: '{count} vistas capturadas',
+    scan_angles_progress: '{count} de {total} ángulos', scan_pan_hint: 'Gira lentamente hacia la derecha', scan_slow_down: 'Muy borroso. Ve un poco más despacio.',
+    scan_keep_panning: 'Misma vista. Sigue girando.', scan_found: 'Lo que encontré', scan_best_spots: 'Mejores lugares para grabar', scan_watch_out: 'Ten cuidado con',
+    scan_light: 'Luz', scan_backgrounds: 'Mejores fondos',
     analyzing_scene: 'Analizando la escena…',
     scene_analyzed: 'Escena analizada', lighting: 'Iluminación', composition: 'Composición', suggested_shots: 'Tomas sugeridas',
     creator_skill_level: '¿Cuánta experiencia tienes filmando?', skill_help: 'Puedes cambiarlo cuando quieras. El nivel principiante es el predeterminado.',
@@ -285,7 +294,7 @@ const notify = () => listeners.forEach((listener) => listener());
 const fallbackBackend = (Constants.expoConfig?.extra?.backendUrl || '').replace(/\/+$/, '');
 const translationRequests = new Map<string, Promise<void>>();
 const translationAttempts = new Set<string>();
-const TRANSLATION_CACHE_VERSION = 5;
+const TRANSLATION_CACHE_VERSION = 6;
 
 function fetchTranslations(code: string) {
   const active = translationRequests.get(code);

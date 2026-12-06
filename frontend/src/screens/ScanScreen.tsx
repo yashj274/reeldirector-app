@@ -1,42 +1,93 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View,
+  ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { decode as base64ToArrayBuffer } from 'base64-arraybuffer';
+import { decode as decodeJpeg } from 'jpeg-js';
 
 import { api } from '@/src/api';
 import { useT } from '@/src/i18n';
 import { theme } from '@/src/theme';
+import {
+  fitWithin, judgeScanFrame, MAX_SCAN_FRAMES, MIN_SCAN_FRAMES, SCAN_FRAME_MAX_SIDE, SCAN_THUMB_WIDTH,
+  ScanThumb, toGrayscale,
+} from '@/src/scanFrames';
 
-const MAX_SCAN_FRAMES = 2;
+type ScanHint = 'pan' | 'blurry' | 'duplicate';
+type Photo = { uri: string; width?: number; height?: number };
+
+// Pause between capture attempts; decoding and checking each view adds a little more.
+const CAPTURE_INTERVAL_MS = 450;
+
+async function readThumb(uri: string): Promise<ScanThumb | null> {
+  const small = await manipulateAsync(
+    uri,
+    [{ resize: { width: SCAN_THUMB_WIDTH } }],
+    { compress: 0.8, format: SaveFormat.JPEG, base64: true },
+  );
+  const base64 = (small.base64 || '').replace(/^data:[^,]*,/, '');
+  if (!base64) return null;
+  const image = decodeJpeg(new Uint8Array(base64ToArrayBuffer(base64)), { useTArray: true, formatAsRGBA: true });
+  return toGrayscale(image.data, image.width, image.height);
+}
+
+async function frameForAI(photo: Photo): Promise<string | null> {
+  const known = !!photo.width && !!photo.height;
+  // Unknown size: assume a portrait photo and resize it to 768px tall at 9:16.
+  const fit = known ? fitWithin(photo.width!, photo.height!) : { width: Math.round(SCAN_FRAME_MAX_SIDE * 9 / 16) };
+  const resized = await manipulateAsync(
+    photo.uri,
+    fit ? [{ resize: fit }] : [],
+    { compress: 0.7, format: SaveFormat.JPEG, base64: true },
+  );
+  return resized.base64 || null;
+}
+
+const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+const listOf = (value: unknown): any[] => (Array.isArray(value) ? value : []);
 
 export default function Scan() {
   const { id } = useLocalSearchParams<{ id: string; flow?: string }>();
   const router = useRouter();
   const t = useT();
+  const { height: windowHeight } = useWindowDimensions();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [framesCaptured, setFramesCaptured] = useState(0);
+  const [hint, setHint] = useState<ScanHint>('pan');
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [project, setProject] = useState<any>(null);
   const [scanError, setScanError] = useState('');
   const visibleElements = [...new Set([
-    ...(Array.isArray(result?.focus_elements) ? result.focus_elements.map((item: any) => typeof item === 'string' ? item : item?.name) : []),
-    ...(Array.isArray(result?.objects) ? result.objects : []),
-    ...(Array.isArray(result?.subjects) ? result.subjects : []),
-  ].map((name) => String(name || '').trim()).filter(Boolean))].slice(0, 5);
+    ...listOf(result?.focus_elements).map((item: any) => typeof item === 'string' ? item : item?.name),
+    ...listOf(result?.subjects),
+    ...listOf(result?.objects),
+  ].map((name) => String(name || '').trim()).filter(Boolean))].slice(0, 8);
+  const lightSources = listOf(result?.light_sources).filter((item) => textOf(item?.source));
+  const backgrounds = listOf(result?.best_backgrounds).filter((item) => textOf(item?.description));
+  const cameraSpots = listOf(result?.camera_positions).filter((item) => textOf(item?.position));
+  const problems = listOf(result?.problem_areas).filter((item) => textOf(item?.issue));
+  // Scans saved before camera positions existed only have suggested shots and warnings.
+  const fallbackSpots = cameraSpots.length ? [] : listOf(result?.suggested_shots).map(textOf).filter(Boolean);
+  const fallbackWarnings = problems.length ? [] : listOf(result?.visual_warnings).map(textOf).filter(Boolean);
+
   const scanActiveRef = useRef(false);
+  const analyzingRef = useRef(false);
   const scanFramesRef = useRef<string[]>([]);
+  const lastKeptThumbRef = useRef<ScanThumb | null>(null);
+  const bestSharpnessRef = useRef(0);
+  const rejectionsRef = useRef(0);
   const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const captureTaskRef = useRef<Promise<void> | null>(null);
 
@@ -49,57 +100,15 @@ export default function Scan() {
     if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
   }, []);
 
-  const startScan = () => {
-    if (!cameraRef.current || !cameraReady || !id || scanning || analyzing) return;
-    scanFramesRef.current = [];
-    setFramesCaptured(0);
-    setResult(null);
-    setScanError('');
-    scanActiveRef.current = true;
-    setScanning(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    const captureNext = async () => {
-      try {
-        const photo = await cameraRef.current?.takePictureAsync({ quality: 0.45, skipProcessing: true });
-        if (photo?.uri) {
-          const resized = await manipulateAsync(
-            photo.uri,
-            [{ resize: { width: 512 } }],
-            { compress: 0.6, format: SaveFormat.JPEG, base64: true },
-          );
-          if (resized.base64) scanFramesRef.current = [...scanFramesRef.current, resized.base64].slice(-MAX_SCAN_FRAMES);
-          setFramesCaptured(scanFramesRef.current.length);
-        }
-      } catch (error) {
-        console.warn('Environment scan frame capture failed:', error);
-        if (!scanFramesRef.current.length) setScanError('Could not capture a view. Check camera access and try again.');
-      }
-      if (scanActiveRef.current && scanFramesRef.current.length < MAX_SCAN_FRAMES) {
-        scanTimerRef.current = setTimeout(() => {
-          const nextCapture = captureNext();
-          captureTaskRef.current = nextCapture;
-          void nextCapture;
-        }, 650);
-      }
-    };
-    const firstCapture = captureNext();
-    captureTaskRef.current = firstCapture;
-    void firstCapture;
-  };
-
-  const stopScan = async () => {
-    if (!scanning || analyzing) return;
-    scanActiveRef.current = false;
-    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
-    scanTimerRef.current = null;
-    setScanning(false);
+  const analyzeFrames = async () => {
+    if (analyzingRef.current) return;
+    analyzingRef.current = true;
     setAnalyzing(true);
-    if (captureTaskRef.current) await captureTaskRef.current;
-    captureTaskRef.current = null;
     const frames = scanFramesRef.current;
     if (!frames.length || !id) {
       setScanError('Hold the camera steady for a moment so the scan can capture a view, then try again.');
       setAnalyzing(false);
+      analyzingRef.current = false;
       return;
     }
     setScanError('');
@@ -112,7 +121,83 @@ export default function Scan() {
       setScanError(error instanceof Error ? error.message : 'Could not analyze this scene. Try again.');
     } finally {
       setAnalyzing(false);
+      analyzingRef.current = false;
     }
+  };
+
+  const captureNext = async () => {
+    try {
+      const photo = await cameraRef.current?.takePictureAsync({ quality: 0.7, skipProcessing: true });
+      if (photo?.uri && scanActiveRef.current) {
+        let thumb: ScanThumb | null = null;
+        try {
+          thumb = await readThumb(photo.uri);
+        } catch (error) {
+          // Without a thumbnail the view cannot be checked; keep it rather than stall the scan.
+          console.warn('Environment scan frame check failed:', error);
+        }
+        const judged = thumb
+          ? judgeScanFrame(thumb, lastKeptThumbRef.current, bestSharpnessRef.current, rejectionsRef.current)
+          : { verdict: 'keep' as const, sharpness: 0 };
+        if (judged.verdict === 'keep') {
+          const frame = await frameForAI(photo);
+          if (frame && scanActiveRef.current) {
+            scanFramesRef.current = [...scanFramesRef.current, frame].slice(0, MAX_SCAN_FRAMES);
+            if (thumb) lastKeptThumbRef.current = thumb;
+            bestSharpnessRef.current = Math.max(bestSharpnessRef.current, judged.sharpness);
+            rejectionsRef.current = 0;
+            setFramesCaptured(scanFramesRef.current.length);
+            setHint('pan');
+            Haptics.selectionAsync().catch(() => {});
+          }
+        } else {
+          rejectionsRef.current += 1;
+          setHint(judged.verdict);
+        }
+      }
+    } catch (error) {
+      console.warn('Environment scan frame capture failed:', error);
+      if (!scanFramesRef.current.length) setScanError('Could not capture a view. Check camera access and try again.');
+    }
+    if (!scanActiveRef.current) return;
+    if (scanFramesRef.current.length >= MAX_SCAN_FRAMES) {
+      // Enough angles: finish on our own. This runs inside the capture task, so do not wait for it.
+      scanActiveRef.current = false;
+      setScanning(false);
+      void analyzeFrames();
+      return;
+    }
+    scanTimerRef.current = setTimeout(() => {
+      captureTaskRef.current = captureNext();
+    }, CAPTURE_INTERVAL_MS);
+  };
+
+  const startScan = () => {
+    if (!cameraRef.current || !cameraReady || !id || scanning || analyzing) return;
+    scanFramesRef.current = [];
+    lastKeptThumbRef.current = null;
+    bestSharpnessRef.current = 0;
+    rejectionsRef.current = 0;
+    setFramesCaptured(0);
+    setHint('pan');
+    setResult(null);
+    setScanError('');
+    scanActiveRef.current = true;
+    setScanning(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    captureTaskRef.current = captureNext();
+  };
+
+  const stopScan = async () => {
+    if (!scanning || analyzing) return;
+    scanActiveRef.current = false;
+    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+    scanTimerRef.current = null;
+    setScanning(false);
+    setAnalyzing(true);
+    if (captureTaskRef.current) await captureTaskRef.current;
+    captureTaskRef.current = null;
+    await analyzeFrames();
   };
 
   const continueFromScan = async () => {
@@ -174,30 +259,67 @@ export default function Scan() {
           <View style={[styles.corner, { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3 }]} />
         </View>
 
+        {scanning && <PanGuide hint={hint} label={t(hint === 'blurry' ? 'scan_slow_down' : hint === 'duplicate' ? 'scan_keep_panning' : 'scan_pan_hint')} />}
+
         <View style={styles.bottomWrap}>
           {result ? (
             <View style={styles.resultSheet}>
               <BlurView tint="dark" intensity={60} style={StyleSheet.absoluteFill} />
-              <View style={{ padding: 20 }}>
+              <ScrollView style={{ maxHeight: windowHeight * 0.62 }} contentContainerStyle={{ padding: 20 }} testID="scan-result-card">
                 <Text style={styles.resTitle}>{t('scene_analyzed')}</Text>
                 {!project?.storyboard?.length && <Text style={styles.scanExplain}>{t('scan_explainer')}</Text>}
-                <Text style={styles.resSummary}>{result.summary}</Text>
-                {!!visibleElements.length && <>
-                  <Text style={styles.resSection}>{t('scene_elements')}</Text>
-                  <Text style={styles.tip}>{visibleElements.join(' · ')}</Text>
-                </>}
+                {!!textOf(result.summary) && <Text style={styles.resSummary}>{result.summary}</Text>}
 
-                <View style={styles.scores}>
-                  <ScoreBar label={t('lighting')} value={result.lighting_quality_score} />
-                  <ScoreBar label={t('composition')} value={result.composition_score} />
-                </View>
+                {!!(visibleElements.length || lightSources.length || backgrounds.length) && (
+                  <ResultSection icon="eye-outline" title={t('scan_found')}>
+                    {!!visibleElements.length && (
+                      <View style={styles.chips}>
+                        {visibleElements.map((name) => <Text key={name} style={styles.chip}>{name}</Text>)}
+                      </View>
+                    )}
+                    {lightSources.map((light, i) => (
+                      <Text key={`light-${i}`} style={styles.tip}>
+                        <Text style={styles.tipLabel}>{t('scan_light')}: </Text>
+                        {[light.source, light.direction, light.quality].map(textOf).filter(Boolean).join(' · ')}
+                      </Text>
+                    ))}
+                    {backgrounds.map((bg, i) => (
+                      <Text key={`bg-${i}`} style={styles.tip}>
+                        <Text style={styles.tipLabel}>{t('scan_backgrounds')}: </Text>
+                        {[bg.description, bg.position].map(textOf).filter(Boolean).join(' · ')}
+                      </Text>
+                    ))}
+                  </ResultSection>
+                )}
 
-                <Text style={styles.resSection}>{t('suggested_shots')}</Text>
-                <ScrollView style={{ maxHeight: 100 }}>
-                  {(result.suggested_shots || []).map((s: string, i: number) => (
-                    <Text key={i} style={styles.tip}>• {s}</Text>
-                  ))}
-                </ScrollView>
+                {!!(cameraSpots.length || fallbackSpots.length) && (
+                  <ResultSection icon="videocam-outline" title={t('scan_best_spots')}>
+                    {cameraSpots.map((spot, i) => (
+                      <View key={`spot-${i}`} style={styles.spotRow}>
+                        <Text style={styles.spotNumber}>{i + 1}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.spotTitle}>{spot.position}</Text>
+                          {!!(textOf(spot.aim) || textOf(spot.why)) && (
+                            <Text style={styles.spotDetail}>{[spot.aim, spot.why].map(textOf).filter(Boolean).join(' — ')}</Text>
+                          )}
+                        </View>
+                      </View>
+                    ))}
+                    {fallbackSpots.map((shot, i) => <Text key={`shot-${i}`} style={styles.tip}>• {shot}</Text>)}
+                  </ResultSection>
+                )}
+
+                {!!(problems.length || fallbackWarnings.length) && (
+                  <ResultSection icon="alert-circle-outline" title={t('scan_watch_out')}>
+                    {problems.map((problem, i) => (
+                      <Text key={`problem-${i}`} style={styles.tip}>
+                        <Text style={styles.tipLabel}>{problem.issue}</Text>
+                        {textOf(problem.fix) ? ` — ${problem.fix}` : ''}
+                      </Text>
+                    ))}
+                    {fallbackWarnings.map((warning, i) => <Text key={`warn-${i}`} style={styles.tip}>• {warning}</Text>)}
+                  </ResultSection>
+                )}
 
                 <View style={styles.resButtons}>
                   <Pressable style={styles.resGhost} onPress={() => setResult(null)} testID="scan-rescan">
@@ -214,7 +336,7 @@ export default function Scan() {
                   </Pressable>
                 </View>
                 {!!scanError && <Text style={styles.error}>{scanError}</Text>}
-              </View>
+              </ScrollView>
             </View>
           ) : analyzing ? (
             <View style={styles.scanStatus} testID="scan-analyzing">
@@ -223,7 +345,10 @@ export default function Scan() {
             </View>
           ) : scanning ? (
             <View style={styles.scanControls}>
-              <Text style={styles.scanCount}>{t('scan_views_captured').replace('{count}', String(framesCaptured))}</Text>
+              <ScanProgress count={framesCaptured} />
+              <Text style={styles.scanCount}>
+                {t('scan_angles_progress').replace('{count}', String(framesCaptured)).replace('{total}', String(MAX_SCAN_FRAMES))}
+              </Text>
               <Pressable style={[styles.scanBtn, styles.stopBtn]} onPress={() => void stopScan()} testID="scan-stop">
                 <Ionicons name="stop" size={20} color="#fff" />
                 <Text style={styles.scanBtnText}>{t('scan_stop')}</Text>
@@ -247,17 +372,55 @@ export default function Scan() {
   );
 }
 
-function ScoreBar({ label, value }: { label: string; value: number }) {
-  const v = Math.max(0, Math.min(100, value || 0));
+function ResultSection({ icon, title, children }: {
+  icon: keyof typeof Ionicons.glyphMap; title: string; children: ReactNode;
+}) {
   return (
-    <View style={{ marginTop: 12 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={styles.scoreLabel}>{label}</Text>
-        <Text style={styles.scoreVal}>{Math.round(v)}</Text>
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Ionicons name={icon} size={16} color={theme.color.brand} />
+        <Text style={styles.resSection}>{title}</Text>
       </View>
-      <View style={styles.track}>
-        <View style={[styles.fill, { width: `${v}%` }]} />
-      </View>
+      {children}
+    </View>
+  );
+}
+
+function ScanProgress({ count }: { count: number }) {
+  return (
+    <View style={styles.progressRow} accessibilityElementsHidden>
+      {Array.from({ length: MAX_SCAN_FRAMES }, (_, i) => (
+        <View key={i} style={[
+          styles.progressDot,
+          i < count && styles.progressDotDone,
+          i === MIN_SCAN_FRAMES - 1 && styles.progressDotGoal,
+        ]} />
+      ))}
+    </View>
+  );
+}
+
+/** An arrow that drifts right to show the pan direction; it turns amber when the last view was rejected. */
+function PanGuide({ hint, label }: { hint: ScanHint; label: string }) {
+  const drift = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web';
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(drift, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver }),
+      Animated.timing(drift, { toValue: 0, duration: 0, useNativeDriver }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [drift]);
+  const translateX = drift.interpolate({ inputRange: [0, 1], outputRange: [-36, 36] });
+  const opacity = drift.interpolate({ inputRange: [0, 0.2, 0.8, 1], outputRange: [0, 1, 1, 0] });
+  const warn = hint !== 'pan';
+  return (
+    <View style={styles.panGuide} pointerEvents="none" testID="scan-pan-guide">
+      <Animated.View style={{ transform: [{ translateX }], opacity }}>
+        <Ionicons name="arrow-forward" size={44} color={warn ? '#FFC857' : '#fff'} />
+      </Animated.View>
+      <Text style={[styles.panLabel, warn && { color: '#FFC857' }]} accessibilityLiveRegion="polite">{label}</Text>
     </View>
   );
 }
@@ -289,13 +452,23 @@ const styles = StyleSheet.create({
   resultSheet: { borderRadius: theme.radius.lg, overflow: 'hidden' },
   resTitle: { color: '#fff', fontSize: 20, fontWeight: '700' },
   resSummary: { color: 'rgba(255,255,255,0.9)', marginTop: 6, fontSize: 14 },
-  scores: { marginTop: 12 },
-  scoreLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 12, fontWeight: '600' },
-  scoreVal: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  track: { height: 6, borderRadius: 3, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.15)', overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: theme.color.brand },
-  resSection: { color: '#fff', fontWeight: '700', marginTop: 16, marginBottom: 6 },
-  tip: { color: 'rgba(255,255,255,0.85)', fontSize: 13, marginBottom: 4 },
+  section: { marginTop: 16, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.2)' },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  resSection: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  tip: { color: 'rgba(255,255,255,0.85)', fontSize: 13, lineHeight: 18, marginBottom: 6 },
+  tipLabel: { color: '#fff', fontWeight: '700' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  chip: { color: '#fff', fontSize: 12, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 5, borderRadius: theme.radius.pill, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' },
+  spotRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
+  spotNumber: { width: 22, height: 22, borderRadius: 11, backgroundColor: theme.color.brand, color: '#fff', fontSize: 12, fontWeight: '700', textAlign: 'center', lineHeight: 22, overflow: 'hidden' },
+  spotTitle: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  spotDetail: { color: 'rgba(255,255,255,0.78)', fontSize: 13, lineHeight: 18, marginTop: 2 },
+  progressRow: { flexDirection: 'row', gap: 6 },
+  progressDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.25)' },
+  progressDotDone: { backgroundColor: theme.color.brand },
+  progressDotGoal: { borderWidth: 1.5, borderColor: '#fff' },
+  panGuide: { position: 'absolute', top: '42%', left: 0, right: 0, alignItems: 'center', gap: 8 },
+  panLabel: { color: '#fff', fontSize: 15, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6, textAlign: 'center', paddingHorizontal: 24 },
   resButtons: { flexDirection: 'row', gap: 10, marginTop: 16 },
   resGhost: { flex: 1, height: 48, borderRadius: theme.radius.md, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', alignItems: 'center', justifyContent: 'center' },
   resGhostText: { color: '#fff', fontWeight: '700' },
