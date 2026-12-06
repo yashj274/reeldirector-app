@@ -16,13 +16,52 @@ export type PlayItem = {
 
 type Pending = { sourceTime: number; play: boolean };
 
-// Web browsers only allow sound after a gesture on that same element, and the
-// preview switches between two players at each cut, so web previews stay muted.
-const PREVIEW_MUTED = Platform.OS === 'web';
+const IS_WEB = Platform.OS === 'web';
+
+/**
+ * Web sound. Browsers refuse to start unmuted playback without a user gesture
+ * (iPhone Safari: a gesture on that same <video> element). On web, expo-video
+ * draws every player into the one persistent <video> of the preview's
+ * VideoView and only swaps its `src` at a cut, so once that element has been
+ * played inside a tap it may keep playing with sound across every later cut.
+ * Until the first tap, web players start muted so nothing is blocked.
+ */
+let webSoundUnlocked = false;
+
+/** The <video> elements expo-video's web player is drawing into (web only). */
+function webVideos(player: VideoPlayer): HTMLVideoElement[] {
+  const mounted = (player as unknown as { _mountedVideos?: Set<HTMLVideoElement> })._mountedVideos;
+  return mounted ? [...mounted] : [];
+}
+
+/**
+ * Call synchronously from a tap handler, after the normal play flow. Unmutes
+ * the players and calls play() on any of their <video> elements that is still
+ * paused (because its seek is waiting for the clip to load), so the browser
+ * sees a play inside the gesture and lifts its sound restriction for that
+ * element. The pending seek then lands as usual. No pause() here: expo-video's
+ * web player re-broadcasts play/pause events to its elements, so a quick
+ * play/pause/play in one tap could bounce back and forth.
+ */
+function unlockWebSound(players: VideoPlayer[]) {
+  if (!IS_WEB) return;
+  webSoundUnlocked = true;
+  players.forEach((player) => {
+    try { player.muted = false; } catch { /* released */ }
+    webVideos(player).forEach((video) => {
+      video.muted = false;
+      if (!video.paused) return;
+      try {
+        const attempt = video.play();
+        if (attempt && typeof attempt.catch === 'function') attempt.catch(() => { /* interrupted by a source change */ });
+      } catch { /* released */ }
+    });
+  });
+}
 
 function configurePlayer(player: VideoPlayer) {
   player.loop = false;
-  player.muted = PREVIEW_MUTED;
+  player.muted = IS_WEB && !webSoundUnlocked;
   player.timeUpdateEventInterval = 0.25;
   if (Platform.OS === 'android') {
     // The OnePlus 6T hit the Android heap limit while ExoPlayer buffered a
@@ -100,7 +139,11 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
     if (!item) return;
     try {
       target.playbackRate = item.speed || 1;
-      if (!PREVIEW_MUTED) target.volume = clamp((item.volume ?? 1) * volumeRef.current, 0, 1);
+      const volume = clamp((item.volume ?? 1) * volumeRef.current, 0, 1);
+      target.volume = volume;
+      // iPhone Safari ignores `volume` (always full), so a clip turned all the
+      // way down must be muted to stay silent there.
+      if (IS_WEB) target.muted = !webSoundUnlocked || volume <= 0;
     } catch { /* The player may be mid-release. */ }
   };
 
@@ -186,6 +229,9 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
     setPlaying(true);
     publishTime(found.t, true);
     goTo(found.index, found.sourceTime, true);
+    // Still inside the tap: let the preview's <video> play with sound from now on.
+    unlockWebSound(playersRef.current);
+    if (IS_WEB) applyItemSettings(activePlayer(), itemsRef.current[indexRef.current]); // re-mute a silent clip
    
   }, [goTo, publishTime]);
 
