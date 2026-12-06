@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
 import { useEffect } from 'react';
-import { View } from 'react-native';
 
 import { getToken } from '@/src/api';
+import { BrandLoader } from '@/src/BrandLoader';
 import { isOnboarded } from '@/src/i18n';
 
 export default function AppEntry() {
@@ -22,5 +22,5 @@ export default function AppEntry() {
     return () => { active = false; };
   }, [router]);
 
-  return <View style={{ flex: 1, backgroundColor: '#0A0B0E' }} testID="app-entry" />;
+  return <BrandLoader testID="app-entry" />;
 }

@@ -51,7 +51,7 @@ Known problems, in priority order:
 8. Failing backend test: slow-motion export comes out 3.98s instead of 4s (`tests/test_ffmpeg_jobs.py::RealVideoTests::test_slow_motion_duration_and_real_broll_title_audio_composition`).
 9. Design: the app UI still uses system fonts (`theme.ts` font = 'System') even though `design_guidelines.json` specifies Fraunces + Satoshi. About 72 hard-coded colours and 20 distinct font sizes across screens. Needs a real type scale and theme usage everywhere.
 10. Web bundle is one 2.3 MB JS file. Lazy-load the editor and camera screens.
-11. `export.tsx` (~2,000 lines) and `camera.tsx` (~1,200 lines) are too large. Split them into components.
+11. `src/screens/EditorScreen.tsx` (~2,000 lines) and `src/screens/CameraScreen.tsx` (~1,200 lines) are too large. Split them into components.
 
 ## Camera quality (owner's complaint: clips look worse than the iPhone 15 Pro Max camera)
 

@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl,
   ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 
@@ -23,10 +23,12 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const freshLoaded = useRef(false);
 
   const load = useCallback(async () => {
     try {
       const [t, p, u] = await Promise.all([api.templates(), api.listProjects(5), getUser()]);
+      freshLoaded.current = true;
       setTemplates(t); setProjects(p); setUser(u);
       setLoadError('');
     } catch (e: any) {
@@ -36,7 +38,19 @@ export default function Dashboard() {
     finally { setLoading(false); setRefreshing(false); }
   }, []);
 
-  useEffect(() => { void api.warmBackend(); void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    // Paint the last known projects right away, then refresh from Supabase.
+    // The backend warm-up runs in the background from the root layout and
+    // nothing here waits for it.
+    void Promise.all([api.cachedProjectList(5), api.templates(), getUser()]).then(([cached, t, u]) => {
+      if (!active || freshLoaded.current || !cached.length) return;
+      setProjects(cached); setTemplates(t); setUser(u);
+      setLoading(false);
+    }).catch(() => {});
+    void load();
+    return () => { active = false; };
+  }, [load]);
 
   const onNewProject = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});

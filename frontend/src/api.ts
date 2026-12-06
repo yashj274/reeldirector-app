@@ -36,6 +36,7 @@ const CREATOR_STYLE_KEY = 'reeldirector.creatorStyleProfile';
 const PROJECT_CACHE_PREFIX = 'reeldirector.project.';
 const PROJECT_INDEX_PREFIX = 'reeldirector.projects.';
 const PENDING_CREATE_PREFIX = 'reeldirector.project-create.';
+const PROJECT_LIST_PREFIX = 'reeldirector.project-list.';
 const BACKEND_WARM_KEY = 'reeldirector.backend.lastHealthy';
 const MAX_CACHED_PROJECTS = 10;
 export type CreatorSkillLevel = 'beginner' | 'creator' | 'pro';
@@ -69,6 +70,60 @@ const SIGNED_URL_CACHE_TTL_MS = 50 * 60 * 1000;
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 let backendHealthyAt = 0;
 let backendWarmupRequest: Promise<void> | null = null;
+
+// Render's free tier sleeps after ~15 minutes idle and takes up to a minute to
+// wake. When a request the user is waiting on runs longer than this while the
+// server hasn't answered recently, the app shows "Waking up the server…".
+const BACKEND_SLOW_MS = 3000;
+const BACKEND_AWAKE_WINDOW_MS = 14 * 60 * 1000;
+export type BackendStatus = 'idle' | 'waking';
+let backendStatus: BackendStatus = 'idle';
+let backendPendingCalls = 0;
+let backendSlowTimer: ReturnType<typeof setTimeout> | null = null;
+const backendStatusListeners = new Set<(status: BackendStatus) => void>();
+
+function setBackendStatus(next: BackendStatus) {
+  if (next === backendStatus) return;
+  backendStatus = next;
+  for (const listener of backendStatusListeners) listener(next);
+}
+
+export function getBackendStatus() {
+  return backendStatus;
+}
+
+export function subscribeBackendStatus(listener: (status: BackendStatus) => void) {
+  backendStatusListeners.add(listener);
+  return () => { backendStatusListeners.delete(listener); };
+}
+
+function markBackendAwake() {
+  backendHealthyAt = Date.now();
+  void AsyncStorage.setItem(BACKEND_WARM_KEY, JSON.stringify({ base: BASE, at: backendHealthyAt })).catch(() => {});
+  setBackendStatus('idle');
+}
+
+/** Tracks a backend call the user is waiting on, for the "Waking up the server…" state. */
+async function trackBackendCall<T>(call: () => Promise<T>): Promise<T> {
+  backendPendingCalls += 1;
+  if (!backendSlowTimer && Date.now() - backendHealthyAt >= BACKEND_AWAKE_WINDOW_MS) {
+    backendSlowTimer = setTimeout(() => {
+      backendSlowTimer = null;
+      if (backendPendingCalls > 0 && Date.now() - backendHealthyAt >= BACKEND_AWAKE_WINDOW_MS) setBackendStatus('waking');
+    }, BACKEND_SLOW_MS);
+  }
+  try {
+    return await call();
+  } finally {
+    backendPendingCalls -= 1;
+    if (backendPendingCalls <= 0) {
+      backendPendingCalls = 0;
+      if (backendSlowTimer) clearTimeout(backendSlowTimer);
+      backendSlowTimer = null;
+      setBackendStatus('idle');
+    }
+  }
+}
 const pendingProjectCreates = new Map<string, Promise<any>>();
 
 type CachedProject = { project: any; pending: boolean; remoteUpdatedAt: string | null; conflict?: boolean };
@@ -435,10 +490,17 @@ async function signMediaPaths(paths: string[]) {
   return urls;
 }
 
-async function warmBackend() {
+/**
+ * Wakes the backend without blocking the UI. Pass `foreground` when the user is
+ * waiting on the result, so a slow wake-up shows "Waking up the server…".
+ */
+async function warmBackend(options: { foreground?: boolean } = {}): Promise<void> {
   if (!BASE) return;
-  if (backendWarmupRequest) return backendWarmupRequest;
+  if (backendWarmupRequest) {
+    return options.foreground ? trackBackendCall(() => backendWarmupRequest as Promise<void>) : backendWarmupRequest;
+  }
   if (Date.now() - backendHealthyAt < 5 * 60 * 1000) return;
+  if (options.foreground) return trackBackendCall(() => warmBackend());
   backendWarmupRequest = (async () => {
     try {
       const stored = JSON.parse(await AsyncStorage.getItem(BACKEND_WARM_KEY) || 'null');
@@ -453,10 +515,7 @@ async function warmBackend() {
     const timeout = setTimeout(() => controller.abort(), 90000);
     try {
       const response = await fetch(`${BASE}/`, { signal: controller.signal });
-      if (response.ok) {
-        backendHealthyAt = Date.now();
-        void AsyncStorage.setItem(BACKEND_WARM_KEY, JSON.stringify({ base: BASE, at: backendHealthyAt })).catch(() => {});
-      }
+      if (response.ok) markBackendAwake();
     } catch { /* The next feature request can retry the health check. */ }
     finally { clearTimeout(timeout); }
   })().finally(() => { backendWarmupRequest = null; });
@@ -493,10 +552,12 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
   if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await fetch(`${BASE}/api${path}`, { ...opts, headers });
+    res = await trackBackendCall(() => fetch(`${BASE}/api${path}`, { ...opts, headers }));
   } catch {
     throw friendlyServiceError('The service did not respond.');
   }
+  // Any HTTP response, even an error, means the server is awake.
+  markBackendAwake();
   const text = await res.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
@@ -784,11 +845,24 @@ export const api = {
       for (const row of (data || []).slice(0, MAX_CACHED_PROJECTS).reverse()) {
         await rememberProject(user.id, row.data, row.updated_at || null);
       }
+      void AsyncStorage.setItem(`${PROJECT_LIST_PREFIX}${user.id}`,
+        JSON.stringify(projects.slice(0, MAX_CACHED_PROJECTS).map((project: any) => project.id))).catch(() => {});
       return projects;
     } catch (error) {
       const local = await cachedProjects(user.id);
       if (local.length) return local.slice(0, Math.max(1, Math.min(200, Math.floor(limit))));
       throw friendlyServiceError(error);
+    }
+  },
+  /** The last project list seen on this device, read from local storage only, for an instant first paint. */
+  cachedProjectList: async (limit = MAX_CACHED_PROJECTS) => {
+    try {
+      const user = await currentUser();
+      const ids = JSON.parse(await AsyncStorage.getItem(`${PROJECT_LIST_PREFIX}${user.id}`) || '[]') as string[];
+      const entries = await Promise.all(ids.slice(0, limit).map((id) => readCachedProject(user.id, id)));
+      return entries.flatMap((entry) => entry ? [entry.project] : []);
+    } catch {
+      return [];
     }
   },
   getProject: readProject,
@@ -1112,7 +1186,7 @@ export const api = {
     logBeta('render', 'started');
     logBeta('export', 'started');
     try {
-      await warmBackend();
+      await warmBackend({ foreground: true });
       const result = await request(`/projects/${id}/export`, {
         method: 'POST', body: JSON.stringify(exportOptions),
       });

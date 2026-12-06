@@ -3,10 +3,13 @@ import { useEffect } from 'react';
 import { LogBox, Platform, StatusBar, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { api } from '@/src/api';
+import { ServerWakeBanner } from '@/src/ServerWakeBanner';
 
 LogBox.ignoreAllLogs(true);
 
 export default function RootLayout() {
+  // Start waking the backend in the background. Nothing on the first screens
+  // waits for it: projects and auth come straight from Supabase.
   useEffect(() => { void api.warmBackend(); }, []);
 
   return (
@@ -23,6 +26,7 @@ export default function RootLayout() {
           }}
         />
         </View>
+        <ServerWakeBanner />
       </SafeAreaProvider>
     </View>
   );

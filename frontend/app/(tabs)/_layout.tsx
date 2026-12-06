@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Tabs, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { getToken } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { BrandLoader } from '@/src/BrandLoader';
 
 export default function TabsLayout() {
   const t = useT();
@@ -24,7 +25,7 @@ export default function TabsLayout() {
     return () => { mounted = false; };
   }, [router]);
 
-  if (!authChecked) return <View style={{ flex: 1, backgroundColor: theme.color.surface }} />;
+  if (!authChecked) return <BrandLoader />;
 
   return (
     <Tabs
