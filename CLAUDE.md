@@ -80,14 +80,6 @@ The owner wants the editor to feel like Instagram's Edits app. Plan:
 - Supabase Pro ($25/mo): worth it at launch (no pausing, backups, more storage). Watch video bandwidth; consider Cloudflare R2 for media if egress grows.
 - Render: the $20 plan is a workspace plan and doesn't fix cold starts. Upgrade the API service to the Starter instance (~$7/mo), plus a separate background worker for exports. Railway or Fly.io are alternatives.
 
-## Agreed work order
-
-1. Stability: items 1–5 above.
-2. Switch the AI provider to Claude (with rate limits in place).
-3. Visual redesign: load real fonts, enforce theme colours and type scale.
-4. Editor rebuild toward the Edits-style experience.
-5. Native iOS build for camera quality.
-
 ## Roadmap (Dec 2026)
 
 Problems the owner reported:
@@ -99,13 +91,14 @@ Problems the owner reported:
 
 New feature: an AI reference library of professional reel breakdowns, so the director can base storyboards and guidance on proven examples.
 
-Fix order (stability, step 1 of the agreed work order, was merged in PR #1):
-1. Switch the AI provider to Claude.
+Fix order (stability fixes, items 1–5 under "Known problems", were merged in PR #1):
+1. Switch the AI provider to Claude (with rate limits in place).
 2. Load speed (problem 1).
 3. Environment scan (problem 2).
 4. Camera review + clip rating (problems 3 and 4).
-5. Editor rebuild (problem 5).
+5. Editor rebuild (problem 5), including the visual redesign: load real fonts, use theme colours everywhere, and add a type scale.
 6. Reference library.
+7. Native iOS build for camera quality (EAS + TestFlight, `react-native-vision-camera`).
 
 ## Working agreements
 
