@@ -12,7 +12,8 @@ type PageResult = { items: any[]; page: number; per_page: number; has_more?: boo
 
 const SERVICE_LABELS: Record<string, string> = {
   database: 'Supabase database',
-  gemini: 'Gemini AI',
+  claude: 'Claude AI',
+  gemini: 'Gemini AI (fallback)',
   local_rendering: 'Built-in video renderer',
   creatomate: 'Creatomate rendering',
   ai_video: 'AI video generation',

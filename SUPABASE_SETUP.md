@@ -1,6 +1,6 @@
 # Supabase setup
 
-The app uses Supabase Auth for sign-in, Postgres for project records, and a private Storage bucket for captured media. FastAPI remains the server for Gemini-powered directing and rendering features.
+The app uses Supabase Auth for sign-in, Postgres for project records, and a private Storage bucket for captured media. FastAPI remains the server for Claude-powered directing and rendering features.
 
 ## 1. Create the Supabase resources
 
@@ -13,7 +13,7 @@ The app uses Supabase Auth for sign-in, Postgres for project records, and a priv
 
 Copy `frontend/.env.example` to `frontend/.env.local` and fill in the project URL and publishable key. The publishable key is intended for client apps; the database policies in `supabase/setup.sql` limit each signed-in user to their own projects and files.
 
-Copy `backend/.env.example` to `backend/.env`. Add the same Supabase project URL, the project's **secret key**, and your Gemini API key as `GEMINI_API_KEY`. Create the Gemini key in [Google AI Studio](https://aistudio.google.com/app/apikey). `FAL_KEY` and `CREATOMATE_API_KEY` are optional provider keys for AI-generated video and Creatomate editing; the matching features stay disabled until configured. Keep all provider keys on the backend only. The backend checks project ownership on every request that reads or changes a project.
+Copy `backend/.env.example` to `backend/.env`. Add the same Supabase project URL, the project's **secret key**, and your Anthropic API key as `ANTHROPIC_API_KEY`. Create the key in the [Claude Console](https://platform.claude.com/settings/keys). `GEMINI_API_KEY` is an optional fallback used only when `ANTHROPIC_API_KEY` is empty. `FAL_KEY` and `CREATOMATE_API_KEY` are optional provider keys for AI-generated video and Creatomate editing; the matching features stay disabled until configured. Keep all provider keys on the backend only. The backend checks project ownership on every request that reads or changes a project.
 
 ## 3. Run locally
 
@@ -37,7 +37,7 @@ npx expo start --web --clear
 
 New accounts may need to confirm their email before the first sign-in, depending on the project's Auth settings.
 
-Gemini API access is separate from a Google AI Pro subscription. The Gemini API has its own [free tier and billing limits](https://ai.google.dev/gemini-api/docs/billing). On unpaid API usage, Google may use prompts and responses to improve its products, so avoid submitting sensitive or private footage ([Gemini API terms](https://ai.google.dev/gemini-api/terms)). The app's basic storyboard flow keeps working with fallback directions when the API key is missing; live vision features need the Gemini key.
+If you use the optional Gemini fallback: Gemini API access is separate from a Google AI Pro subscription. The Gemini API has its own [free tier and billing limits](https://ai.google.dev/gemini-api/docs/billing). On unpaid API usage, Google may use prompts and responses to improve its products, so avoid submitting sensitive or private footage ([Gemini API terms](https://ai.google.dev/gemini-api/terms)). The app's basic storyboard flow keeps working with fallback directions when the API key is missing; live vision features need an AI provider key.
 
 AI video generation is a separate fal.ai service and uses fal.ai credits. Creatomate rendering is also separate and uses Creatomate account credits. The app asks for confirmation before either paid provider is used.
 
