@@ -103,7 +103,7 @@ export default function MusicPicker() {
     <View style={styles.root} testID="music-picker-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={goBack} testID="music-back">
+          <Pressable onPress={goBack} testID="music-back" accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title}>{t('soundtrack')}</Text>

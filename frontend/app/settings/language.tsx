@@ -22,7 +22,7 @@ export default function SettingsLanguage() {
     <View style={{ flex: 1, backgroundColor: theme.color.surface }} testID="settings-language-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={goBack} testID="settings-language-back">
+          <Pressable onPress={goBack} testID="settings-language-back" accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title}>{t('language')}</Text>

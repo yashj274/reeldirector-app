@@ -255,7 +255,7 @@ export default function Scan() {
       <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setCameraReady(true)} />
       <SafeAreaView style={{ flex: 1 }}>
         <View style={styles.topBar}>
-          <Pressable style={styles.iconBtn} onPress={goBack} testID="scan-back">
+          <Pressable style={styles.iconBtn} onPress={goBack} testID="scan-back" accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={22} color={theme.color.onVideo} />
           </Pressable>
           <View style={styles.topLabel}>

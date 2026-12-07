@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { shotProgress } from '@/src/shotFlow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl,
@@ -106,6 +107,44 @@ export default function Dashboard() {
             </View>
           ) : null}
 
+          {(() => {
+            const active = projects.find((p) => p && p.status !== 'exported');
+            if (!active) return null;
+            const { total, skipped, filmed } = shotProgress(Array.isArray(active.storyboard) ? active.storyboard : [], Array.isArray(active.clips) ? active.clips : []);
+            const shots = Math.max(0, total - skipped);
+            const shotCount = Math.min(filmed, shots);
+            const progress = shots > 0 ? shotCount / shots : 0;
+            const next = active.status === 'draft' ? t('continue_next_plan')
+              : shots > 0 && shotCount >= shots ? t('continue_next_edit')
+              : t('continue_next_shoot').replace('{done}', String(shotCount)).replace('{total}', String(shots));
+            return (
+              <Pressable style={styles.continueCard} onPress={() => router.push(`/project/${active.id}`)}
+                accessibilityRole="button" accessibilityLabel={`${t('continue_your_reel')}: ${active.title}`}
+                testID="dashboard-continue-card">
+                <View style={styles.continueThumb}>
+                  {active.thumbnail_url ? (
+                    <Image source={{ uri: active.thumbnail_url }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                  ) : (
+                    <Ionicons name="videocam" size={22} color={theme.color.brand} />
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.continueEyebrow}>{t('continue_your_reel')}</Text>
+                  <Text style={styles.continueTitle} numberOfLines={1}>{active.title}</Text>
+                  <Text style={styles.continueMeta} numberOfLines={1}>{next}</Text>
+                  {shots > 0 && (
+                    <View style={styles.continueTrack}>
+                      <View style={[styles.continueFill, { width: `${Math.round(progress * 100)}%` }]} />
+                    </View>
+                  )}
+                </View>
+                <View style={styles.continueGo}>
+                  <Ionicons name="play" size={16} color={theme.color.white} />
+                </View>
+              </Pressable>
+            );
+          })()}
+
           <Pressable style={styles.cta} onPress={onNewProject} testID="dashboard-new-project-button">
             <LinearGradient colors={[theme.color.brand, theme.color.brandDim]}
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
@@ -184,6 +223,14 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
+  continueCard: { marginHorizontal: 20, marginBottom: 14, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
+  continueThumb: { width: 56, height: 72, borderRadius: theme.radius.md, overflow: 'hidden', backgroundColor: theme.color.brandTint, alignItems: 'center', justifyContent: 'center' },
+  continueEyebrow: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, letterSpacing: 0.3, textTransform: 'uppercase' },
+  continueTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg, marginTop: 3 },
+  continueMeta: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.sm, marginTop: 3 },
+  continueTrack: { height: 4, borderRadius: 2, backgroundColor: theme.color.surface3, marginTop: 8, overflow: 'hidden' },
+  continueFill: { height: 4, borderRadius: 2, backgroundColor: theme.color.brand },
+  continueGo: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20 },
   hello: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base },

@@ -65,7 +65,12 @@ const EXAMPLES = [
 
 /** A short project name from the description, used when the name is left empty. */
 function titleFromPurpose(purpose: string) {
-  const first = purpose.trim().split(/[.!?:\n]/)[0].replace(/^(a|an|the)\s+/i, '').trim();
+  const first = purpose.trim().split(/[.!?:\n]/)[0]
+    .replace(/^(a|an|the)\s+/i, '')
+    .replace(/^\d+[-\s]?(second|sec|s|minute|min)s?\s+/i, '')
+    .replace(/^(short|quick|fast|cinematic)\s+/i, '')
+    .replace(/^(instagram\s+)?(reel|video|clip)\s+(for|of|about|showing)\s+(our|my|the|a)?\s*/i, '')
+    .trim();
   const words = first.split(/\s+/).filter(Boolean);
   let out = '';
   for (const word of words) {
@@ -227,7 +232,7 @@ export default function NewProject() {
   const durationLabel = durationMode === 'auto' ? t('ai_length') : `${duration}s`;
   const platformLabel = PLATFORMS.find((p) => p.id === platform)?.label || platform;
   const aiThinking = recommendationState === 'waiting' || recommendationState === 'loading';
-  const pickedTitle = useMyStyle ? t('picked_your_style') : params.template ? t('picked_template') : t('picked_by_ai');
+  const pickedTitle = choicesTouched ? t('picked_yours') : useMyStyle ? t('picked_your_style') : params.template ? t('picked_template') : t('picked_by_ai');
   const pickedHint = purpose.trim().length < 10
     ? t('picked_hint_empty')
     : aiThinking ? t('ai_setup_thinking') : recommendationState === 'fallback' ? t('picked_hint_fallback') : t('picked_hint_ready');
@@ -288,7 +293,7 @@ export default function NewProject() {
     <View style={styles.root} testID="new-project-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={goBack} testID="new-project-back">
+          <Pressable onPress={goBack} testID="new-project-back" accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title}>{t('new_reel')}</Text>
@@ -351,7 +356,7 @@ export default function NewProject() {
                 </Pressable>
               </View>
               <View style={styles.pickedPills}>
-                {[label(shootType, t), t(`style_${style}`), t(`mood_${mood.toLowerCase()}`), durationLabel, platformLabel].map((value, index) => (
+                {Array.from(new Set([label(shootType, t), t(`style_${style}`), t(`mood_${mood.toLowerCase()}`), durationLabel, platformLabel])).map((value, index) => (
                   <View key={`${index}-${value}`} style={styles.pickedPill}><Text style={styles.pickedPillText}>{value}</Text></View>
                 ))}
               </View>

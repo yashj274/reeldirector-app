@@ -1240,7 +1240,7 @@ export default function DirectorCamera() {
       <SafeAreaView style={{ flex: 1 }}>
         {/* Top: shot info */}
         <View style={styles.topRow}>
-          <Pressable style={styles.iconBtn} onPress={goBack} testID="camera-back">
+          <Pressable style={styles.iconBtn} onPress={goBack} testID="camera-back" accessibilityRole="button" accessibilityLabel="Close">
             <Ionicons name="close" size={22} color={theme.color.onVideo} />
           </Pressable>
           <View style={styles.shotPill}>
