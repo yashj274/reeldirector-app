@@ -1,8 +1,8 @@
 // Full-screen review shown right after a shot, like Instagram's camera: the clip
 // loops at 9:16 (letterboxed, never cropped) with the rating and Retake / Keep / Next
 // on top. Playback always stays inline; Safari's own fullscreen player is disabled.
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -50,6 +50,38 @@ type Props = {
 const scoreColor = (rating: ClipReviewRating | null) =>
   rating?.recommendation === 'retake_required' ? theme.color.error
     : rating?.recommendation === 'retake_optional' ? theme.color.warning : theme.color.success;
+
+/** The take's score: pops in and counts up, so a good take feels like a win. */
+function ScoreBadge({ score, color }: { score: number; color: string }) {
+  const target = Math.max(0, Math.min(100, Math.round(score)));
+  const [shown, setShown] = useState(0);
+  const shownRef = useRef(0);
+  const pop = useRef(new Animated.Value(0.6)).current;
+  useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web';
+    Animated.spring(pop, { toValue: 1, friction: 5, tension: 120, useNativeDriver }).start();
+    const from = shownRef.current;
+    const started = Date.now();
+    const duration = 650;
+    const timer = setInterval(() => {
+      const k = Math.min(1, (Date.now() - started) / duration);
+      const eased = 1 - Math.pow(1 - k, 3);
+      const value = Math.round(from + (target - from) * eased);
+      shownRef.current = value;
+      setShown(value);
+      if (k >= 1) clearInterval(timer);
+    }, 30);
+    return () => clearInterval(timer);
+  }, [target, pop]);
+  return (
+    <Animated.View style={[styles.scoreRing, { borderColor: color, transform: [{ scale: pop }] }]}
+      accessibilityRole="text" accessibilityLabel={`Score ${target} out of 100`} testID="clip-review-score">
+      <View style={[styles.scoreInner, { backgroundColor: color }]}>
+        <Text style={styles.scoreText}>{shown}</Text>
+      </View>
+    </Animated.View>
+  );
+}
 
 export function ClipReview({
   source, rating, stage, aiPending, saving, saveError, busyAction, shotLabel, keepLabel,
@@ -135,9 +167,7 @@ export function ClipReview({
                 {stage === 'measuring' ? <ActivityIndicator color={theme.color.onVideo} /> : <Ionicons name="eye-outline" size={22} color={theme.color.onVideo} />}
               </View>
             ) : (
-              <View style={[styles.badge, { backgroundColor: scoreColor(rating) }]} testID="clip-review-score">
-                <Text style={styles.badgeText}>{Math.round(rating.overall_score)}</Text>
-              </View>
+              <ScoreBadge score={rating.overall_score} color={scoreColor(rating)} />
             )}
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>{title}</Text>
@@ -233,7 +263,10 @@ const styles = StyleSheet.create({
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14, gap: 12 },
   card: { borderRadius: theme.radius.lg, padding: 14, gap: 10, backgroundColor: theme.color.glass },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  badge: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  scoreRing: { width: 64, height: 64, borderRadius: 32, borderWidth: 3, padding: 4, alignItems: 'center', justifyContent: 'center' },
+  scoreInner: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  scoreText: { fontFamily: theme.font.display, color: theme.color.onVideo, fontSize: theme.size.xl },
+  badge: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
   badgeEmpty: { backgroundColor: theme.color.glassBorder },
   badgeText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg },
   title: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg },
