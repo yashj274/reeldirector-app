@@ -77,7 +77,7 @@ const STRINGS: Record<string, Record<string, string>> = {
     password_changed: 'Your password has been changed. You can now sign in.',
     rating_unavailable: 'Automatic shot rating is unavailable right now. Your clip is saved for review.',
     rating_pending: 'AI is rating this shot…', saving_clip: 'Saving your clip…',
-    dashboard_hello: 'Hey {name}', ready_magic: 'Ready to make magic?', start_new_reel: 'Start a new reel',
+    dashboard_hello: 'Hey {name}', dashboard_hello_there: 'Hey there', ready_magic: 'Ready to make magic?', start_new_reel: 'Start a new reel',
     ai_plans_directs_edits: 'AI plans, directs, and edits for you.', cinematic_templates: 'Cinematic Templates',
     recent_projects: 'Recent projects', see_all: 'See all', first_masterpiece: 'Your first masterpiece is one tap away.',
     try_again: 'Try again', sign_in_again: 'Sign in again', no_projects: 'No projects yet. Tap + to create one.',

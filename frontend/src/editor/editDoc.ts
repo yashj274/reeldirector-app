@@ -10,6 +10,8 @@ import type {
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 /** Shortest item the timeline allows, in timeline seconds. */
 export const MIN_ITEM = 0.25;
+/** Shown (greyed) where a new, still-empty text item sits. Never saved as the item's text. */
+export const TEXT_PLACEHOLDER = 'Your text';
 export const TRACK_ORDER: TrackKind[] = ['main', 'overlay', 'text', 'audio'];
 
 export const DEFAULT_META: EditMeta = {

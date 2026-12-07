@@ -45,3 +45,22 @@ test('a delayed end event cannot stop an incoming clip that has just started', (
   assert.equal(shouldAdvanceOnEndEvent(true, 0.15, 4.5, 4.5), false);
   assert.equal(shouldAdvanceOnEndEvent(true, 4.5, 4.5, 4.5), true);
 });
+
+test('Keep always marks a shot captured, even when the AI said retake_required', async () => {
+  const { shotStatusAfterRating } = await import('../src/shotFlow.ts');
+  assert.equal(shotStatusAfterRating('retake_required', true), 'captured');
+  assert.equal(shotStatusAfterRating('retake_required', false), 'retake');
+  assert.equal(shotStatusAfterRating('retake_optional', false), 'captured');
+  assert.equal(shotStatusAfterRating(undefined, false), 'captured');
+});
+
+test('project progress counts any shot with a clip and enables editing once a clip exists', async () => {
+  const { shotProgress } = await import('../src/shotFlow.ts');
+  const storyboard = [{ status: 'retake' }, { status: 'pending' }, { status: 'skipped' }, { status: 'pending' }];
+  const progress = shotProgress(storyboard, [{ shot_index: 0 }]);
+  assert.equal(progress.filmed, 1);
+  assert.equal(progress.skipped, 1);
+  assert.equal(progress.total, 4);
+  assert.equal(progress.canEdit, true);
+  assert.equal(shotProgress(storyboard, []).canEdit, false);
+});

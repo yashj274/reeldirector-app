@@ -325,6 +325,29 @@ class ClipRatingMergeTests(unittest.TestCase):
         self.assertEqual(result["stability_score"], 30)
         self.assertTrue(result["review_available"])
 
+    def test_rating_judges_against_the_live_directors_adapted_shot(self):
+        ai = AsyncMock(return_value='{"composition_score": 80, "framing_score": 80, "match_score": 80}')
+        shot = {"title": "Barista pours latte art", "description": "Close-up of the barista's hands",
+                "shot_size": "close_up", "camera_movement": "static", "purpose": "show craft"}
+        with patch.object(server, "fetch_project", AsyncMock(return_value={"id": "p", "storyboard": [shot]})), \
+             patch.object(server, "chat_once", ai):
+            asyncio.run(server.clip_quality(server.ClipQualityIn(
+                project_id="p", shot_index=0, frames=["f"], duration_seconds=4,
+                director_instruction="Frame the seated man's face",
+            ), user={"id": "u"}))
+        prompt = ai.await_args.args[1]
+        self.assertIn("Frame the seated man's face", prompt)
+        self.assertNotIn("Barista pours latte art", prompt, "the original subject must not be the target")
+        self.assertIn("close_up", prompt)
+        self.assertIn("live director", ai.await_args.args[0])
+
+    def test_rating_uses_the_planned_shot_without_a_director_instruction(self):
+        target = server.clip_review_target({"title": "Cup", "shot_size": "wide"}, None)
+        self.assertEqual(target, {"planned_shot": {"title": "Cup", "shot_size": "wide"}})
+        target = server.clip_review_target({"title": "Cup", "shot_size": "wide"}, "  Frame   the chair ")
+        self.assertEqual(target["live_director_instruction"], "Frame the chair")
+        self.assertNotIn("title", target["plan_for_size_movement_and_purpose"])
+
     def test_no_frames_is_rejected(self):
         with patch.object(server, "fetch_project", AsyncMock(return_value={"id": "p"})):
             with self.assertRaises(HTTPException) as raised:

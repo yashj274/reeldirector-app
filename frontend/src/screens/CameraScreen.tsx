@@ -23,6 +23,11 @@ import { rateClipLocally, type LocalRating } from '@/src/clipRating';
 import { MovementGuide } from '@/src/MovementGuide';
 import { nextUnfilmedShotIndex } from '@/src/shotFlow';
 import { useT } from '@/src/i18n';
+import { useGoBack } from '@/src/useGoBack';
+import {
+  clampZoomFactor, digitalCropRect, MAX_DIGITAL_ZOOM_FACTOR, MIN_ZOOM_FACTOR, nativeZoomForFactor,
+  pinchZoomFactor, touchDistance, wheelZoomFactor, zoomLabelFor,
+} from '@/src/camera/zoom';
 
 type Mode = 'video' | 'cinematic';
 type RecordedVideo = { uri?: string; blob?: Blob; mimeType?: string };
@@ -49,6 +54,12 @@ type ReviewTake = {
   clipId: string | null;
   finalQuality: any;
   stored: boolean;
+  /** The user accepted this take (Keep or Edit this clip). */
+  kept: boolean;
+  /** What the live director told the user while filming, when it adapted the shot to the real scene. */
+  directorInstruction: string | null;
+  /** Project writes for this take run one after another, so a late rating cannot undo Keep. */
+  writes: Promise<unknown>;
 };
 type ZoomOption = { label: string; factor: number; value?: number; cameraZoom?: number; lens?: string; digitalOnly?: boolean };
 
@@ -81,6 +92,19 @@ function getWebZoomOptions(track: MediaStreamTrack): ZoomOption[] {
   }
 }
 
+function getWebHardwareZoomRange(track: MediaStreamTrack) {
+  try {
+    const getCapabilities = (track as MediaStreamTrack & { getCapabilities?: () => any }).getCapabilities;
+    const range = getCapabilities?.call(track)?.zoom;
+    const min = Number(range?.min);
+    const max = Number(range?.max);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return null;
+    return { base: min <= 1 && max >= 1 ? 1 : min, min, max };
+  } catch {
+    return null;
+  }
+}
+
 function getIosLensZoomOptions(lenses: string[]): ZoomOption[] {
   const options = lenses.flatMap((lens) => {
     const name = lens.toLowerCase().replace(/[_-]/g, ' ');
@@ -93,11 +117,8 @@ function getIosLensZoomOptions(lenses: string[]): ZoomOption[] {
 }
 
 function drawCameraFrame(context: CanvasRenderingContext2D, video: HTMLVideoElement, width: number, height: number, zoomFactor: number) {
-  const factor = Math.max(1, zoomFactor);
-  const sourceWidth = video.videoWidth / factor;
-  const sourceHeight = video.videoHeight / factor;
-  context.drawImage(video, (video.videoWidth - sourceWidth) / 2, (video.videoHeight - sourceHeight) / 2,
-    sourceWidth, sourceHeight, 0, 0, width, height);
+  const { sx, sy, sw, sh } = digitalCropRect(video.videoWidth, video.videoHeight, zoomFactor);
+  context.drawImage(video, sx, sy, sw, sh, 0, 0, width, height);
 }
 
 function movementArrow(movement?: string): string {
@@ -172,6 +193,7 @@ export default function DirectorCamera() {
   const { id, shot, retake: retakeParam } = useLocalSearchParams<{ id: string; shot?: string; retake?: string }>();
   const editorRetake = retakeParam === '1';
   const router = useRouter();
+  const goBack = useGoBack({ pathname: '/project/[id]', params: { id: id || '' } });
   const [permission, requestPermission] = useCameraPermissions();
   const [micPermission, requestMicPermission] = useMicrophonePermissions();
   const cameraRef = useRef<CameraView>(null);
@@ -213,6 +235,8 @@ export default function DirectorCamera() {
   const [webStream, setWebStream] = useState<MediaStream | null>(null);
 
   const recTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // The director's adapted instruction on screen when recording started: the rating judges against it.
+  const recordedDirection = useRef<{ shotIndex: number; message: string } | null>(null);
   const clipStart = useRef<number>(0);
 
   const [mode, setMode] = useState<Mode>('video');
@@ -223,8 +247,25 @@ export default function DirectorCamera() {
   const [nativeZoomOptions, setNativeZoomOptions] = useState<ZoomOption[]>(Platform.OS === 'ios' ? [] : ANDROID_ZOOM_OPTIONS);
   const [selectedLens, setSelectedLens] = useState<string | undefined>();
   const [selectedZoomLabel, setSelectedZoomLabel] = useState('1x');
-  const [webDigitalZoom, setWebDigitalZoom] = useState(1);
-  const [webDigitalZoomActive, setWebDigitalZoomActive] = useState(false);
+  const [webDigitalZoom, setWebDigitalZoomState] = useState(1);
+  const [webDigitalZoomActive, setWebDigitalZoomActiveState] = useState(false);
+  // The recording draw loop runs outside React renders, so it reads zoom from refs:
+  // a value captured when recording started would ignore zoom changes mid-take.
+  const webDigitalZoomRef = useRef(1);
+  const webDigitalZoomActiveRef = useRef(false);
+  const setWebDigitalZoom = useCallback((factor: number) => {
+    webDigitalZoomRef.current = factor;
+    setWebDigitalZoomState(factor);
+  }, []);
+  const setWebDigitalZoomActive = useCallback((active: boolean) => {
+    webDigitalZoomActiveRef.current = active;
+    setWebDigitalZoomActiveState(active);
+  }, []);
+  /** Hardware zoom range of the web camera track, when the browser exposes one. */
+  const webHardwareZoom = useRef<{ base: number; min: number; max: number } | null>(null);
+  const zoomFactorRef = useRef(1);
+  const pinchStart = useRef<{ distance: number; factor: number } | null>(null);
+  const rootRef = useRef<View>(null);
   const [grid, setGrid] = useState(true);
   const [brightness, setBrightness] = useState(0);
   const [brightnessOpen, setBrightnessOpen] = useState(false);
@@ -270,6 +311,8 @@ export default function DirectorCamera() {
     setSelectedZoomLabel('1x');
     setWebDigitalZoom(1);
     setWebDigitalZoomActive(!!options[0]?.digitalOnly);
+    zoomFactorRef.current = 1;
+    webHardwareZoom.current = videoTrack ? getWebHardwareZoomRange(videoTrack) : null;
     const previousStream = webStreamRef.current;
     webStreamRef.current = nextStream;
     setWebStream(nextStream);
@@ -277,7 +320,7 @@ export default function DirectorCamera() {
     previousStream?.getTracks().forEach((track) => track.stop());
     setFlash('off');
     setCameraError(null);
-  }, [facing]);
+  }, [facing, setWebDigitalZoom, setWebDigitalZoomActive]);
 
   const onNativeCameraReady = useCallback(async () => {
     setCameraReady(true);
@@ -362,6 +405,7 @@ export default function DirectorCamera() {
 
   const selectZoom = async (option: ZoomOption) => {
     setCameraError(null);
+    zoomFactorRef.current = option.factor;
     if (Platform.OS === 'web') {
       if (option.digitalOnly) {
         setWebDigitalZoom(option.factor);
@@ -398,6 +442,90 @@ export default function DirectorCamera() {
     setSelectedZoomLabel(option.label);
   };
 
+  // Continuous zoom for pinch (touch) and trackpad pinch (ctrl + wheel on desktop browsers).
+  const hardwareZoomBusy = useRef(false);
+  const maxZoomFactor = () => {
+    const hardware = webHardwareZoom.current;
+    if (Platform.OS === 'web' && hardware && !webDigitalZoomActiveRef.current) {
+      return Math.max(1, Math.min(4, hardware.max / hardware.base));
+    }
+    return MAX_DIGITAL_ZOOM_FACTOR;
+  };
+  const setZoomFactor = (requested: number) => {
+    const factor = clampZoomFactor(requested, MIN_ZOOM_FACTOR, maxZoomFactor());
+    zoomFactorRef.current = factor;
+    setSelectedZoomLabel(zoomLabelFor(factor, zoomOptions));
+    if (Platform.OS === 'web') {
+      const hardware = webHardwareZoom.current;
+      if (webDigitalZoomActiveRef.current || !hardware) {
+        setWebDigitalZoomActive(true);
+        setWebDigitalZoom(factor);
+        return;
+      }
+      const track = webStreamRef.current?.getVideoTracks()[0];
+      if (!track || hardwareZoomBusy.current) return;
+      hardwareZoomBusy.current = true;
+      const value = Math.min(hardware.max, Math.max(hardware.min, hardware.base * factor));
+      void track.applyConstraints({ advanced: [{ zoom: value }] } as any)
+        .catch(() => {})
+        .finally(() => { hardwareZoomBusy.current = false; });
+      return;
+    }
+    setZoom(nativeZoomForFactor(factor));
+  };
+
+  /** Each shot starts at 1x, so a zoom chosen for one shot never carries into the next. */
+  const resetZoom = () => {
+    const one = zoomOptions.find((option) => option.label === '1x');
+    if (one) { void selectZoom(one); return; }
+    zoomFactorRef.current = 1;
+    setSelectedZoomLabel('1x');
+    setWebDigitalZoom(1);
+    setZoom(0);
+  };
+  const resetZoomRef = useRef(resetZoom);
+  resetZoomRef.current = resetZoom;
+  const zoomShot = useRef(shotIndex);
+  useEffect(() => {
+    if (zoomShot.current === shotIndex) return;
+    zoomShot.current = shotIndex;
+    resetZoomRef.current();
+  }, [shotIndex]);
+
+  const setZoomFactorRef = useRef(setZoomFactor);
+  setZoomFactorRef.current = setZoomFactor;
+  // Trackpad pinch on desktop browsers: ctrl + wheel. Stop the page itself from zooming.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = rootRef.current as unknown as HTMLElement | null;
+    if (!node?.addEventListener) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      setZoomFactorRef.current(wheelZoomFactor(zoomFactorRef.current, event.deltaY, MIN_ZOOM_FACTOR, maxZoomFactor()));
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, [webStream]);
+
+  const pinchHandlers = {
+    onStartShouldSetResponderCapture: (event: any) => (event.nativeEvent.touches?.length ?? 0) >= 2,
+    onMoveShouldSetResponderCapture: (event: any) => (event.nativeEvent.touches?.length ?? 0) >= 2,
+    onResponderGrant: (event: any) => {
+      const distance = touchDistance(event.nativeEvent.touches);
+      pinchStart.current = distance ? { distance, factor: zoomFactorRef.current } : null;
+    },
+    onResponderMove: (event: any) => {
+      const distance = touchDistance(event.nativeEvent.touches);
+      if (!distance) return;
+      if (!pinchStart.current) { pinchStart.current = { distance, factor: zoomFactorRef.current }; return; }
+      setZoomFactor(pinchZoomFactor(pinchStart.current.factor, pinchStart.current.distance, distance, MIN_ZOOM_FACTOR, maxZoomFactor()));
+    },
+    onResponderRelease: () => { pinchStart.current = null; },
+    onResponderTerminate: () => { pinchStart.current = null; },
+    onResponderTerminationRequest: () => false,
+  };
+
   const prepareVideoCamera = () => {
     if (nativeModeRef.current === 'video' && cameraReady) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
@@ -429,7 +557,7 @@ export default function DirectorCamera() {
       const context = canvas.getContext('2d');
       if (!context) throw new Error('Could not capture a frame from the camera.');
       drawCameraFrame(context, video, canvas.width, canvas.height,
-        webDigitalZoomActive ? webDigitalZoom : 1);
+        webDigitalZoomActiveRef.current ? webDigitalZoomRef.current : 1);
       return canvas.toDataURL('image/jpeg', 0.4).split(',', 2)[1];
     }
     if (nativeFrameCapture.current) return nativeFrameCapture.current;
@@ -448,7 +576,7 @@ export default function DirectorCamera() {
     } finally {
       if (nativeFrameCapture.current === capture) nativeFrameCapture.current = null;
     }
-  }, [webDigitalZoom, webDigitalZoomActive]);
+  }, []);
 
   // Ask the vision model to direct the current frame, not just the storyboard text.
   const requestDirection = useCallback(async () => {
@@ -535,6 +663,8 @@ export default function DirectorCamera() {
 
   const startRec = async () => {
     if (recording) return;
+    recordedDirection.current = instruction?.personalized && instruction.message
+      ? { shotIndex, message: instruction.message } : null;
     setCameraError(null);
     setBrightnessOpen(false);
     if (!cameraReady) {
@@ -552,18 +682,21 @@ export default function DirectorCamera() {
         }
         const video = webVideoRef.current;
         let recordingVideoTracks = cameraStream.getVideoTracks();
-        if (webDigitalZoomActive && webDigitalZoom > 1) {
-          if (!video?.videoWidth || !video.videoHeight || typeof HTMLCanvasElement === 'undefined'
-            || !HTMLCanvasElement.prototype.captureStream) {
-            throw new Error('Digital zoom recording is unavailable in this browser. Choose 1x and try again.');
-          }
+        // Record through a canvas whenever zoom is digital (even at 1x), so zooming
+        // during the take changes the recorded picture as well as the preview.
+        const canvasRecording = !!video?.videoWidth && !!video.videoHeight && typeof HTMLCanvasElement !== 'undefined'
+          && !!HTMLCanvasElement.prototype.captureStream;
+        if (webDigitalZoomActiveRef.current && !canvasRecording && webDigitalZoomRef.current > 1) {
+          throw new Error('This browser cannot record with digital zoom. Choose 1x and try again.');
+        }
+        if (webDigitalZoomActiveRef.current && canvasRecording && video) {
           const canvas = document.createElement('canvas');
           canvas.width = video.videoWidth;
           canvas.height = video.videoHeight;
           const context = canvas.getContext('2d');
           if (!context) throw new Error('The browser could not prepare the zoomed video.');
           const drawFrame = () => {
-            drawCameraFrame(context, video, canvas.width, canvas.height, webDigitalZoom);
+            drawCameraFrame(context, video, canvas.width, canvas.height, webDigitalZoomRef.current);
             webDigitalZoomFrameRef.current = requestAnimationFrame(drawFrame);
           };
           drawFrame();
@@ -718,9 +851,22 @@ export default function DirectorCamera() {
   const storeTakeQuality = (take: ReviewTake) => {
     if (!id || take.stored || !take.clipId || !take.finalQuality) return;
     take.stored = true;
-    api.storeClipQuality(id, take.shotIndex, take.clipId, take.finalQuality)
+    const clipId = take.clipId;
+    const quality = take.finalQuality;
+    // `kept` is read when the write runs, so a Keep pressed while the AI was still rating wins.
+    take.writes = take.writes
+      .then(() => api.storeClipQuality(id, take.shotIndex, clipId, quality, { kept: take.kept }))
       .then((latest) => { if (latest && reviewTake.current === take) setProject(latest); })
       .catch((error) => console.warn('Could not save the clip rating:', error));
+  };
+
+  /** Keep always marks the shot as captured, even if the AI suggested a retake. */
+  const keepTake = (take: ReviewTake | null) => {
+    if (!id || !take || take.kept) return;
+    take.kept = true;
+    take.writes = take.writes
+      .then(() => api.keepShot(id, take.shotIndex))
+      .catch((error) => console.warn('Could not mark the shot as captured:', error));
   };
 
   const saveTake = (take: ReviewTake) => {
@@ -780,6 +926,7 @@ export default function DirectorCamera() {
           frames,
           duration_seconds: take.durationSeconds,
           brightness: take.brightness,
+          director_instruction: take.directorInstruction || undefined,
           local_rating: local ? {
             sharpness_score: local.sharpness_score, exposure_score: local.exposure_score,
             stability_score: local.stability_score, issues: local.issues, metrics: local.metrics,
@@ -814,8 +961,10 @@ export default function DirectorCamera() {
     reviewToken.current = token;
     const take: ReviewTake = {
       token, video, durationSeconds, poster, shotIndex, brightness,
-      clipId: null, finalQuality: null, stored: false,
+      clipId: null, finalQuality: null, stored: false, kept: false, writes: Promise.resolve(),
+      directorInstruction: recordedDirection.current?.shotIndex === shotIndex ? recordedDirection.current.message : null,
     };
+    recordedDirection.current = null;
     reviewTake.current = take;
     setReview({
       token, shotIndex, source, rating: null, stage: 'measuring',
@@ -867,6 +1016,7 @@ export default function DirectorCamera() {
     setReviewAction(null);
     if (!saved) return;
     const reviewedShot = shotIndex;
+    keepTake(reviewTake.current);
     closeReview();
     if (action === 'keep') {
       // Accept the take and move to the next unfilmed shot, or finish on the last one.
@@ -909,6 +1059,11 @@ export default function DirectorCamera() {
   if (Platform.OS !== 'web' && !permission) {
     return (
       <View style={[styles.root, styles.center]} testID="camera-permission-loading">
+        <SafeAreaView style={styles.permHeader} edges={['top']}>
+          <Pressable style={styles.iconBtn} onPress={goBack} accessibilityRole="button" accessibilityLabel={t('go_back')} testID="camera-permission-back">
+            <Ionicons name="chevron-back" size={22} color={theme.color.onVideo} />
+          </Pressable>
+        </SafeAreaView>
         <ActivityIndicator color={theme.color.brand} />
         <Text style={styles.permSub}>Starting camera…</Text>
       </View>
@@ -922,6 +1077,11 @@ export default function DirectorCamera() {
   if (needsPermission) {
     return (
       <View style={[styles.root, styles.center]} testID="camera-permission-screen">
+        <SafeAreaView style={styles.permHeader} edges={['top']}>
+          <Pressable style={styles.iconBtn} onPress={goBack} accessibilityRole="button" accessibilityLabel={t('go_back')} testID="camera-permission-back">
+            <Ionicons name="chevron-back" size={22} color={theme.color.onVideo} />
+          </Pressable>
+        </SafeAreaView>
         <Ionicons name="videocam-outline" size={48} color={theme.color.onSurface2} />
         <Text style={styles.permTitle}>Camera access needed</Text>
         <Text style={styles.permSub}>{webCameraNeedsHttps
@@ -979,9 +1139,9 @@ export default function DirectorCamera() {
   const shotInstruction = compactInstruction(shotObj, movementLabel);
 
   return (
-    <View style={styles.root} testID="director-camera-screen">
+    <View ref={rootRef} style={styles.root} testID="director-camera-screen" {...(review ? {} : pinchHandlers)}>
       {Platform.OS === 'web'
-        ? webStream ? createElement('video' as any, {
+        ? webStream ? <View style={styles.previewClip} pointerEvents="none">{createElement('video' as any, {
           ref: (element: HTMLVideoElement | null) => { webVideoRef.current = element; },
           autoPlay: true,
           muted: true,
@@ -994,7 +1154,7 @@ export default function DirectorCamera() {
             transformOrigin: 'center center',
             filter: `brightness(${Math.max(0.5, Math.min(1.5, 1 + brightness))})`,
           },
-        }) : (
+        })}</View> : (
           <View style={[StyleSheet.absoluteFill, styles.videoFilePreview]}>
             <Ionicons name="videocam-outline" size={44} color={theme.color.onSurface2} />
             <Text style={styles.videoFilePreviewText}>{t('phone_camera_clip_ready')}</Text>
@@ -1044,7 +1204,7 @@ export default function DirectorCamera() {
       <SafeAreaView style={{ flex: 1 }}>
         {/* Top: shot info */}
         <View style={styles.topRow}>
-          <Pressable style={styles.iconBtn} onPress={() => router.back()} testID="camera-back">
+          <Pressable style={styles.iconBtn} onPress={goBack} testID="camera-back">
             <Ionicons name="close" size={22} color={theme.color.onVideo} />
           </Pressable>
           <View style={styles.shotPill}>
@@ -1125,7 +1285,8 @@ export default function DirectorCamera() {
         )}
 
         {/* Zoom slider */}
-        {!review && !recording && cameraReady && zoomOptions.length > 0 && (
+        {/* Stays visible while recording: zoom changes are applied live to the take. */}
+        {!review && cameraReady && zoomOptions.length > 0 && (
           <View style={styles.zoomBar} pointerEvents="box-none">
             {zoomOptions.map((option) => (
               <Pressable key={`${option.label}-${option.lens || option.value || option.cameraZoom}`}
@@ -1138,6 +1299,11 @@ export default function DirectorCamera() {
                 <Text style={[styles.zoomText, selectedZoomLabel === option.label && { color: theme.color.brand }]}>{option.label}</Text>
               </Pressable>
             ))}
+            {!zoomOptions.some((option) => option.label === selectedZoomLabel) && (
+              <View style={[styles.zoomChip, styles.zoomChipOn]} testID="cam-zoom-custom">
+                <Text style={[styles.zoomText, { color: theme.color.brand }]}>{selectedZoomLabel}</Text>
+              </View>
+            )}
           </View>
         )}
 
@@ -1215,7 +1381,11 @@ function IconChip({ icon, on, onPress, testID, label }: { icon: keyof typeof Ion
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: theme.color.black },
+  // overflow: hidden keeps a digitally zoomed (scaled) preview inside the screen,
+  // so it can never widen the page or push the header and close button away.
+  root: { flex: 1, backgroundColor: theme.color.black, overflow: 'hidden' },
+  previewClip: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
+  permHeader: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 16, paddingTop: 8, zIndex: 2 },
   center: { alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
   permTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginTop: 12 },
   permSub: { fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center', marginTop: 4 },

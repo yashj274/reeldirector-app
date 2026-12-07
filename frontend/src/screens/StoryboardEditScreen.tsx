@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, KeyboardAvoidingView, Platform,
@@ -10,6 +10,7 @@ import { BlurView } from 'expo-blur';
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { useGoBack } from '@/src/useGoBack';
 
 const SHOT_SIZES = ['extreme_wide', 'wide', 'medium', 'close_up', 'extreme_close_up'];
 const MOVES = ['static', 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'dolly_in', 'dolly_out', 'tracking', 'orbit', 'reveal', 'handheld'];
@@ -17,7 +18,7 @@ const MOVES = ['static', 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'dolly
 export default function EditStoryboard() {
   const t = useT();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const router = useRouter();
+  const goBack = useGoBack({ pathname: '/project/[id]', params: { id: id || '' } });
   const [shots, setShots] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -68,7 +69,7 @@ export default function EditStoryboard() {
     setSaving(true);
     try {
       await api.updateStoryboard(id, shots);
-      router.back();
+      goBack();
     } catch (e) { console.warn(e); }
     finally { setSaving(false); }
   };
@@ -92,7 +93,7 @@ export default function EditStoryboard() {
     <View style={styles.root} testID="edit-storyboard-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} testID="edit-storyboard-back">
+          <Pressable onPress={goBack} testID="edit-storyboard-back">
             <Ionicons name="close" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title}>{t('customize_storyboard')}</Text>

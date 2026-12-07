@@ -2,7 +2,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { MIN_ITEM, SPEEDS, TEXT_SIZES, sizeName, type SizeName } from '@/src/editor/editDoc';
+import { MIN_ITEM, SPEEDS, TEXT_PLACEHOLDER, TEXT_SIZES, sizeName, type SizeName } from '@/src/editor/editDoc';
 import { fadeSpans, MAX_FADE } from '@/src/editor/audioMix';
 import { REEL_FONTS, expoFontFamily } from '@/src/editor/fonts';
 import { CLIP_FILTERS, LOOKS, presetCss } from '@/src/editor/looks';
@@ -131,7 +131,8 @@ export function TextTool({ item, onChange, onStart, fontsLoaded, playhead, reelD
     <>
       <TextInput
         value={item.text} onFocus={onStart} onChangeText={(text) => onChange({ text: text.slice(0, 180) }, false)}
-        placeholder="Type your text" placeholderTextColor={theme.color.onSurface3} maxLength={180} multiline
+        placeholder={TEXT_PLACEHOLDER} placeholderTextColor={theme.color.onSurface3} maxLength={180} multiline
+        autoFocus={!item.text}
         style={styles.input} accessibilityLabel="Text"
       />
       <SectionLabel>Font</SectionLabel>

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+
 
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
+import { useGoBack } from '@/src/useGoBack';
 
 type AdminTab = 'overview' | 'users' | 'projects';
 type PageResult = { items: any[]; page: number; per_page: number; has_more?: boolean; total?: number };
@@ -20,7 +21,7 @@ const SERVICE_LABELS: Record<string, string> = {
 };
 
 export default function AdminScreen() {
-  const router = useRouter();
+  const goBack = useGoBack('/(tabs)/dashboard');
   const [checking, setChecking] = useState(true);
   const [allowed, setAllowed] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -94,7 +95,7 @@ export default function AdminScreen() {
     <View style={styles.root} testID="admin-screen">
       <SafeAreaView edges={['top']} style={styles.safe}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
+          <Pressable onPress={goBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="arrow-back" size={21} color={theme.color.onSurface} />
           </Pressable>
           <View style={styles.headerCopy}>
@@ -112,7 +113,7 @@ export default function AdminScreen() {
             <Text style={styles.cardTitle}>Admin access required</Text>
             <Text style={styles.mutedCenter}>{error || 'This account is not on the server admin allowlist.'}</Text>
             <Text style={styles.mutedCenter}>Ask the app owner to add your sign-in email to ADMIN_EMAILS on the backend service.</Text>
-            <Pressable style={styles.primaryButton} onPress={() => router.back()} accessibilityRole="button"><Text style={styles.primaryText}>Back to app</Text></Pressable>
+            <Pressable style={styles.primaryButton} onPress={goBack} accessibilityRole="button"><Text style={styles.primaryText}>Back to app</Text></Pressable>
           </View>
         ) : (
           <>

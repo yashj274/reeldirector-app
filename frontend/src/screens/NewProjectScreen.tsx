@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View,
@@ -11,6 +11,7 @@ import { BlurView } from 'expo-blur';
 import { api, CreatorStyleProfile, getCreatorStyleProfile } from '@/src/api';
 import { getLanguage, useT } from '@/src/i18n';
 import { theme } from '@/src/theme';
+import { useGoBack } from '@/src/useGoBack';
 
 const DEFAULT_TYPES = [
   'wedding', 'travel', 'food', 'fashion', 'gym', 'product', 'real_estate',
@@ -22,6 +23,8 @@ const label = (id: string, t: (key: string) => string) => {
   const translated = t(key);
   return translated === key ? id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') : translated;
 };
+
+type RecommendationState = 'idle' | 'waiting' | 'loading' | 'ready' | 'fallback';
 
 const MOODS = ['Cinematic', 'Emotional', 'Energetic', 'Luxury', 'Minimal', 'Warm'];
 const STYLES = ['cinematic', 'fast_pace', 'minimal', 'editorial', 'luxury', 'action'];
@@ -55,6 +58,7 @@ function inferCategoryDefaults(text: string) {
 
 export default function NewProject() {
   const router = useRouter();
+  const goBack = useGoBack('/(tabs)/dashboard');
   const t = useT();
   const params = useLocalSearchParams<{ template?: string; mood?: string; style?: string; duration?: string }>();
 
@@ -74,8 +78,25 @@ export default function NewProject() {
   const [useMyStyle, setUseMyStyle] = useState(false);
   const [moreOptions, setMoreOptions] = useState(false);
   const [choicesTouched, setChoicesTouched] = useState(false);
-  const [recommendationState, setRecommendationState] = useState<'idle' | 'waiting' | 'loading' | 'ready' | 'fallback'>('idle');
+  const [recommendationState, setRecommendationStateRaw] = useState<RecommendationState>('idle');
+  const recommendationStateRef = useRef<RecommendationState>('idle');
+  // The effect below runs on every keystroke. Calling a state setter there, even
+  // with an unchanged value, queues a synchronous re-render per keystroke; when
+  // keys arrive faster than React can commit (fast typing on web), those pile up
+  // into "Maximum update depth exceeded" and the keystroke that threw is lost.
+  // Only set state when the value really changes.
+  const setRecommendationState = useCallback((next: RecommendationState) => {
+    if (recommendationStateRef.current === next) return;
+    recommendationStateRef.current = next;
+    setRecommendationStateRaw(next);
+  }, []);
   const recommendationSequence = useRef(0);
+  const choicesTouchedRef = useRef(choicesTouched);
+  const useMyStyleRef = useRef(useMyStyle);
+  choicesTouchedRef.current = choicesTouched;
+  useMyStyleRef.current = useMyStyle;
+  const latestText = useRef({ title, purpose });
+  latestText.current = { title, purpose };
 
   const [customOpen, setCustomOpen] = useState(false);
   const [customName, setCustomName] = useState('');
@@ -94,19 +115,22 @@ export default function NewProject() {
     }).catch(() => {});
   }, [params.template]);
 
+  const recommendationsEnabled = !params.template && !choicesTouched && !useMyStyle && purpose.trim().length >= 10;
   useEffect(() => {
     const sequence = ++recommendationSequence.current;
-    if (params.template || choicesTouched || useMyStyle || purpose.trim().length < 10) {
+    if (!recommendationsEnabled) {
       setRecommendationState('idle');
       return;
     }
     setRecommendationState('waiting');
+    const stale = () => sequence !== recommendationSequence.current || choicesTouchedRef.current || useMyStyleRef.current;
     const timer = setTimeout(() => {
+      const { title: currentTitle, purpose: currentPurpose } = latestText.current;
       setRecommendationState('loading');
       void getLanguage()
-        .then((language) => api.recommendProjectSettings(title.trim(), purpose.trim(), language))
+        .then((language) => api.recommendProjectSettings(currentTitle.trim(), currentPurpose.trim(), language))
         .then((result) => {
-          if (sequence !== recommendationSequence.current || choicesTouched || useMyStyle) return;
+          if (stale()) return;
           if (!DEFAULT_TYPES.includes(result.shoot_type) || !STYLES.includes(result.style) || !MOODS.includes(result.mood)) {
             throw new Error('Unsupported AI recommendation');
           }
@@ -116,8 +140,8 @@ export default function NewProject() {
           setRecommendationState('ready');
         })
         .catch(() => {
-          if (sequence !== recommendationSequence.current || choicesTouched || useMyStyle) return;
-          const suggestion = inferDefaults(`${title} ${purpose}`);
+          if (stale()) return;
+          const suggestion = inferDefaults(`${currentTitle} ${currentPurpose}`);
           setShootType(suggestion.category);
           setStyle(suggestion.style);
           setMood(suggestion.mood);
@@ -125,7 +149,14 @@ export default function NewProject() {
         });
     }, 650);
     return () => clearTimeout(timer);
-  }, [title, purpose, params.template, choicesTouched, useMyStyle]);
+  }, [title, purpose, recommendationsEnabled, setRecommendationState]);
+
+  const createErrorRef = useRef('');
+  createErrorRef.current = createError;
+  const onPurposeChange = useCallback((value: string) => {
+    setPurpose(value);
+    if (createErrorRef.current) setCreateError('');
+  }, []);
 
   const addCustom = () => {
     const raw = customName.trim();
@@ -183,7 +214,7 @@ export default function NewProject() {
     <View style={styles.root} testID="new-project-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} testID="new-project-back">
+          <Pressable onPress={goBack} testID="new-project-back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title}>{t('new_reel')}</Text>
@@ -200,7 +231,7 @@ export default function NewProject() {
 
             <Text style={styles.label}>{t('purpose_label')} <Text style={{ color: theme.color.brand }}>*</Text></Text>
             <View style={[styles.input, styles.purposeInput]}>
-              <TextInput value={purpose} onChangeText={(value) => { setPurpose(value); setCreateError(''); }}
+              <TextInput value={purpose} onChangeText={onPurposeChange}
                 placeholder={t('purpose_placeholder')}
                 placeholderTextColor={theme.color.onSurface3} style={[styles.text, styles.purposeText]}
                 multiline textAlignVertical="top" maxLength={500}

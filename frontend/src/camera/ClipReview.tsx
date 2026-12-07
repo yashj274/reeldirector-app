@@ -2,13 +2,15 @@
 // loops at 9:16 (letterboxed, never cropped) with the rating and Retake / Keep / Next
 // on top. Playback always stays inline; Safari's own fullscreen player is disabled.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { fitAspect } from '@/src/layoutFit';
+import { useContainerSize } from '@/src/useContainerSize';
 
 export type ReviewStage = 'measuring' | 'device' | 'ai' | 'unavailable';
 export type ReviewAction = 'keep' | 'edit' | 'retake' | null;
@@ -55,7 +57,8 @@ export function ClipReview({
 }: Props) {
   const t = useT();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  // Size from this view, not the window: on wide web screens the app is a 560px column.
+  const [container, onLayout] = useContainerSize();
   // Browsers only autoplay muted video; on the phone app the clip plays with sound.
   const [muted, setMuted] = useState(Platform.OS === 'web');
   const [paused, setPaused] = useState(false);
@@ -66,9 +69,8 @@ export function ClipReview({
   });
   useEffect(() => { player.muted = muted; }, [player, muted]);
 
-  // The largest 9:16 frame that fits the screen.
-  const frameWidth = Math.min(width, (height * 9) / 16);
-  const frameHeight = (frameWidth * 16) / 9;
+  // The largest 9:16 frame that fits the review area.
+  const frame = fitAspect(container.width, container.height, 9 / 16);
 
   const togglePlay = () => {
     if (paused) player.play(); else player.pause();
@@ -88,16 +90,17 @@ export function ClipReview({
   const busy = busyAction !== null;
 
   return (
-    <View style={styles.root} testID="clip-review">
+    <View style={styles.root} testID="clip-review" onLayout={onLayout}>
       <Pressable
         onPress={togglePlay}
         accessibilityRole="button"
         accessibilityLabel={paused ? t('play') : t('pause')}
-        style={[styles.frame, { width: frameWidth, height: frameHeight, left: (width - frameWidth) / 2, top: (height - frameHeight) / 2 }]}
+        style={[styles.frame, frame]}
+        testID="clip-review-frame"
       >
         <VideoView
           player={player}
-          style={StyleSheet.absoluteFill}
+          style={styles.video}
           contentFit="contain"
           nativeControls={false}
           playsInline
@@ -221,6 +224,7 @@ function ActionButton({ label, icon, onPress, disabled, busy, primary, testID }:
 const styles = StyleSheet.create({
   root: { ...StyleSheet.absoluteFillObject, zIndex: 20, backgroundColor: theme.color.black },
   frame: { position: 'absolute', backgroundColor: theme.color.black, overflow: 'hidden' },
+  video: { width: '100%', height: '100%' },
   pausedIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.scrimLight },
   topBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pill: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: theme.radius.pill, backgroundColor: theme.color.scrim },

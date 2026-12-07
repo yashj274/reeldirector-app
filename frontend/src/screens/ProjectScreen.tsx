@@ -11,6 +11,8 @@ import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 import { ClipVideoPreview } from '@/src/ClipVideoPreview';
 import { labelFor, useT } from '@/src/i18n';
+import { shotProgress } from '@/src/shotFlow';
+import { useGoBack } from '@/src/useGoBack';
 
 function sceneElements(sceneMap: any): string[] {
   const values = [
@@ -25,6 +27,7 @@ export default function ProjectDetail() {
   const t = useT();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const goBack = useGoBack('/(tabs)/dashboard');
   const [proj, setProj] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [projectLoadError, setProjectLoadError] = useState('');
@@ -148,16 +151,16 @@ export default function ProjectDetail() {
     );
   }
 
-  const captured = (proj.storyboard || []).filter((s: any) => s.status === 'captured').length;
-  const skipped = (proj.storyboard || []).filter((s: any) => s.status === 'skipped').length;
-  const total = (proj.storyboard || []).length;
-  const recordedClips = (proj.clips || []).length;
+  const progress = shotProgress(proj.storyboard || [], proj.clips || []);
+  const { total, skipped, canEdit } = progress;
+  const captured = progress.filmed;
+  const recordedClips = progress.clipCount;
   const finishedCount = Math.min(total, captured + skipped);
   return (
     <View style={styles.root} testID="project-detail-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} testID="project-back">
+          <Pressable onPress={goBack} testID="project-back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.hdrTitle} numberOfLines={1}>{proj.title}</Text>
@@ -342,7 +345,7 @@ export default function ProjectDetail() {
                 <Text style={styles.primaryText}>{startingShooting ? t('prepare_scenes') : captured === 0 ? t('start_shooting') : captured < total ? t('continue_shooting') : t('reshoot')}</Text>
               </Pressable>
 
-              {captured >= 1 && (
+              {canEdit && (
                 <>
                   <Pressable style={[styles.primary, { backgroundColor: theme.color.surface3, borderWidth: 1, borderColor: theme.color.borderStrong }]}
                     onPress={() => router.push({ pathname: '/project/[id]/final', params: { id: id! } })}

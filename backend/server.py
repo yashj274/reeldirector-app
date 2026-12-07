@@ -31,7 +31,7 @@ from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
 from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).parent
@@ -151,6 +151,9 @@ class ClipQualityIn(BaseModel):
     language: Optional[str] = None
     frame_storage_path: Optional[str] = None
     video_storage_path: Optional[str] = None
+    # What the live director told the person while filming, when it adapted the
+    # planned shot to the real scene (e.g. "Frame the seated man's face").
+    director_instruction: Optional[str] = Field(default=None, max_length=300)
 
 class ClipEditIn(BaseModel):
     shot_index: int
@@ -2278,7 +2281,10 @@ You see 4-6 frames sampled in order across the clip, the shot they were asked to
 Judge only:
 - composition_score (0-100): balance, rule of thirds, horizon level, headroom, clutter at the edges
 - framing_score (0-100): is the main subject clearly visible, well placed and at the right size for the planned shot size
-- match_score (0-100): how well the clip delivers the planned shot (subject, shot size, camera movement, story purpose)
+- match_score (0-100): how well the clip delivers the target shot (subject, shot size, camera movement, story purpose)
+The target is the planned shot, unless a live director instruction is given: the live director looked at the real scene while
+the person filmed and adapted the shot to it. Then the instruction is the target subject and framing; do not lower scores
+because the subject differs from the original storyboard. Use the plan only for shot size, movement and story purpose.
 - subject_visible (boolean)
 - tips: 1 or 2 specific, kind, actionable tips for a better take, each under 14 words, naming what is in the frame (e.g. "Step left so the cup sits on the right third"). If the clip is already strong, give one tip for an even better take.
 - reason: one short sentence summing up the take
@@ -2297,6 +2303,23 @@ def _score(value: Any) -> Optional[int]:
     if number != number:  # NaN
         return None
     return int(round(max(0.0, min(100.0, number))))
+
+
+def clip_review_target(shot: Dict[str, Any], director_instruction: Optional[str]) -> Dict[str, Any]:
+    """What the clip is judged against: the planned shot, or the live director's adaptation of it.
+
+    The live director adapts each shot to what the camera actually sees. The rater
+    must use that same target, or it penalises clips for following the director.
+    """
+    planned = {key: shot.get(key) for key in (
+        "title", "description", "shot_size", "camera_movement", "direction", "purpose",
+    ) if shot.get(key)}
+    instruction = " ".join(str(director_instruction or "").split())[:300]
+    if not instruction:
+        return {"planned_shot": planned}
+    # The adapted instruction replaces the planned subject; keep only how the shot is filmed and why.
+    plan_context = {key: planned[key] for key in ("shot_size", "camera_movement", "purpose") if key in planned}
+    return {"live_director_instruction": instruction, "plan_for_size_movement_and_purpose": plan_context}
 
 
 def recommend_clip(overall: int, scores: List[int]) -> str:
@@ -2365,16 +2388,14 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
     try:
         storyboard = doc.get("storyboard") or []
         shot = storyboard[body.shot_index] if 0 <= body.shot_index < len(storyboard) else {}
-        planned = {key: shot.get(key) for key in (
-            "title", "description", "shot_size", "camera_movement", "direction", "purpose",
-        ) if shot.get(key)}
+        target = clip_review_target(shot, body.director_instruction)
         measured = {key: local.get(key) for key in ("sharpness_score", "exposure_score", "stability_score", "issues")
                     if local.get(key) is not None} if local else "not measured"
         selected_code = str(body.language or doc.get("language") or "en").lower()
         raw = await chat_once(
             QUALITY_SYSTEM,
             f"Clip length: {body.duration_seconds:.1f}s, {len(frames)} frames in time order.\n"
-            f"Planned shot: {json.dumps(planned, ensure_ascii=False)}\n"
+            f"Target shot: {json.dumps(target, ensure_ascii=False)}\n"
             f"The reel is about: {doc.get('purpose') or doc.get('title')}\n"
             f"Measured on the device: {json.dumps(measured, ensure_ascii=False)}\n"
             f"Write tips and reason in {LANGUAGE_NAMES.get(selected_code, 'English')}.",

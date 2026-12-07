@@ -7,6 +7,8 @@ import { getSupabase, hasSupabaseConfig } from '@/src/supabase';
 import { getLanguage } from '@/src/i18n';
 import { logBeta } from '@/src/betaLog';
 import { toEditProject } from '@/src/editor/project';
+import { shotStatusAfterRating } from '@/src/shotFlow';
+import { displayFirstName } from '@/src/displayName';
 
 const configuredBackend = (Constants.expoConfig?.extra?.backendUrl || '').replace(/\/+$/, '');
 function getBackendBase() {
@@ -245,6 +247,8 @@ function profile(user: any) {
     id: user.id,
     email: user.email,
     name: metadata.name || metadata.full_name || 'Director',
+    /** First name to greet by, or null: never a piece of the email address. */
+    first_name: displayFirstName(user),
     plan: metadata.plan || 'free',
     creator_skill_level: isCreatorSkillLevel(metadata.creator_skill_level) ? metadata.creator_skill_level : 'beginner',
   };
@@ -1073,7 +1077,7 @@ export const api = {
   reviewClip: async (
     project_id: string,
     shot_index: number,
-    review: { frames: string[]; local_rating?: any; duration_seconds: number; brightness?: number },
+    review: { frames: string[]; local_rating?: any; duration_seconds: number; brightness?: number; director_instruction?: string },
   ) => {
     const language = await getLanguage();
     logBeta('ai_request', 'started');
@@ -1090,13 +1094,13 @@ export const api = {
     }
   },
   /** Save a rating onto the clip it belongs to (if that take is still the current one). */
-  storeClipQuality: async (project_id: string, shot_index: number, clip_id: string, quality: any) => {
+  storeClipQuality: async (project_id: string, shot_index: number, clip_id: string, quality: any, options: { kept?: boolean } = {}) => {
     const latest = await readProject(project_id);
     const current = (latest.clips || []).find((item: any) => item.clip_id === clip_id);
     if (!current) return null;
     current.quality = quality;
     if (latest.storyboard?.[shot_index]) {
-      latest.storyboard[shot_index].status = quality.recommendation === 'retake_required' ? 'retake' : 'captured';
+      latest.storyboard[shot_index].status = shotStatusAfterRating(quality.recommendation, Boolean(options.kept));
     }
     await updateProjectData(latest);
     return latest;
@@ -1177,6 +1181,16 @@ export const api = {
       clip.frame_storage_path, clip.video_storage_path,
     ]).filter(Boolean));
     return { ok: true, shot_index };
+  },
+  /** The user accepted the take for this shot (Keep): mark it captured, whatever the AI rated it. */
+  keepShot: async (id: string, shot_index: number) => {
+    const project = await readProject(id);
+    const shot = project.storyboard?.[shot_index];
+    const hasClip = (project.clips || []).some((clip: any) => Number(clip.shot_index) === shot_index);
+    if (!shot || !hasClip || shot.status === 'captured') return project;
+    shot.status = 'captured';
+    await updateProjectData(project);
+    return project;
   },
   setShotSkipped: async (id: string, shot_index: number, skipped: boolean) => {
     const project = await readProject(id);
