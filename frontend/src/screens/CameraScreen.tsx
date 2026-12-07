@@ -28,6 +28,7 @@ import {
   clampZoomFactor, digitalCropRect, MAX_DIGITAL_ZOOM_FACTOR, MIN_ZOOM_FACTOR, nativeZoomForFactor,
   pinchZoomFactor, touchDistance, wheelZoomFactor, zoomLabelFor,
 } from '@/src/camera/zoom';
+import { captureFrameRateFor, startVideoFrameLoop } from '@/src/camera/canvasRecording';
 
 type Mode = 'video' | 'cinematic';
 type RecordedVideo = { uri?: string; blob?: Blob; mimeType?: string };
@@ -207,7 +208,7 @@ export default function DirectorCamera() {
   const webStreamRef = useRef<MediaStream | null>(null);
   const webAudioStreamRef = useRef<MediaStream | null>(null);
   const webDigitalZoomStreamRef = useRef<MediaStream | null>(null);
-  const webDigitalZoomFrameRef = useRef<number | null>(null);
+  const webDigitalZoomLoopRef = useRef<(() => void) | null>(null);
   const webRecorderRef = useRef<MediaRecorder | null>(null);
   const webChunksRef = useRef<Blob[]>([]);
   const stoppingRecording = useRef(false);
@@ -394,7 +395,7 @@ export default function DirectorCamera() {
   useEffect(() => () => {
     const recorder = webRecorderRef.current;
     if (recorder && recorder.state !== 'inactive') recorder.stop();
-    if (webDigitalZoomFrameRef.current !== null) cancelAnimationFrame(webDigitalZoomFrameRef.current);
+    webDigitalZoomLoopRef.current?.();
     webDigitalZoomStreamRef.current?.getTracks().forEach((track) => track.stop());
     webStreamRef.current?.getTracks().forEach((track) => track.stop());
     webAudioStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -689,21 +690,37 @@ export default function DirectorCamera() {
         if (webDigitalZoomActiveRef.current && !canvasRecording && webDigitalZoomRef.current > 1) {
           throw new Error('This browser cannot record with digital zoom. Choose 1x and try again.');
         }
+        let captureFps: number | null = null;
+        let frameDriver: string | null = null;
         if (webDigitalZoomActiveRef.current && canvasRecording && video) {
           const canvas = document.createElement('canvas');
           canvas.width = video.videoWidth;
           canvas.height = video.videoHeight;
           const context = canvas.getContext('2d');
           if (!context) throw new Error('The browser could not prepare the zoomed video.');
-          const drawFrame = () => {
+          // Draw each camera frame exactly once, at the camera's own timing, and
+          // capture the canvas at the camera's actual frame rate.
+          const loop = startVideoFrameLoop(video as any, () => {
             drawCameraFrame(context, video, canvas.width, canvas.height, webDigitalZoomRef.current);
-            webDigitalZoomFrameRef.current = requestAnimationFrame(drawFrame);
-          };
-          drawFrame();
-          const zoomStream = canvas.captureStream(30);
+          });
+          webDigitalZoomLoopRef.current = loop.stop;
+          frameDriver = loop.usesVideoFrameCallback ? 'requestVideoFrameCallback' : 'requestAnimationFrame';
+          captureFps = captureFrameRateFor(cameraStream.getVideoTracks()[0]?.getSettings?.());
+          const zoomStream = canvas.captureStream(captureFps);
           webDigitalZoomStreamRef.current = zoomStream;
           recordingVideoTracks = zoomStream.getVideoTracks();
         }
+        const usingCanvas = !!webDigitalZoomStreamRef.current;
+        console.info('[camera] recording start', {
+          hardwareZoom: !!webHardwareZoom.current,
+          hardwareZoomRange: webHardwareZoom.current,
+          canvasRecording: usingCanvas,
+          ...(usingCanvas ? {
+            canvasSize: `${video?.videoWidth}x${video?.videoHeight}`,
+            captureFps,
+            frameDriver,
+          } : {}),
+        });
         // Ask for microphone access only when recording. A microphone denial must
         // never prevent a user from seeing the camera preview.
         let audioTracks: MediaStreamTrack[] = [];
@@ -741,8 +758,8 @@ export default function DirectorCamera() {
         recorder.start(250);
         startTimer();
       } catch (e: any) {
-        if (webDigitalZoomFrameRef.current !== null) cancelAnimationFrame(webDigitalZoomFrameRef.current);
-        webDigitalZoomFrameRef.current = null;
+        webDigitalZoomLoopRef.current?.();
+        webDigitalZoomLoopRef.current = null;
         webDigitalZoomStreamRef.current?.getTracks().forEach((track) => track.stop());
         webDigitalZoomStreamRef.current = null;
         webAudioStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -826,8 +843,8 @@ export default function DirectorCamera() {
       recordingPromise.current = null;
       recordingFrame.current = null;
       webRecorderRef.current = null;
-      if (webDigitalZoomFrameRef.current !== null) cancelAnimationFrame(webDigitalZoomFrameRef.current);
-      webDigitalZoomFrameRef.current = null;
+      webDigitalZoomLoopRef.current?.();
+      webDigitalZoomLoopRef.current = null;
       webDigitalZoomStreamRef.current?.getTracks().forEach((track) => track.stop());
       webDigitalZoomStreamRef.current = null;
       webAudioStreamRef.current?.getTracks().forEach((track) => track.stop());
