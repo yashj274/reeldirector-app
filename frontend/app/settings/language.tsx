@@ -1,4 +1,3 @@
-import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -6,10 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LANGUAGES, getLanguage, setLanguage, useT } from '@/src/i18n';
 import { theme } from '@/src/theme';
+import { useGoBack } from '@/src/useGoBack';
 
 export default function SettingsLanguage() {
   const t = useT();
-  const router = useRouter();
+  const goBack = useGoBack('/(tabs)/profile');
   const [sel, setSel] = useState<string>('en');
   useEffect(() => { getLanguage().then(setSel); }, []);
 
@@ -22,7 +22,7 @@ export default function SettingsLanguage() {
     <View style={{ flex: 1, backgroundColor: theme.color.surface }} testID="settings-language-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} testID="settings-language-back">
+          <Pressable onPress={goBack} testID="settings-language-back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title}>{t('language')}</Text>

@@ -7,7 +7,7 @@ import { animationSpans, textFrameAt } from '../src/editor/textAnim.ts';
 import { effectMetrics, textEffect } from '../src/editor/textEffects.ts';
 import { presetCss, scaleCss } from '../src/editor/looks.ts';
 import { beatMarks, fadeSpans, gainAt } from '../src/editor/audioMix.ts';
-import { formatRemaining, initialEstimate, remainingSeconds } from '../src/editor/exportEstimate.ts';
+import { etaLabel, formatRemaining, initialEstimate, nextEta, rawRemainingSeconds } from '../src/editor/exportEstimate.ts';
 import { reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
 
 const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-6, `${message}: ${actual} ≠ ${expected}`);
@@ -121,6 +121,16 @@ test('text styles: legacy defaults and sizes relative to the font', () => {
   assert.deepEqual([payload.text_items[0].animation, payload.text_items[0].animation_out, payload.text_items[0].effect], ['pop', 'slide-up', 'shadow']);
 });
 
+test('a new, still-empty text item is never exported as the placeholder text', async () => {
+  const { TEXT_PLACEHOLDER } = await import('../src/editor/editDoc.ts');
+  assert.equal(TEXT_PLACEHOLDER, 'Your text');
+  const payload = toExportPayload({ version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [
+    { id: 'main', kind: 'main', items: reflowMain([{ id: 'a', type: 'video', src: 'a', shotIndex: 0, inPoint: 0, outPoint: 4, speed: 1, volume: 1, sourceDuration: 4 }]) },
+    { id: 'text', kind: 'text', items: [{ id: 't', type: 'text', role: 'title', text: '', start: 0, duration: 2, fontId: 'inter', weight: 700, size: 5.8, color: '#FFFFFF', align: 'center', x: 50, y: 50, maxWidth: 90 }] },
+  ] }, { clips: [] }, { white: '#FFFFFF' });
+  assert.equal(payload.text_items.length, 0);
+});
+
 // ---------------------------------------------------------------- filters
 
 test('filter strength scales each operation towards neutral, like the export', () => {
@@ -146,12 +156,40 @@ test('music level follows volume and linear fades inside its audible span', () =
 
 // ---------------------------------------------------------------- export estimate
 
-test('export time estimate uses measured progress once there is enough', () => {
-  const start = 0;
+test('export time estimate says Estimating until there is enough data', () => {
   assert.equal(initialEstimate(20, 4, '1080p'), 72);
-  assert.equal(remainingSeconds([], start, 10_000, 72), 62);
-  const samples = [{ at: 4000, progress: 5 }, { at: 14_000, progress: 25 }];
-  assert.equal(remainingSeconds(samples, start, 14_000, 72), 38, '2 % a second, 75 % left');
+  assert.equal(rawRemainingSeconds([], 10_000), null);
+  assert.equal(rawRemainingSeconds([{ at: 0, progress: 0 }, { at: 2000, progress: 10 }], 3000), null, 'under 5 s');
+  assert.equal(rawRemainingSeconds([{ at: 0, progress: 0 }, { at: 8000, progress: 1 }], 8000), null, 'under 3 %');
+  assert.equal(etaLabel(nextEta(null, [{ at: 0, progress: 0 }], 1000)), 'Estimating…');
+});
+
+test('export time estimate uses the average rate since the first progress report', () => {
+  const samples = [{ at: 0, progress: 0 }, { at: 10_000, progress: 20 }];
+  assert.equal(rawRemainingSeconds(samples, 10_000), 40, '2 % a second, 80 % left');
+  // A stall makes the estimate grow gradually instead of freezing.
+  assert.equal(rawRemainingSeconds(samples, 20_000), 80);
   assert.equal(formatRemaining(38), 'about 40 s left');
   assert.equal(formatRemaining(130), 'about 2 min left');
+  assert.equal(formatRemaining(3), 'almost done');
+});
+
+test('export time estimate is smoothed and never jumps like 60 s → 15 s → 5 min', () => {
+  // The QA run: uneven progress steps (a quick early jump, then a slow stretch).
+  const reports = [[0, 0], [6000, 30], [12_000, 32], [18_000, 34], [24_000, 60], [30_000, 62], [36_000, 80], [42_000, 95]];
+  const samples = [];
+  let eta = null;
+  const shown = [];
+  for (let t = 0; t <= 42_000; t += 1000) {
+    while (reports.length && reports[0][0] <= t) { const [at, progress] = reports.shift(); samples.push({ at, progress }); }
+    eta = nextEta(eta, samples, t);
+    if (eta) shown.push(eta.seconds);
+  }
+  assert.ok(shown.length > 0);
+  for (let i = 1; i < shown.length; i += 1) {
+    // One second later the shown value may count down by ~1 s, or move a bounded amount toward a new measurement.
+    assert.ok(Math.abs(shown[i] - shown[i - 1]) <= Math.max(6, shown[i - 1] * 0.35),
+      `jump from ${shown[i - 1].toFixed(1)} to ${shown[i].toFixed(1)}`);
+  }
+  assert.ok(Math.max(...shown) < 120, 'no 5-minute spike');
 });

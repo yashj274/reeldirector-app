@@ -21,6 +21,7 @@ import { clampZoom } from '@/src/editor/timelineScale';
 import { jointHalf } from '@/src/editor/transitions';
 import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind, Transition, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
+import { useGoBack } from '@/src/useGoBack';
 import { ActionBar, EditorHeader, ToolBar, TransportBar, type ItemAction, type ToolName } from './editor/bars';
 import { ErrorText, Hint } from './editor/controls';
 import { Drawer } from './editor/Drawer';
@@ -52,6 +53,7 @@ function shotOf(clip: any, fallback: number) {
 export default function EditorScreen() {
   const { id, clip: clipParam } = useLocalSearchParams<{ id: string; clip?: string }>();
   const router = useRouter();
+  const goBack = useGoBack({ pathname: '/project/[id]', params: { id: id || '' } });
   const [fontsLoaded] = useFonts(EDITOR_FONT_ASSETS);
   const editor = useEditDoc(id);
   const { project, doc, commit, checkpoint } = editor;
@@ -298,7 +300,7 @@ export default function EditorScreen() {
     if (!doc) return;
     const start = Math.min(playback.getTime(), Math.max(0, duration - MIN_ITEM));
     const item: TextItem = {
-      id: newId('text'), type: 'text', role: 'title', text: 'Your text', start, duration: Math.max(MIN_ITEM, Math.min(3, duration - start || 3)),
+      id: newId('text'), type: 'text', role: 'title', text: '', start, duration: Math.max(MIN_ITEM, Math.min(3, duration - start || 3)),
       fontId: 'inter', weight: 700, size: TEXT_SIZES.title.medium, color: theme.reelText.white, align: 'center', x: 50, y: 50, maxWidth: 90, animationIn: 'fade',
     };
     edit(addItem(doc, 'text', item));
@@ -522,7 +524,7 @@ export default function EditorScreen() {
     <View style={styles.root} testID="export-screen">
       <SafeAreaView edges={['top']} style={styles.safeTop}>
         <EditorHeader
-          title={project?.title || 'Edit your reel'} saveState={editor.saveState} onBack={() => router.back()}
+          title={project?.title || 'Edit your reel'} saveState={editor.saveState} onBack={goBack}
           onExport={() => { playback.pause(); select(null); openTool('export'); }} exporting={busy === 'export'}
           exportLabel={busy === 'export' ? `${Math.round(exportProgress?.percent ?? 0)}%` : 'Export'}
         />

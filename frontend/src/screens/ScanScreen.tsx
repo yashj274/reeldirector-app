@@ -15,6 +15,7 @@ import { decode as decodeJpeg } from 'jpeg-js';
 import { api } from '@/src/api';
 import { useT } from '@/src/i18n';
 import { theme } from '@/src/theme';
+import { useGoBack } from '@/src/useGoBack';
 import {
   fitWithin, judgeScanFrame, MAX_SCAN_FRAMES, MIN_SCAN_FRAMES, SCAN_FRAME_MAX_SIDE, SCAN_THUMB_WIDTH,
   ScanThumb, toGrayscale,
@@ -56,6 +57,7 @@ const listOf = (value: unknown): any[] => (Array.isArray(value) ? value : []);
 export default function Scan() {
   const { id } = useLocalSearchParams<{ id: string; flow?: string }>();
   const router = useRouter();
+  const goBack = useGoBack({ pathname: '/project/[id]', params: { id: id || '' } });
   const t = useT();
   const { height: windowHeight } = useWindowDimensions();
   const [permission, requestPermission] = useCameraPermissions();
@@ -225,6 +227,11 @@ export default function Scan() {
   if (!permission.granted) {
     return (
       <View style={[styles.root, styles.center]} testID="scan-permission-screen">
+        <SafeAreaView style={styles.permHeader} edges={['top']}>
+          <Pressable style={styles.iconBtn} onPress={goBack} accessibilityRole="button" accessibilityLabel={t('go_back')} testID="scan-permission-back">
+            <Ionicons name="chevron-back" size={22} color={theme.color.onVideo} />
+          </Pressable>
+        </SafeAreaView>
         <Ionicons name="camera-outline" size={48} color={theme.color.onSurface2} />
         <Text style={styles.permTitle}>{t('camera_access_needed')}</Text>
         <Text style={styles.permSub}>{t('scan_permission')}</Text>
@@ -242,7 +249,7 @@ export default function Scan() {
       <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setCameraReady(true)} />
       <SafeAreaView style={{ flex: 1 }}>
         <View style={styles.topBar}>
-          <Pressable style={styles.iconBtn} onPress={() => router.back()} testID="scan-back">
+          <Pressable style={styles.iconBtn} onPress={goBack} testID="scan-back">
             <Ionicons name="chevron-back" size={22} color={theme.color.onVideo} />
           </Pressable>
           <View style={styles.topLabel}>
@@ -252,16 +259,20 @@ export default function Scan() {
           <View style={{ width: 40 }} />
         </View>
 
-        <View style={styles.reticle} pointerEvents="none">
-          <View style={[styles.corner, { top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3 }]} />
-          <View style={[styles.corner, { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3 }]} />
-          <View style={[styles.corner, { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3 }]} />
-          <View style={[styles.corner, { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3 }]} />
+        {/* The viewfinder takes whatever space the controls leave, so the controls never cover it. */}
+        <View style={styles.viewfinder} pointerEvents="none">
+          {!result && (
+            <View style={styles.reticle}>
+              <View style={[styles.corner, { top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3 }]} />
+              <View style={[styles.corner, { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3 }]} />
+              <View style={[styles.corner, { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3 }]} />
+              <View style={[styles.corner, { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3 }]} />
+            </View>
+          )}
+          {scanning && <PanGuide hint={hint} label={t(hint === 'blurry' ? 'scan_slow_down' : hint === 'duplicate' ? 'scan_keep_panning' : 'scan_pan_hint')} />}
         </View>
 
-        {scanning && <PanGuide hint={hint} label={t(hint === 'blurry' ? 'scan_slow_down' : hint === 'duplicate' ? 'scan_keep_panning' : 'scan_pan_hint')} />}
-
-        <View style={styles.bottomWrap}>
+        <View style={[styles.bottomWrap, !result && styles.bottomScrim]}>
           {result ? (
             <View style={styles.resultSheet}>
               <BlurView tint="dark" intensity={60} style={StyleSheet.absoluteFill} />
@@ -420,7 +431,10 @@ function PanGuide({ hint, label }: { hint: ScanHint; label: string }) {
       <Animated.View style={{ transform: [{ translateX }], opacity }}>
         <Ionicons name="arrow-forward" size={44} color={warn ? theme.color.warning : theme.color.onVideo} />
       </Animated.View>
-      <Text style={[styles.panLabel, warn && { color: theme.color.warning }]} accessibilityLiveRegion="polite">{label}</Text>
+      <View style={[styles.panPill, warn && styles.panPillWarn]}>
+        {warn && <Ionicons name="alert-circle" size={20} color={theme.color.warning} />}
+        <Text style={styles.panLabel} accessibilityLiveRegion="polite" testID="scan-pan-hint">{label}</Text>
+      </View>
     </View>
   );
 }
@@ -428,6 +442,7 @@ function PanGuide({ hint, label }: { hint: ScanHint; label: string }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.black },
   center: { alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
+  permHeader: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 16, paddingTop: 8, zIndex: 2 },
   permTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginTop: 12 },
   permSub: { fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center' },
   permBtn: { marginTop: 20, backgroundColor: theme.color.brand, paddingHorizontal: 20, height: 48, borderRadius: theme.radius.md, alignItems: 'center', justifyContent: 'center' },
@@ -440,9 +455,11 @@ const styles = StyleSheet.create({
   iconBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.color.scrim, alignItems: 'center', justifyContent: 'center' },
   topLabel: { flex: 1, height: 40, borderRadius: theme.radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   topLabelText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, letterSpacing: 0.5 },
-  reticle: { position: 'absolute', top: '30%', left: '15%', right: '15%', bottom: '35%' },
+  viewfinder: { flex: 1, minHeight: 120, marginVertical: 12, alignItems: 'center', justifyContent: 'center' },
+  reticle: { position: 'absolute', top: '6%', left: '15%', right: '15%', bottom: '6%' },
   corner: { position: 'absolute', width: 26, height: 26, borderColor: theme.color.onVideo },
-  bottomWrap: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16 },
+  bottomWrap: { padding: 16, paddingTop: 14 },
+  bottomScrim: { backgroundColor: theme.color.scrim, borderTopLeftRadius: theme.radius.lg, borderTopRightRadius: theme.radius.lg },
   scanControls: { alignItems: 'center', gap: 10 },
   scanCount: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base, textAlign: 'center' },
   scanStatus: { flexDirection: 'row', gap: 10, alignSelf: 'center', backgroundColor: theme.color.scrimStrong, paddingHorizontal: 22, height: 54, borderRadius: theme.radius.pill, alignItems: 'center', justifyContent: 'center' },
@@ -467,8 +484,14 @@ const styles = StyleSheet.create({
   progressDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: theme.color.glassStrong },
   progressDotDone: { backgroundColor: theme.color.brand },
   progressDotGoal: { borderWidth: 1.5, borderColor: theme.color.onVideo },
-  panGuide: { position: 'absolute', top: '42%', left: 0, right: 0, alignItems: 'center', gap: 8 },
-  panLabel: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg, textShadowColor: theme.color.scrim, textShadowRadius: 6, textAlign: 'center', paddingHorizontal: 24 },
+  panGuide: { alignItems: 'center', gap: 10, paddingHorizontal: 20 },
+  panPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 360,
+    paddingHorizontal: 16, paddingVertical: 10, borderRadius: theme.radius.pill,
+    backgroundColor: theme.color.scrimStrong, borderWidth: 1, borderColor: theme.color.glassBorder,
+  },
+  panPillWarn: { borderColor: theme.color.warning, borderWidth: 2 },
+  panLabel: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.xl, lineHeight: 26, textAlign: 'center', flexShrink: 1 },
   resButtons: { flexDirection: 'row', gap: 10, marginTop: 16 },
   resGhost: { flex: 1, height: 48, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.glassStrong, alignItems: 'center', justifyContent: 'center' },
   resGhostText: { fontFamily: theme.font.textBold, color: theme.color.onVideo },

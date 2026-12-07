@@ -82,11 +82,13 @@ export default function Dashboard() {
         >
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.hello}>{t('dashboard_hello').replace('{name}', user?.name?.split(' ')[0] || 'Director')}</Text>
+              <Text style={styles.hello} testID="dashboard-greeting">{user?.first_name ? t('dashboard_hello').replace('{name}', user.first_name) : t('dashboard_hello_there')}</Text>
               <Text style={styles.title}>{t('ready_magic')}</Text>
             </View>
             <Pressable style={styles.avatar} onPress={() => router.push('/(tabs)/profile')} testID="dashboard-avatar">
-              <Text style={styles.avatarText}>{(user?.name?.[0] || 'D').toUpperCase()}</Text>
+              {user?.first_name
+                ? <Text style={styles.avatarText}>{user.first_name[0].toUpperCase()}</Text>
+                : <Ionicons name="person" size={20} color={theme.color.onSurface} />}
             </Pressable>
           </View>
 
@@ -130,16 +132,19 @@ export default function Dashboard() {
               <Pressable style={styles.tpl} onPress={() => onTemplate(item)} testID={`template-card-${item.id}`}>
                 <Image source={{ uri: item.image }} style={StyleSheet.absoluteFill} contentFit="cover" />
                 <LinearGradient colors={[theme.color.transparent, theme.color.glass]} style={StyleSheet.absoluteFill} />
+                {/* Fixed-height title area so every card's title starts on the same line. */}
                 <View style={styles.tplText}>
-                  <Text style={styles.tplName}>{t(`template_${item.id}`)}</Text>
-                  <Text style={styles.tplMood}>{t(`template_mood_${item.id}`)} · {item.duration}s</Text>
+                  <View style={styles.tplNameBox}>
+                    <Text style={styles.tplName} numberOfLines={2}>{t(`template_${item.id}`)}</Text>
+                  </View>
+                  <Text style={styles.tplMood} numberOfLines={2}>{t(`template_mood_${item.id}`)} · {item.duration}s</Text>
                 </View>
               </Pressable>
             )}
           />
 
           <View style={styles.recentHead}>
-            <Text style={styles.sectionTitle}>{t('recent_projects')}</Text>
+            <Text style={[styles.sectionTitle, styles.sectionTitleInRow]}>{t('recent_projects')}</Text>
             <Pressable onPress={() => router.push('/(tabs)/projects')}>
               <Text style={{ fontFamily: theme.font.textBold, color: theme.color.brand }}>{t('see_all')}</Text>
             </Pressable>
@@ -205,9 +210,12 @@ const styles = StyleSheet.create({
     backgroundColor: theme.color.surface2,
   },
   tplText: { position: 'absolute', bottom: 14, left: 14, right: 14 },
-  tplName: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
-  tplMood: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.sm, marginTop: 4, textTransform: 'uppercase', letterSpacing: 1 },
+  tplNameBox: { height: 42, justifyContent: 'flex-start' },
+  tplName: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg, lineHeight: 21 },
+  tplMood: { fontFamily: theme.font.text, color: theme.color.onVideoMuted, fontSize: theme.size.sm, lineHeight: 16, height: 32, marginTop: 4, textTransform: 'uppercase', letterSpacing: 1 },
+  // The row already has the 20px inset, so its title must not add another (it lined up 20px right of the other headers).
   recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginTop: 32, marginBottom: 12 },
+  sectionTitleInRow: { paddingHorizontal: 0, marginBottom: 0 },
   empty: { padding: 40, alignItems: 'center', gap: 12 },
   emptyText: { fontFamily: theme.font.text, color: theme.color.onSurface2 },
   loadError: { marginHorizontal: 20, marginTop: 18, padding: 14, borderRadius: 12, backgroundColor: theme.color.errorTint, borderWidth: 1, borderColor: theme.color.errorBorder, gap: 8 },

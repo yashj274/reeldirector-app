@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { formatRemaining, remainingSeconds, type ProgressSample } from '@/src/editor/exportEstimate';
+import { etaLabel, nextEta, type Eta, type ProgressSample } from '@/src/editor/exportEstimate';
 import type { Resolution } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { ActionButton, ChoiceRow, ErrorText, Hint, SectionLabel } from './controls';
@@ -15,21 +15,25 @@ export function ExportSheet({ resolution, onResolution, summary, sizeHint, onSta
   resolution: Resolution; onResolution: (value: Resolution) => void; summary: string; sizeHint: string;
   onStart: () => void; progress: ExportProgress | null; error: string;
 }) {
-  const [now, setNow] = useState(Date.now());
+  // Smoothed time left, refreshed once a second. Starts again for each export.
+  const [eta, setEta] = useState<Eta>(null);
+  const samplesRef = useRef<ProgressSample[]>([]);
+  samplesRef.current = progress?.samples || [];
+  const startedAt = progress?.startedAt;
   useEffect(() => {
-    if (!progress) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    setEta(null);
+    if (startedAt === undefined) return undefined;
+    const timer = setInterval(() => setEta((previous) => nextEta(previous, samplesRef.current, Date.now())), 1000);
     return () => clearInterval(timer);
-  }, [progress]);
+  }, [startedAt]);
 
   if (progress) {
     const percent = progress.percent ?? 0;
-    const left = remainingSeconds(progress.samples, progress.startedAt, now, progress.estimate);
     return (
       <View accessibilityLiveRegion="polite">
         <View style={styles.headline}>
           <Text style={styles.percent}>{`${Math.round(percent)}%`}</Text>
-          <Text style={styles.eta}>{percent >= 100 ? 'Finishing…' : formatRemaining(left)}</Text>
+          <Text style={styles.eta}>{percent >= 100 ? 'Finishing…' : etaLabel(eta)}</Text>
         </View>
         <View style={styles.bar} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}>
           <View style={[styles.fill, { width: `${Math.max(2, Math.min(100, percent))}%` }]} />

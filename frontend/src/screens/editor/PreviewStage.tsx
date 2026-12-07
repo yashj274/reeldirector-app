@@ -4,7 +4,7 @@ import { VideoView, type VideoPlayer } from 'expo-video';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { activeAt, getTrack, mainItems } from '@/src/editor/editDoc';
+import { activeAt, getTrack, mainItems, TEXT_PLACEHOLDER } from '@/src/editor/editDoc';
 import { expoFontFamily } from '@/src/editor/fonts';
 import { presetCss } from '@/src/editor/looks';
 import { animationSpans, textFrameAt } from '@/src/editor/textAnim';
@@ -161,7 +161,12 @@ export function PreviewStage(props: Props) {
         {shownTexts.map((item) => {
           const selected = item.id === selectedId;
           const inTime = textTime >= item.start && textTime < item.start + item.duration;
-          const frame = selected && !playing ? { visible: true, opacity: 1, scale: 1, dy: 0, text: item.text } : textFrameAt(item, textTime);
+          // A new item starts empty: show a faint placeholder while it is selected so it can be seen and moved.
+          const placeholder = !item.text.trim();
+          if (placeholder && !selected) return null;
+          const frame = selected && !playing
+            ? { visible: true, opacity: placeholder ? 0.55 : 1, scale: 1, dy: 0, text: placeholder ? TEXT_PLACEHOLDER : item.text }
+            : textFrameAt(item, textTime);
           return (
             <TextOverlay
               key={item.id} item={item} mediaWidth={mediaWidth} mediaHeight={mediaHeight} shortSide={shortSide}

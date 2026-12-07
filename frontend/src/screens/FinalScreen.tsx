@@ -17,6 +17,8 @@ import { File, Paths } from 'expo-file-system';
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { useGoBack } from '@/src/useGoBack';
+import { useContainerSize } from '@/src/useContainerSize';
 
 const STYLES = ['cinematic', 'luxury', 'minimal', 'action', 'editorial', 'warm', 'fast_pace'];
 const RATIOS = [
@@ -30,7 +32,10 @@ export default function FinalPlayer() {
   const t = useT();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const goBack = useGoBack({ pathname: '/project/[id]', params: { id: id || '' } });
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  // Width comes from the screen's own container: on wide web screens the app is a 560px column.
+  const [container, onContainerLayout] = useContainerSize({ width: Math.min(windowWidth, 560), height: windowHeight });
   const [project, setProject] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [rebuilding, setRebuilding] = useState(false);
@@ -122,7 +127,7 @@ export default function FinalPlayer() {
   const ratioMatch = String(project?.export?.aspect_ratio || '9:16').match(/^(\d+):(\d+)/);
   const aspectRatio = ratioMatch ? Number(ratioMatch[1]) / Number(ratioMatch[2]) : 9 / 16;
   const playerHeight = Math.min(windowHeight * 0.68, 680);
-  const playerWidth = Math.min(Math.max(1, windowWidth - 40), playerHeight * aspectRatio);
+  const playerWidth = Math.min(Math.max(1, container.width - 40), playerHeight * aspectRatio);
   const playerFrameHeight = playerWidth / aspectRatio;
 
   if (loading) {
@@ -140,7 +145,7 @@ export default function FinalPlayer() {
         <Ionicons name="alert-circle-outline" size={42} color={theme.color.error} />
         <Text style={{ fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.xl, marginTop: 12 }}>{t('could_not_open_reel')}</Text>
         <Text style={{ fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center', marginTop: 8 }}>{loadError || t('project_unavailable')}</Text>
-        <Pressable style={styles.errorBack} onPress={() => router.back()}><Text style={{ fontFamily: theme.font.textBold, color: theme.color.white }}>{t('go_back')}</Text></Pressable>
+        <Pressable style={styles.errorBack} onPress={goBack}><Text style={{ fontFamily: theme.font.textBold, color: theme.color.white }}>{t('go_back')}</Text></Pressable>
       </View>
     );
   }
@@ -148,10 +153,10 @@ export default function FinalPlayer() {
   const exp = project.export;
 
   return (
-    <View style={styles.root} testID="final-player-screen">
+    <View style={styles.root} testID="final-player-screen" onLayout={onContainerLayout}>
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} testID="final-back">
+          <Pressable onPress={goBack} testID="final-back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title} numberOfLines={1}>{t('reel_ready')}</Text>

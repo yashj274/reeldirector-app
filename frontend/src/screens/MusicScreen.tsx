@@ -11,11 +11,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { useGoBack } from '@/src/useGoBack';
 
 export default function MusicPicker() {
   const t = useT();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const goBack = useGoBack({ pathname: '/project/[id]/export', params: { id: id || '' } });
   const player = useAudioPlayer(null);
   const [project, setProject] = useState<any>(null);
   const [pickedFile, setPickedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
@@ -101,7 +103,7 @@ export default function MusicPicker() {
     <View style={styles.root} testID="music-picker-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} testID="music-back">
+          <Pressable onPress={goBack} testID="music-back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title}>{t('soundtrack')}</Text>
