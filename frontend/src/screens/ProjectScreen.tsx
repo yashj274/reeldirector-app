@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
+import { SkeletonScreen } from '@/src/Skeleton';
 import { labelFor, useT } from '@/src/i18n';
 import { shotProgress } from '@/src/shotFlow';
 import { useGoBack } from '@/src/useGoBack';
@@ -138,8 +139,8 @@ export default function ProjectDetail() {
 
   if (loading && !proj) {
     return (
-      <View style={[styles.root, { alignItems: 'center', justifyContent: 'center' }]}>
-        <ActivityIndicator color={theme.color.brand} />
+      <View style={styles.root}>
+        <SkeletonScreen />
       </View>
     );
   }
@@ -195,7 +196,7 @@ export default function ProjectDetail() {
           <View style={styles.metaCard}>
             <Text style={styles.metaLabel}>{labelFor('shoot_type', proj.shoot_type).toUpperCase()} · {labelFor('style', proj.style).toUpperCase()}</Text>
             <Text style={styles.metaTitle}>{labelFor('mood', proj.mood)} · {proj.duration_seconds}s</Text>
-            <Text style={styles.metaSub}>{proj.purpose || t('no_purpose')}</Text>
+            <Text style={styles.metaSub} numberOfLines={detailsOpen || !proj.storyboard ? undefined : 2}>{proj.purpose || t('no_purpose')}</Text>
           </View>
           {(storyboardNotice || proj.storyboard_ai_generated === false) && (
             <View style={styles.storyboardNoticeBox} accessibilityRole="alert">
@@ -239,7 +240,7 @@ export default function ProjectDetail() {
                   <Text style={styles.scriptText} numberOfLines={detailsOpen ? undefined : 3}>{proj.script}</Text>
                 </View>
               )}
-              {(!!proj.scene_map?.summary || !!proj.script) && (
+              {(!!proj.scene_map?.summary || !!proj.script || String(proj.purpose || '').length > 90) && (
                 <Pressable onPress={() => setDetailsOpen((value) => !value)} style={styles.moreLink} testID="project-toggle-details">
                   <Text style={styles.linkText}>{detailsOpen ? t('show_less') : t('show_more')}</Text>
                   <Ionicons name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={14} color={theme.color.brand} />

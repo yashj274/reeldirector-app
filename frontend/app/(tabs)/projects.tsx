@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
+import { SkeletonRows } from '@/src/Skeleton';
 import { labelFor, useT } from '@/src/i18n';
 
 export default function Projects() {
@@ -48,16 +49,22 @@ export default function Projects() {
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
           <Text style={styles.title}>{t('all_projects')}</Text>
-          <Pressable style={styles.newBtn} onPress={() => router.push('/project/new')} testID="projects-new-button">
+          <Pressable style={styles.newBtn} onPress={() => router.push('/project/new')} testID="projects-new-button"
+            accessibilityRole="button" accessibilityLabel={t('start_new_reel')}>
             <Ionicons name="add" size={20} color={theme.color.white} />
           </Pressable>
         </View>
         {loading ? (
-          <ActivityIndicator color={theme.color.brand} style={{ marginTop: 40 }} />
+          <SkeletonRows count={5} />
         ) : items.length === 0 ? (
           <View style={styles.empty}>
             <Ionicons name="albums-outline" size={44} color={theme.color.onSurface3} />
-            <Text style={styles.emptyText}>{t('no_projects')}</Text>
+            <Text style={styles.emptyTitle}>{t('no_projects_title')}</Text>
+            <Text style={styles.emptyText}>{t('no_projects_sub')}</Text>
+            <Pressable onPress={() => router.push('/project/new')} style={styles.emptyCta} accessibilityRole="button" testID="projects-empty-new">
+              <Ionicons name="add" size={18} color={theme.color.white} />
+              <Text style={styles.emptyCtaText}>{t('start_new_reel')}</Text>
+            </Pressable>
           </View>
         ) : (
           <FlatList
@@ -150,7 +157,10 @@ const styles = StyleSheet.create({
   title: { fontFamily: theme.font.display, flex: 1, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -0.8 },
   newBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
   empty: { padding: 40, alignItems: 'center', gap: 12, marginTop: 40 },
-  emptyText: { fontFamily: theme.font.text, color: theme.color.onSurface2 },
+  emptyText: { fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center', lineHeight: 20 },
+  emptyTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl },
+  emptyCta: { marginTop: 6, height: 46, paddingHorizontal: 20, borderRadius: theme.radius.pill, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  emptyCtaText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.base },
   card: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     backgroundColor: theme.color.surface2, borderRadius: theme.radius.md,

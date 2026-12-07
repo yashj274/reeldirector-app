@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { shotProgress } from '@/src/shotFlow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl,
+  FlatList, Pressable, RefreshControl,
   ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -13,6 +13,7 @@ import * as Haptics from 'expo-haptics';
 
 import { api, getUser } from '@/src/api';
 import { theme } from '@/src/theme';
+import { SkeletonScreen } from '@/src/Skeleton';
 import { labelFor, useT } from '@/src/i18n';
 
 export default function Dashboard() {
@@ -65,8 +66,8 @@ export default function Dashboard() {
 
   if (loading) {
     return (
-      <View style={[styles.root, { alignItems: 'center', justifyContent: 'center' }]}>
-        <ActivityIndicator color={theme.color.brand} />
+      <View style={styles.root}>
+        <SkeletonScreen />
       </View>
     );
   }
@@ -193,6 +194,10 @@ export default function Dashboard() {
             <View style={styles.empty}>
               <Ionicons name="film-outline" size={40} color={theme.color.onSurface3} />
               <Text style={styles.emptyText}>{t('first_masterpiece')}</Text>
+              <Pressable onPress={onNewProject} style={styles.emptyCta} accessibilityRole="button" testID="dashboard-empty-new">
+                <Ionicons name="sparkles" size={16} color={theme.color.white} />
+                <Text style={styles.emptyCtaText}>{t('make_first_reel')}</Text>
+              </Pressable>
             </View>
           ) : (
             <View style={{ paddingHorizontal: 20, gap: 12 }}>
@@ -223,6 +228,8 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
+  emptyCta: { marginTop: 14, height: 44, paddingHorizontal: 18, borderRadius: theme.radius.pill, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  emptyCtaText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.base },
   continueCard: { marginHorizontal: 20, marginBottom: 14, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   continueThumb: { width: 56, height: 72, borderRadius: theme.radius.md, overflow: 'hidden', backgroundColor: theme.color.brandTint, alignItems: 'center', justifyContent: 'center' },
   continueEyebrow: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, letterSpacing: 0.3, textTransform: 'uppercase' },
