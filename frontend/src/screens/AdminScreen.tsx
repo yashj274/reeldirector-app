@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 
 
 import { api } from '@/src/api';
@@ -22,6 +23,7 @@ const SERVICE_LABELS: Record<string, string> = {
 
 export default function AdminScreen() {
   const goBack = useGoBack('/(tabs)/dashboard');
+  const router = useRouter();
   const [checking, setChecking] = useState(true);
   const [allowed, setAllowed] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -131,6 +133,14 @@ export default function AdminScreen() {
                   <View style={{ flex: 1 }}><Text style={styles.welcomeTitle}>App operations</Text><Text style={styles.muted}>A private overview of service readiness and recent work.</Text></View>
                   <View style={styles.livePill}><View style={styles.liveDot} /><Text style={styles.liveText}>ADMIN</Text></View>
                 </View>
+                <Pressable onPress={() => router.push('/studio' as any)} style={styles.studioCard} accessibilityRole="button" testID="admin-open-studio">
+                  <Ionicons name="sparkles" size={22} color={theme.color.brand} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.studioTitle}>AI Studio</Text>
+                    <Text style={styles.muted}>Teach the AI director from professional reels, browse what it learned, and chat with it.</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color={theme.color.onSurface3} />
+                </Pressable>
                 {overview ? <>
                   <View style={styles.metrics}>
                     <View style={styles.metric}><Text style={styles.metricLabel}>TOTAL PROJECTS</Text><Text style={styles.metricValue}>{overview.project_count ?? '—'}</Text></View>
@@ -196,6 +206,8 @@ function formatDate(value?: string) {
 }
 
 const styles = StyleSheet.create({
+  studioCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, marginBottom: 14, borderRadius: theme.radius.lg, borderWidth: 1, borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
+  studioTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg },
   root: { flex: 1, backgroundColor: theme.color.surface }, safe: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingTop: 6, paddingBottom: 18, gap: 12 },
   back: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
