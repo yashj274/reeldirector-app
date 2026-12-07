@@ -225,6 +225,16 @@ export default function DirectorCamera() {
   const shotIndexRef = useRef(shot ? parseInt(shot) : 0);
   const [instruction, setInstruction] = useState<DirectorGuidance | null>(null);
   const [recording, setRecording] = useState(false);
+  // 3-2-1 before recording, so the user can get both hands on the phone first.
+  const [countdownOn, setCountdownOn] = useState(true);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const countdownTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cancelCountdown = useCallback(() => {
+    if (countdownTimer.current) clearInterval(countdownTimer.current);
+    countdownTimer.current = null;
+    setCountdown(null);
+  }, []);
+  useEffect(() => cancelCountdown, [cancelCountdown]);
   const [recSeconds, setRecSeconds] = useState(0);
   const [analyzing, setAnalyzing] = useState(false);
   const [review, setReview] = useState<ReviewState | null>(null);
@@ -677,6 +687,24 @@ export default function DirectorCamera() {
       setRecSeconds(elapsed);
       if (elapsed >= targetDur) void stopRec();
     }, 100);
+  };
+
+  const onRecordPress = () => {
+    if (recording || countdown !== null) return;
+    if (!countdownOn || !cameraReady) { void startRec(); return; }
+    setCameraError(null);
+    setBrightnessOpen(false);
+    let remaining = 3;
+    setCountdown(remaining);
+    countdownTimer.current = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        cancelCountdown();
+        void startRec();
+      } else {
+        setCountdown(remaining);
+      }
+    }, 1000);
   };
 
   const startRec = async () => {
@@ -1274,11 +1302,20 @@ export default function DirectorCamera() {
           </View>
         )}
 
+        {countdown !== null && (
+          <View style={styles.countdownWrap} pointerEvents="none" testID="camera-countdown">
+            <Text style={styles.countdownText}>{countdown}</Text>
+            <Text style={styles.countdownHint}>{t('countdown_hint')}</Text>
+          </View>
+        )}
+
         {!review && <MovementGuide movement={shotObj?.camera_movement || 'static'} label={t('move_guide')} movementLabel={movementLabel} />}
 
         {/* Right-side quick controls */}
-        {!review && !recording && (
+        {!review && !recording && countdown === null && (
           <View style={styles.sideCol}>
+            <IconChip label={t('countdown_3s')} on={countdownOn} icon="timer-outline"
+              onPress={() => setCountdownOn((value) => !value)} testID="cam-countdown" />
             <IconChip label={t('grid')} on={grid} icon="grid-outline" onPress={() => setGrid((v) => !v)} testID="cam-grid" />
             <IconChip icon={flash === 'on' ? 'flash' : 'flash-off'} on={flash !== 'off'}
               label={t('flashlight')} onPress={() => void toggleFlash()} testID="cam-flash" />
@@ -1370,8 +1407,10 @@ export default function DirectorCamera() {
                 <Text style={styles.timer}>{recording ? `${recSeconds.toFixed(1)}s / ${targetDur.toFixed(1)}s` : `${targetDur.toFixed(1)}s`}</Text>
                 {cameraError && <Text style={styles.cameraError}>{cameraError}</Text>}
                 <Pressable
-                  onPress={recording ? stopRec : startRec}
+                  onPress={recording ? stopRec : countdown !== null ? cancelCountdown : onRecordPress}
                   style={styles.recBtnOuter}
+                  accessibilityRole="button"
+                  accessibilityLabel={recording ? t('stop_recording') : countdown !== null ? t('cancel_countdown') : t('start_recording')}
                   testID="camera-record-button"
                 >
                   <View style={[styles.recBtnInner, recording && styles.recBtnInnerActive]} />
@@ -1417,6 +1456,9 @@ function IconChip({ icon, on, onPress, testID, label }: { icon: keyof typeof Ion
 }
 
 const styles = StyleSheet.create({
+  countdownWrap: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', zIndex: 5 },
+  countdownText: { fontFamily: theme.font.display, color: theme.color.onVideo, fontSize: 120, lineHeight: 132, textShadowColor: theme.color.scrim, textShadowRadius: 12 },
+  countdownHint: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.base, marginTop: 4, textShadowColor: theme.color.scrim, textShadowRadius: 8 },
   // overflow: hidden keeps a digitally zoomed (scaled) preview inside the screen,
   // so it can never widen the page or push the header and close button away.
   root: { flex: 1, backgroundColor: theme.color.black, overflow: 'hidden' },

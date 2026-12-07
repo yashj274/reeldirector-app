@@ -107,6 +107,7 @@ const STRINGS: Record<string, Record<string, string>> = {
     all_shots_skipped: 'All shots are skipped. Include one to start filming.',
     subscription: 'Subscription', downloads: 'Downloads', notifications: 'Notifications', help_faq: 'Help & FAQ',
     send_feedback: 'Send Feedback', privacy: 'Privacy', log_out: 'Log out', home: 'Home', all_projects: 'Projects',
+    countdown_3s: '3s timer', countdown_hint: 'Get ready… tap the button to cancel', start_recording: 'Start recording', stop_recording: 'Stop recording', cancel_countdown: 'Cancel countdown',
     continue_your_reel: 'Continue your reel', continue_next_plan: 'Next: plan your shots', continue_next_edit: 'All shots done. Next: edit and export',
     continue_next_shoot: '{done} of {total} shots filmed. Keep going!',
     project_status_draft: 'Draft', project_status_storyboarded: 'Script ready', project_status_shooting: 'In progress',

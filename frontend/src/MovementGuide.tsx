@@ -77,9 +77,10 @@ export function MovementGuide({ movement = 'static', label, movementLabel }: Pro
 }
 
 const styles = StyleSheet.create({
+  // Sits at the left edge (the quick controls are on the right) so it never covers the subject.
   wrap: {
-    position: 'absolute', alignSelf: 'center', top: '37%', alignItems: 'center',
-    opacity: 0.78, zIndex: 1, width: 210, height: 170,
+    position: 'absolute', left: 4, top: '34%', alignItems: 'center', justifyContent: 'center',
+    opacity: 0.72, zIndex: 1, width: 120, height: 150, transform: [{ scale: 0.72 }],
   },
   revealedScene: { position: 'absolute', top: 38, left: 24 },
   deviceAndHand: { width: 68, height: 116 },
