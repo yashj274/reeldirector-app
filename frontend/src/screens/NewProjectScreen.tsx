@@ -56,6 +56,37 @@ function inferCategoryDefaults(text: string) {
   return { category: 'social_media', mood: 'Cinematic', duration: 30, style: 'cinematic', specific: false };
 }
 
+const EXAMPLES = [
+  { id: 'cafe', label: 'Cafe opening', text: 'A 20-second reel for our cafe opening: latte art, fresh pastries and our first happy customers.' },
+  { id: 'wedding', label: 'Wedding highlights', text: "Highlight reel of my sister's wedding: the haldi morning, the baraat dance and the emotional goodbye at night." },
+  { id: 'product', label: 'Product launch', text: 'A 15-second launch reel for our new product: close-up details, how it works, and a clear call to buy.' },
+  { id: 'gym', label: 'Gym hype', text: 'A fast, high-energy gym reel of my workout: heavy lifts, sweat, and a strong finish.' },
+];
+
+/** A short project name from the description, used when the name is left empty. */
+function titleFromPurpose(purpose: string) {
+  const first = purpose.trim().split(/[.!?:\n]/)[0].replace(/^(a|an|the)\s+/i, '').trim();
+  const words = first.split(/\s+/).filter(Boolean);
+  let out = '';
+  for (const word of words) {
+    if ((out + ' ' + word).trim().length > 40) break;
+    out = (out + ' ' + word).trim();
+  }
+  out = out || 'My reel';
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+type SpeechRecognitionLike = {
+  lang: string; continuous: boolean; interimResults: boolean;
+  onresult: ((event: any) => void) | null; onend: (() => void) | null; onerror: (() => void) | null;
+  start: () => void; stop: () => void;
+};
+function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  const w = window as any;
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
 export default function NewProject() {
   const router = useRouter();
   const goBack = useGoBack('/(tabs)/dashboard');
@@ -98,10 +129,16 @@ export default function NewProject() {
   const latestText = useRef({ title, purpose });
   latestText.current = { title, purpose };
 
+  const [customize, setCustomize] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceSupported = useMemo(() => !!speechRecognitionCtor(), []);
+  useEffect(() => () => { recognitionRef.current?.stop(); }, []);
+
   const [customOpen, setCustomOpen] = useState(false);
   const [customName, setCustomName] = useState('');
 
-  const canSubmit = useMemo(() => title.trim().length >= 2 && purpose.trim().length >= 10, [title, purpose]);
+  const canSubmit = useMemo(() => purpose.trim().length >= 10, [purpose]);
 
   useEffect(() => {
     void api.warmBackend();
@@ -158,6 +195,43 @@ export default function NewProject() {
     if (createErrorRef.current) setCreateError('');
   }, []);
 
+  const toggleVoice = () => {
+    if (listening) { recognitionRef.current?.stop(); return; }
+    const Ctor = speechRecognitionCtor();
+    if (!Ctor) return;
+    try {
+      const recognition = new Ctor();
+      recognition.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
+      recognition.continuous = true;
+      recognition.interimResults = false;
+      recognition.onresult = (event: any) => {
+        let spoken = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          if (event.results[i].isFinal) spoken += event.results[i][0].transcript;
+        }
+        spoken = spoken.trim();
+        if (!spoken) return;
+        const current = latestText.current.purpose.trim();
+        onPurposeChange(`${current ? `${current} ` : ''}${spoken}`.slice(0, 500));
+      };
+      recognition.onend = () => { setListening(false); recognitionRef.current = null; };
+      recognition.onerror = () => { setListening(false); recognitionRef.current = null; };
+      recognitionRef.current = recognition;
+      recognition.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const durationLabel = durationMode === 'auto' ? t('ai_length') : `${duration}s`;
+  const platformLabel = PLATFORMS.find((p) => p.id === platform)?.label || platform;
+  const aiThinking = recommendationState === 'waiting' || recommendationState === 'loading';
+  const pickedTitle = useMyStyle ? t('picked_your_style') : params.template ? t('picked_template') : t('picked_by_ai');
+  const pickedHint = purpose.trim().length < 10
+    ? t('picked_hint_empty')
+    : aiThinking ? t('ai_setup_thinking') : recommendationState === 'fallback' ? t('picked_hint_fallback') : t('picked_hint_ready');
+
   const addCustom = () => {
     const raw = customName.trim();
     if (raw.length < 2) return;
@@ -183,14 +257,14 @@ export default function NewProject() {
   };
 
   const submit = async () => {
-    if (title.trim().length < 2) { setCreateError(t('title_required_error')); return; }
     if (purpose.trim().length < 10) { setCreateError(t('purpose_required')); return; }
+    const finalTitle = title.trim().length >= 2 ? title.trim() : titleFromPurpose(purpose);
     if (!canSubmit) return;
     setCreateError('');
     setBusy(true);
     try {
       const p = await api.createProject({
-        title: title.trim(), shoot_type: shootType, purpose, mood, duration_seconds: duration, duration_mode: durationMode,
+        title: finalTitle, shoot_type: shootType, purpose, mood, duration_seconds: duration, duration_mode: durationMode,
         style, platform, audience, language: await getLanguage(), use_creator_style: useMyStyle,
       });
       router.replace({ pathname: '/project/[id]/scan', params: { id: p.id, flow: 'new' } });
@@ -222,77 +296,118 @@ export default function NewProject() {
         </View>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-            <Text style={styles.label}>{t('give_reel_name')}</Text>
-            <View style={styles.input}>
-              <TextInput value={title} onChangeText={setTitle} placeholder={t('reel_name_example')}
-                placeholderTextColor={theme.color.onSurface3} style={styles.text}
-                testID="new-project-title" />
-            </View>
+            <Text style={styles.heroTitle}>{t('new_reel_question')}</Text>
+            <Text style={styles.heroSub}>{t('new_reel_question_sub')}</Text>
 
-            <Text style={styles.label}>{t('purpose_label')} <Text style={{ color: theme.color.brand }}>*</Text></Text>
             <View style={[styles.input, styles.purposeInput]}>
               <TextInput value={purpose} onChangeText={onPurposeChange}
                 placeholder={t('purpose_placeholder')}
                 placeholderTextColor={theme.color.onSurface3} style={[styles.text, styles.purposeText]}
                 multiline textAlignVertical="top" maxLength={500}
+                accessibilityLabel={t('purpose_label')}
                 testID="new-project-purpose" />
+              {voiceSupported && (
+                <Pressable onPress={toggleVoice} style={[styles.micButton, listening && styles.micButtonOn]}
+                  accessibilityRole="button" accessibilityLabel={listening ? t('voice_stop') : t('voice_start')}
+                  testID="new-project-voice">
+                  <Ionicons name={listening ? 'stop' : 'mic'} size={18} color={listening ? theme.color.white : theme.color.brand} />
+                </Pressable>
+              )}
             </View>
-            <Text style={styles.helper}>{t('purpose_hint')}</Text>
+            {listening ? <Text style={[styles.helper, { color: theme.color.brand }]}>{t('voice_listening')}</Text>
+              : <Text style={styles.helper}>{t('purpose_hint')}</Text>}
 
-            <View style={styles.recommendationStatus}>
-              {(recommendationState === 'waiting' || recommendationState === 'loading') && <ActivityIndicator size="small" color={theme.color.brand} />}
-              {recommendationState !== 'idle' && <Text style={styles.recommendationText}>
-                {recommendationState === 'ready' ? t('ai_setup_ready') : recommendationState === 'fallback' ? t('ai_setup_fallback') : t('ai_setup_thinking')}
-              </Text>}
+            {purpose.trim().length === 0 && (
+              <View style={styles.examples}>
+                {EXAMPLES.map((example) => (
+                  <Pressable key={example.id} onPress={() => onPurposeChange(example.text)} style={styles.exampleChip}
+                    accessibilityRole="button" accessibilityLabel={`${t('use_example')}: ${example.label}`}
+                    testID={`new-project-example-${example.id}`}>
+                    <Ionicons name="sparkles-outline" size={14} color={theme.color.brand} />
+                    <Text style={styles.exampleText}>{example.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+
+            <Text style={styles.label}>{t('give_reel_name_optional')}</Text>
+            <View style={styles.input}>
+              <TextInput value={title} onChangeText={setTitle}
+                placeholder={purpose.trim().length >= 10 ? titleFromPurpose(purpose) : t('reel_name_example')}
+                placeholderTextColor={theme.color.onSurface3} style={styles.text}
+                accessibilityLabel={t('give_reel_name_optional')}
+                testID="new-project-title" />
             </View>
 
+            <View style={styles.pickedCard} testID="new-project-picked-card">
+              <View style={styles.pickedHeader}>
+                <Ionicons name="sparkles" size={16} color={theme.color.brand} />
+                <Text style={styles.pickedTitle}>{pickedTitle}</Text>
+                {aiThinking && <ActivityIndicator size="small" color={theme.color.brand} style={{ marginLeft: 6 }} />}
+                <View style={{ flex: 1 }} />
+                <Pressable onPress={() => setCustomize((value) => !value)} accessibilityRole="button"
+                  accessibilityLabel={customize ? t('done') : t('customize')} testID="new-project-customize">
+                  <Text style={styles.pickedEdit}>{customize ? t('done') : t('customize')}</Text>
+                </Pressable>
+              </View>
+              <View style={styles.pickedPills}>
+                {[label(shootType, t), t(`style_${style}`), t(`mood_${mood.toLowerCase()}`), durationLabel, platformLabel].map((value, index) => (
+                  <View key={`${index}-${value}`} style={styles.pickedPill}><Text style={styles.pickedPillText}>{value}</Text></View>
+                ))}
+              </View>
+              <Text style={styles.pickedHint}>{pickedHint}</Text>
+            </View>
+
+            {customize && <View testID="new-project-customize-panel">
             <Text style={styles.label}>{t('type_of_shoot')}</Text>
-            <View style={styles.chipRow}>
-              {types.map((id) => chip(shootType === id, label(id, t), () => { setChoicesTouched(true); setShootType(id); }, `chip-shoot-${id}`))}
-              <Pressable onPress={() => setCustomOpen(true)} style={[styles.chip, styles.chipAdd]} testID="chip-shoot-add-custom">
-                <Ionicons name="add" size={16} color={theme.color.brand} />
-                <Text style={[styles.chipText, { color: theme.color.brand, marginLeft: 4 }]}>{t('custom')}</Text>
+              <View style={styles.chipRow}>
+                {types.map((id) => chip(shootType === id, label(id, t), () => { setChoicesTouched(true); setShootType(id); }, `chip-shoot-${id}`))}
+                <Pressable onPress={() => setCustomOpen(true)} style={[styles.chip, styles.chipAdd]} testID="chip-shoot-add-custom">
+                  <Ionicons name="add" size={16} color={theme.color.brand} />
+                  <Text style={[styles.chipText, { color: theme.color.brand, marginLeft: 4 }]}>{t('custom')}</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.label}>{t('style_label')}</Text>
+              <View style={styles.chipRow}>
+                {STYLES.map((value) => chip(style === value, t(`style_${value}`), () => { setChoicesTouched(true); setStyle(value); }, `chip-style-${value}`))}
+              </View>
+              <Text style={styles.label}>{t('mood')}</Text>
+              <View style={styles.chipRow}>
+                {MOODS.map((m) => chip(mood === m, t(`mood_${m.toLowerCase()}`), () => { setChoicesTouched(true); setMood(m); }, `chip-mood-${m}`))}
+              </View>
+              <Text style={styles.label}>{t('duration')}</Text>
+              <View style={styles.chipRow}>
+                {chip(durationMode === 'auto', t('ai_picks'), () => setDurationMode('auto'), 'chip-dur-auto')}
+                {DURATIONS.map((d) => chip(durationMode === 'manual' && duration === d, `${d}s`, () => {
+                  setChoicesTouched(true); setDuration(d); setDurationMode('manual');
+                }, `chip-dur-${d}`))}
+              </View>
+              <Text style={styles.label}>{t('platform')}</Text>
+              <View style={styles.chipRow}>
+                {PLATFORMS.map((p) => chip(platform === p.id, p.label, () => { setChoicesTouched(true); setPlatform(p.id); }, `chip-plat-${p.id}`))}
+              </View>
+
+              <Pressable style={[styles.myStyle, useMyStyle && styles.myStyleOn]} onPress={toggleMyStyle}
+                accessibilityRole="checkbox" accessibilityState={{ checked: useMyStyle }} testID="new-project-use-my-style">
+                <Ionicons name={useMyStyle ? 'checkbox' : 'square-outline'} size={22} color={useMyStyle ? theme.color.brand : theme.color.onSurface3} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.myStyleTitle}>{t('create_in_my_style')}</Text>
+                  <Text style={styles.myStyleHint}>{t('create_in_my_style_help')}</Text>
+                </View>
               </Pressable>
-            </View>
-            <Text style={styles.label}>{t('style_label')}</Text>
-            <View style={styles.chipRow}>
-              {STYLES.map((value) => chip(style === value, t(`style_${value}`), () => { setChoicesTouched(true); setStyle(value); }, `chip-style-${value}`))}
-            </View>
-            <Text style={styles.label}>{t('mood')}</Text>
-            <View style={styles.chipRow}>
-              {MOODS.map((m) => chip(mood === m, t(`mood_${m.toLowerCase()}`), () => { setChoicesTouched(true); setMood(m); }, `chip-mood-${m}`))}
-            </View>
-            <Text style={styles.label}>{t('duration')}</Text>
-            <View style={styles.chipRow}>
-              {chip(durationMode === 'auto', t('ai_picks'), () => setDurationMode('auto'), 'chip-dur-auto')}
-              {DURATIONS.map((d) => chip(durationMode === 'manual' && duration === d, `${d}s`, () => {
-                setChoicesTouched(true); setDuration(d); setDurationMode('manual');
-              }, `chip-dur-${d}`))}
-            </View>
-            <Text style={styles.label}>{t('platform')}</Text>
-            <View style={styles.chipRow}>
-              {PLATFORMS.map((p) => chip(platform === p.id, p.label, () => { setChoicesTouched(true); setPlatform(p.id); }, `chip-plat-${p.id}`))}
-            </View>
 
-            <Pressable style={[styles.myStyle, useMyStyle && styles.myStyleOn]} onPress={toggleMyStyle}
-              accessibilityRole="checkbox" accessibilityState={{ checked: useMyStyle }} testID="new-project-use-my-style">
-              <Ionicons name={useMyStyle ? 'checkbox' : 'square-outline'} size={22} color={useMyStyle ? theme.color.brand : theme.color.onSurface3} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.myStyleTitle}>{t('create_in_my_style')}</Text>
-                <Text style={styles.myStyleHint}>{t('create_in_my_style_help')}</Text>
-              </View>
-            </Pressable>
+              <Pressable style={styles.moreOptions} onPress={() => setMoreOptions((value) => !value)} testID="new-project-more-options">
+                <Text style={styles.moreOptionsText}>{moreOptions ? t('fewer_options') : t('more_options')}</Text>
+                <Ionicons name={moreOptions ? 'chevron-up' : 'chevron-down'} size={18} color={theme.color.onSurface2} />
+              </Pressable>
+              {moreOptions && <View style={styles.advanced}>
+                <Text style={styles.label}>{t('target_audience')}</Text>
+                <View style={styles.input}>
+                  <TextInput value={audience} onChangeText={setAudience} placeholder={t('audience_example')}
+                    placeholderTextColor={theme.color.onSurface3} style={styles.text} testID="new-project-audience" />
+                </View>
+              </View>}
 
-            <Pressable style={styles.moreOptions} onPress={() => setMoreOptions((value) => !value)} testID="new-project-more-options">
-              <Text style={styles.moreOptionsText}>{moreOptions ? t('fewer_options') : t('more_options')}</Text>
-              <Ionicons name={moreOptions ? 'chevron-up' : 'chevron-down'} size={18} color={theme.color.onSurface2} />
-            </Pressable>
-            {moreOptions && <View style={styles.advanced}>
-              <Text style={styles.label}>{t('target_audience')}</Text>
-              <View style={styles.input}>
-                <TextInput value={audience} onChangeText={setAudience} placeholder={t('audience_example')}
-                  placeholderTextColor={theme.color.onSurface3} style={styles.text} testID="new-project-audience" />
-              </View>
             </View>}
 
             <Pressable
@@ -305,7 +420,7 @@ export default function NewProject() {
             >
               {busy ? <ActivityIndicator color={theme.color.white} /> : (
                 <>
-                <Text style={styles.primaryText}>{t('create_project')}</Text>
+                <Text style={styles.primaryText}>{t('create_reel_plan')}</Text>
                   <Ionicons name="arrow-forward" size={18} color={theme.color.white} />
                 </>
               )}
@@ -361,10 +476,25 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
   title: { fontFamily: theme.font.textBold, flex: 1, textAlign: 'center', color: theme.color.onSurface, fontSize: theme.size.lg },
+  heroTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginTop: 4 },
+  heroSub: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, lineHeight: 20, marginTop: 6, marginBottom: 14 },
+  micButton: { position: 'absolute', right: 10, bottom: 10, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.brandTint, borderWidth: 1, borderColor: theme.color.brand },
+  micButtonOn: { backgroundColor: theme.color.brand },
+  examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  exampleChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: theme.radius.pill, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
+  exampleText: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.sm },
+  pickedCard: { marginTop: 22, padding: 16, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
+  pickedHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pickedTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base },
+  pickedEdit: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.base },
+  pickedPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+  pickedPill: { paddingHorizontal: 10, height: 28, borderRadius: theme.radius.pill, backgroundColor: theme.color.brandTint, alignItems: 'center', justifyContent: 'center' },
+  pickedPillText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm },
+  pickedHint: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, lineHeight: 17, marginTop: 10 },
   label: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, marginTop: 20, marginBottom: 10, letterSpacing: 0.3, textTransform: 'uppercase' },
   input: { backgroundColor: theme.color.surface3, borderRadius: theme.radius.md, paddingHorizontal: 16, height: 56, justifyContent: 'center', borderWidth: 1, borderColor: theme.color.border },
-  purposeInput: { height: 136, justifyContent: 'flex-start' },
-  purposeText: { minHeight: 112, paddingVertical: 12 },
+  purposeInput: { height: 150, justifyContent: 'flex-start', paddingRight: 52 },
+  purposeText: { minHeight: 126, paddingVertical: 12 },
   helper: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, lineHeight: 17, marginTop: 7 },
   recommendationStatus: { minHeight: 20, flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 8 },
   recommendationText: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm },
