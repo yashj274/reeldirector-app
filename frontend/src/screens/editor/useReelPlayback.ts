@@ -80,6 +80,76 @@ function configurePlayer(player: VideoPlayer) {
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
 /**
+ * Whether a player can take a seek and a play() now. Native players report it in
+ * `status`. On the web expo-video only says 'readyToPlay' after `canplay`, which
+ * iPhone Safari does not fire for a new file until something calls play(); waiting
+ * for it froze the reel at a cut on first play. Metadata is enough to seek and play:
+ * the browser then buffers and starts by itself.
+ */
+function isReady(player: VideoPlayer) {
+  if (player.status === 'readyToPlay') return true;
+  return IS_WEB && webVideos(player).some((video) => video.readyState >= 1 && !video.error);
+}
+
+/** play() that never throws or leaves an unhandled rejection (web: interrupted by a source change). */
+function safePlay(player: VideoPlayer) {
+  if (!IS_WEB) { try { player.play(); } catch { /* released */ } return; }
+  webVideos(player).forEach((video) => {
+    try {
+      const attempt = video.play();
+      if (attempt && typeof attempt.catch === 'function') attempt.catch(() => { /* retried by the stall check */ });
+    } catch { /* released */ }
+  });
+}
+
+function isActuallyPlaying(player: VideoPlayer) {
+  if (!IS_WEB) return player.playing;
+  const videos = webVideos(player);
+  return videos.length > 0 && videos.some((video) => !video.paused);
+}
+
+/**
+ * Web only: warm the browser's cache with the next clips. expo-video's web player
+ * only loads a file once it is drawn into the preview's <video>, so without this
+ * the next clip starts downloading at the cut. Hidden muted <video> elements fetch
+ * the start of each upcoming file; the preview then finds it cached.
+ */
+const preloaders = new Map<string, HTMLVideoElement>();
+function preloadOnWeb(wanted: { uri: string; at: number }[]) {
+  if (!IS_WEB || typeof document === 'undefined') return;
+  const keep = new Set(wanted.map((entry) => entry.uri));
+  preloaders.forEach((video, uri) => {
+    if (keep.has(uri)) return;
+    video.removeAttribute('src');
+    try { video.load(); } catch { /* detached */ }
+    video.remove();
+    preloaders.delete(uri);
+  });
+  wanted.forEach(({ uri, at }) => {
+    if (preloaders.has(uri)) return;
+    const video = document.createElement('video');
+    video.muted = true;
+    video.preload = 'auto';
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('aria-hidden', 'true');
+    Object.assign(video.style, { position: 'fixed', left: '0', top: '0', width: '2px', height: '2px', opacity: '0', pointerEvents: 'none' });
+    video.addEventListener('loadedmetadata', () => { if (at > 0.05) video.currentTime = at; }, { once: true });
+    // iPhone Safari ignores preload until a video plays; a muted play is allowed and
+    // makes it buffer. Pause as soon as it has started.
+    video.addEventListener('playing', () => video.pause(), { once: true });
+    video.src = uri;
+    document.body.appendChild(video);
+    preloaders.set(uri, video);
+    try {
+      video.load();
+      const attempt = video.play();
+      if (attempt && typeof attempt.catch === 'function') attempt.catch(() => { /* metadata still loads */ });
+    } catch { /* unsupported */ }
+  });
+}
+
+/**
  * Plays the main track as one continuous reel. Two players alternate: the
  * active one shows the current clip while the other preloads the next clip from
  * a different file, so a cut does not wait for a remote video to load. Clips
@@ -95,6 +165,8 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
   const [activeIndex, setActiveIndexState] = useState(0);
   const [slot, setSlotState] = useState<0 | 1>(0);
   const [playing, setPlaying] = useState(false);
+  const [waiting, setWaitingState] = useState(false);
+  const [jumps, setJumps] = useState(0); // counts seeks and play starts, for the music to follow
   const [time, setTime] = useState(0);
   const position = useRef(new Animated.Value(0)).current;
   const indexRef = useRef(0);
@@ -107,6 +179,11 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
   volumeRef.current = masterVolume;
   const errorRef = useRef(onLoadError);
   errorRef.current = onLoadError;
+  const waitingRef = useRef(false);
+  const stopAt = useRef<number | null>(null);
+  // Last time the active clip's position moved, to spot a stall while playing.
+  const progress = useRef({ source: -1, at: 0, retried: 0 });
+  const kicked = useRef(false);
 
   const safeIndex = clamp(activeIndex, 0, Math.max(0, items.length - 1));
   const activeUri = items[safeIndex]?.uri ?? null;
@@ -124,6 +201,12 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
   const activePlayer = () => playersRef.current[slotRef.current];
   const setIndex = (index: number) => { indexRef.current = index; setActiveIndexState(index); };
   const setSlot = (value: 0 | 1) => { slotRef.current = value; setSlotState(value); };
+  const setWaiting = (value: boolean) => {
+    if (waitingRef.current === value) return;
+    waitingRef.current = value;
+    setWaitingState(value);
+  };
+  const resetProgress = () => { progress.current = { source: -1, at: Date.now(), retried: 0 }; };
 
   const publishTime = useCallback((value: number, force = false) => {
     timeRef.current = value;
@@ -151,13 +234,23 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
   const applyPending = useCallback(() => {
     const target = playersRef.current[slotRef.current];
     const next = pending.current;
-    if (!next || target.status !== 'readyToPlay') return;
+    if (!next) return;
+    if (!isReady(target)) {
+      // iPhone Safari loads nothing until play() is called on the element; ask once.
+      if (IS_WEB && next.play && !kicked.current && webVideos(target).length) {
+        kicked.current = true;
+        safePlay(target);
+      }
+      return;
+    }
     pending.current = null;
+    kicked.current = false;
     const item = itemsRef.current[indexRef.current];
     applyItemSettings(target, item);
     target.currentTime = next.sourceTime;
-    if (next.play) target.play();
-   
+    resetProgress();
+    if (next.play) safePlay(target);
+    else if (IS_WEB && isActuallyPlaying(target)) target.pause();
   }, []);
 
   /** Move to clip `index` at `sourceTime`, continuing to play if `play` is set. */
@@ -168,16 +261,18 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
     const current = activePlayer();
     const currentUri = urisRef.current[slotRef.current];
     const standby = 1 - slotRef.current as 0 | 1;
-    if (item.uri && item.uri === currentUri && current.status === 'readyToPlay') {
+    resetProgress();
+    if (item.uri && item.uri === currentUri && isReady(current)) {
       pending.current = null;
       setIndex(index);
       applyItemSettings(current, item);
       if (Math.abs(current.currentTime - sourceTime) > 0.06) current.currentTime = sourceTime;
-      if (play && !current.playing) current.play();
-      if (!play && current.playing) current.pause();
+      if (play && !isActuallyPlaying(current)) safePlay(current);
+      if (!play && isActuallyPlaying(current)) current.pause();
       return;
     }
-    if (current.playing) current.pause();
+    if (isActuallyPlaying(current)) current.pause();
+    kicked.current = false;
     pending.current = { sourceTime, play };
     if (item.uri && urisRef.current[standby] === item.uri) {
       // The next file is already loading in the other player: switch to it.
@@ -206,12 +301,14 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
     if (!found) { publishTime(0, true); return; }
     publishTime(found.t, true);
     goTo(found.index, found.sourceTime, playingRef.current);
-   
+    setJumps((count) => count + 1);
   }, [goTo, publishTime]);
 
   const pause = useCallback(() => {
     playingRef.current = false;
+    stopAt.current = null;
     setPlaying(false);
+    setWaiting(false);
     if (pending.current) pending.current.play = false;
     try { activePlayer().pause(); } catch { /* released */ }
     publishTime(timeRef.current, true);
@@ -226,7 +323,9 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
     const found = locateTime(from);
     if (!found) return;
     playingRef.current = true;
+    stopAt.current = null;
     setPlaying(true);
+    setJumps((count) => count + 1);
     publishTime(found.t, true);
     goTo(found.index, found.sourceTime, true);
     // Still inside the tap: let the preview's <video> play with sound from now on.
@@ -237,27 +336,42 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
 
   const toggle = useCallback(() => (playingRef.current ? pause() : play()), [pause, play]);
 
+  /** Play from `from` and stop at `to` (timeline seconds): previews of a transition or a text animation. */
+  const playRange = useCallback((from: number, to: number) => {
+    publishTime(Math.max(0, from), true);
+    play();
+    stopAt.current = to;
+  }, [play, publishTime]);
+
   // Advance at each clip's out point and drive the playhead every frame.
   useEffect(() => {
     if (!playing) return undefined;
     let frame = 0;
     const tick = () => {
       frame = requestAnimationFrame(tick);
-      if (pending.current) { applyPending(); return; }
+      if (stopAt.current !== null && timeRef.current >= stopAt.current) {
+        const end = stopAt.current;
+        pause();
+        publishTime(end, true);
+        return;
+      }
+      if (pending.current) { applyPending(); setWaiting(true); return; }
       const list = itemsRef.current;
       const index = indexRef.current;
       const item = list[index];
       const current = activePlayer();
-      if (!item || current.status !== 'readyToPlay') return;
+      if (!item) return;
+      if (!isReady(current)) { setWaiting(true); return; }
       const sourceTime = current.currentTime;
       if (!Number.isFinite(sourceTime)) return;
-      const ended = sourceTime >= item.outPoint - 0.03 || (!current.playing && sourceTime >= (current.duration || Infinity) - 0.1);
+      const ended = sourceTime >= item.outPoint - 0.03 || (!isActuallyPlaying(current) && sourceTime >= (current.duration || Infinity) - 0.1);
       if (ended) {
         const next = list[index + 1];
         if (!next) {
           current.pause();
           playingRef.current = false;
           setPlaying(false);
+          setWaiting(false);
           publishTime(item.start + item.duration, true);
           return;
         }
@@ -265,13 +379,42 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
         goTo(index + 1, next.inPoint, true);
         return;
       }
+      // Buffering: the clip should be playing but its position has not moved.
+      // Show the spinner, nudge play() again, and as a last resort repeat the seek.
+      const now = Date.now();
+      if (Math.abs(sourceTime - progress.current.source) > 0.001) {
+        progress.current = { source: sourceTime, at: now, retried: 0 };
+        setWaiting(false);
+      } else {
+        const stalled = now - progress.current.at;
+        if (stalled > 300) setWaiting(true);
+        if (stalled > 1200 && progress.current.retried === 0) { progress.current.retried = 1; safePlay(current); }
+        if (stalled > 6000 && progress.current.retried === 1) {
+          progress.current.retried = 2;
+          kicked.current = false;
+          pending.current = { sourceTime: Math.max(item.inPoint, sourceTime), play: true };
+        }
+      }
       if (sourceTime < item.inPoint - 0.25) return; // a stale position from before the last seek
       publishTime(item.start + clamp((sourceTime - item.inPoint) / (item.speed || 1), 0, item.duration));
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-   
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, goTo, publishTime, applyPending]);
+
+  // Web: fetch the next two files ahead of their cuts (native players preload by themselves).
+  const preloadKey = useMemo(() => {
+    const upcoming: { uri: string; at: number }[] = [];
+    for (const item of items.slice(safeIndex + 1)) {
+      if (!item.uri || item.uri === activeUri || upcoming.some((entry) => entry.uri === item.uri)) continue;
+      upcoming.push({ uri: item.uri, at: item.inPoint });
+      if (upcoming.length >= 2) break;
+    }
+    return JSON.stringify(upcoming);
+  }, [items, safeIndex, activeUri]);
+  useEffect(() => { preloadOnWeb(JSON.parse(preloadKey)); }, [preloadKey]);
+  useEffect(() => () => preloadOnWeb([]), []);
 
   // Some players turn ready before a listener is attached; check now and then
   // so a pending seek is never left waiting.
@@ -287,7 +430,8 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
         if (status === 'readyToPlay' && target.playing) target.pause();
         return;
       }
-      if (status === 'readyToPlay') applyPending();
+      if (status === 'readyToPlay') setWaiting(false);
+      if (status === 'readyToPlay' || status === 'loading') applyPending();
       if (status === 'error') {
         pending.current = { sourceTime: itemsRef.current[indexRef.current]?.inPoint ?? 0, play: playingRef.current };
         errorRef.current();
@@ -315,7 +459,7 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
   useEffect(() => { applyItemSettings(activePlayer(), itemsRef.current[indexRef.current]); }, [masterVolume]);  
 
   return {
-    player, activeIndex: safeIndex, playing, time, position,
-    getTime: () => timeRef.current, play, pause, toggle, seek,
+    player, activeIndex: safeIndex, playing, waiting: playing && waiting, jumps, time, position,
+    getTime: () => timeRef.current, play, pause, toggle, seek, playRange,
   };
 }

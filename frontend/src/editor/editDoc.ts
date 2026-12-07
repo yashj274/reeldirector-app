@@ -1,7 +1,10 @@
 // Pure operations on the timeline edit document (edit_json, version 2).
 // No React or React Native imports here: tests run this file directly in Node.
+import { animationIn, animationOut } from './textAnim.ts';
+import { textEffect } from './textEffects.ts';
+import { transitionPayload } from './transitions.ts';
 import type {
-  AudioItem, EditMeta, EditProject, ImageItem, TextItem, Track, TrackItem, TrackKind, VideoItem,
+  AudioItem, EditMeta, EditProject, ImageItem, TextItem, Track, TrackItem, TrackKind, Transition, VideoItem,
 } from './types';
 
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
@@ -231,6 +234,22 @@ function makeVideoItem(clip: { shotIndex: number; src: string; sourceDuration: n
 
 export function addItem(doc: EditProject, kind: Exclude<TrackKind, 'main'>, item: TrackItem) {
   return withItems(doc, kind, [...getTrack(doc, kind).items, item]);
+}
+
+/** Set the transition into clip `id` (from the clip before it). */
+export function setTransition(doc: EditProject, id: string, transition: Transition): EditProject {
+  const items = mainItems(doc);
+  const index = items.findIndex((item) => item.id === id);
+  if (index < 1) return doc;
+  return updateItem(doc, id, { transitionIn: transition.type === 'none' ? undefined : transition } as Partial<VideoItem>);
+}
+
+/** Use one transition at every joint. */
+export function setAllTransitions(doc: EditProject, transition: Transition): EditProject {
+  const items = mainItems(doc).map((item, index) => ({
+    ...item, transitionIn: index && transition.type !== 'none' ? transition : undefined,
+  }));
+  return setMain(doc, items);
 }
 
 export function setMeta(doc: EditProject, patch: Partial<EditMeta>): EditProject {
@@ -470,10 +489,12 @@ export function toLegacySettings(doc: EditProject, project: any, palette: Record
 /** The export request: legacy fields plus the exact timeline (segments, text items, audio items). */
 export function toExportPayload(doc: EditProject, project: any, palette: Record<string, string>) {
   const duration = docDuration(doc);
-  const segments = mainItems(doc).filter((item) => item.shotIndex !== undefined).map((item) => ({
+  const segments = mainItems(doc).filter((item) => item.shotIndex !== undefined).map((item, index) => ({
     shot_index: item.shotIndex!, trim_start_seconds: round(item.inPoint, 4), trim_end_seconds: round(item.outPoint, 4),
     playback_rate: item.speed, volume: clamp(item.volume ?? 1, 0, 1),
     filter_preset: item.filter?.presetId || 'original', brightness: clamp(item.brightness || 0, -0.5, 0.5),
+    filter_intensity: round(clamp(item.filter?.intensity ?? 1, 0, 1), 2),
+    transition_in: index ? transitionPayload(item.transitionIn) : null,
   }));
   const text_items = (getTrack(doc, 'text').items as TextItem[])
     .filter((item) => item.text.trim() && item.start < duration)
@@ -481,7 +502,8 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
       kind: item.role === 'caption' ? 'caption' : 'title', text: item.text.trim().slice(0, 180),
       start: round(item.start), duration: round(Math.min(item.duration, duration - item.start)),
       font: item.fontId, size: sizeName(item), color: colorName(item.color, palette),
-      x: round(clamp(item.x, 0, 100), 2), y: round(clamp(item.y, 0, 100), 2), animation: item.animationIn || 'none',
+      x: round(clamp(item.x, 0, 100), 2), y: round(clamp(item.y, 0, 100), 2),
+      animation: animationIn(item), animation_out: animationOut(item), effect: textEffect(item),
     }));
   const audio_items = (getTrack(doc, 'audio').items as AudioItem[])
     .filter((item) => item.role === 'music' || item.role === 'voiceover')
@@ -489,6 +511,8 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     .map((item) => ({
       role: item.role, start: round(item.start), duration: round(Math.min(item.duration, duration - item.start)),
       in_point: round(item.inPoint), volume: clamp(item.volume, 0, 1),
+      fade_in: round(clamp(item.fadeIn || 0, 0, 5), 2), fade_out: round(clamp(item.fadeOut || 0, 0, 5), 2),
     }));
-  return { ...toLegacySettings(doc, project, palette), segments, text_items, audio_items };
+  const look_intensity = round(clamp(doc.meta?.lookIntensity ?? 1, 0, 1), 2);
+  return { ...toLegacySettings(doc, project, palette), segments, text_items, audio_items, look_intensity };
 }

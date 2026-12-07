@@ -26,6 +26,7 @@ export interface EditMeta {
   clipVolume: number; // master level for all clip sound, 0 – 1
   knownShots: number[]; // shots already placed once, so a deleted clip is not re-added on load
   knownAudio?: string[]; // music/voiceover files already placed once, likewise
+  lookIntensity?: number; // strength of the whole-reel look, 0 – 1 (default 1)
 }
 
 export interface Track {
@@ -56,7 +57,7 @@ export interface VideoItem extends BaseItem {
   speed: number; // 0.25 – 4
   volume: number; // 0 – 1
   filter?: FilterRef;
-  transitionIn?: Transition;
+  transitionIn?: Transition; // the joint between the previous clip and this one
   frame?: Frame; // only for B-roll / picture-in-picture
 }
 
@@ -81,9 +82,9 @@ export interface TextItem extends BaseItem {
   italic?: boolean;
   size: number; // % of the video's shorter edge, e.g. 6
   color: string; // hex
-  background?: { color: string; radius: number; padding: number };
-  stroke?: { color: string; width: number };
-  shadow?: { color: string; blur: number };
+  // none | outline | shadow | box (dark box) | soft (light box). Missing: a caption
+  // draws as 'box' and a title as 'soft', which is how text looked before styles existed.
+  effect?: TextEffect;
   align: 'left' | 'center' | 'right';
   x: number; // centre, %
   y: number; // centre, %
@@ -101,6 +102,8 @@ export interface AudioItem extends BaseItem {
   fadeIn?: number;
   fadeOut?: number;
   role: 'music' | 'voiceover' | 'sfx';
+  beats?: number[]; // beat times in the source file, from the beat analysis
+  beatsSrc?: string; // the file `beats` were measured on
 }
 
 export interface Frame {
@@ -116,10 +119,13 @@ export interface FilterRef {
   intensity: number; // 0 – 1
 }
 
-export type TransitionType = 'fade' | 'slide-left' | 'slide-up' | 'zoom' | 'wipe';
+// A transition plays the last half of the outgoing clip and the first half of the
+// incoming one; clips do not overlap, so the reel's length and timing never change.
+export type TransitionType = 'fade' | 'slide' | 'zoom' | 'whip';
 export type Transition = { type: 'none' } | { type: TransitionType; duration: number };
 
-export type TextAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'typewriter' | 'word-by-word';
+export type TextAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'slide-down' | 'typewriter' | 'word-by-word';
+export type TextEffect = 'none' | 'outline' | 'shadow' | 'box' | 'soft';
 
 export const ASPECT_SIZES: Record<Aspect, Record<Resolution, { width: number; height: number }>> = {
   '9:16': { '720p': { width: 720, height: 1280 }, '1080p': { width: 1080, height: 1920 } },

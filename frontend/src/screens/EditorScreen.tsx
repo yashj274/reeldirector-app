@@ -10,31 +10,38 @@ import { useFonts } from 'expo-font';
 import { api } from '@/src/api';
 import { syncClipEndsToBeats } from '@/src/beatSync';
 import {
-  addItem, appendClip, docDuration, duplicateItem, findItem, getTrack, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem,
-  moveTimedItem, newId, removeItem, replaceSource, setMeta, setSpeed, setVolume, splitItem, TEXT_SIZES, toExportPayload,
-  trimPatch, updateItem,
+  addItem, appendClip, docDuration, duplicateItem, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem,
+  moveTimedItem, newId, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
+  TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
+import { initialEstimate } from '@/src/editor/exportEstimate';
 import { EDITOR_FONT_ASSETS } from '@/src/editor/fontAssets';
+import { ANIMATION_SECONDS } from '@/src/editor/textAnim';
 import { clampZoom } from '@/src/editor/timelineScale';
-import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind, VideoItem } from '@/src/editor/types';
+import { jointHalf } from '@/src/editor/transitions';
+import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind, Transition, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { ActionBar, EditorHeader, ToolBar, TransportBar, type ItemAction, type ToolName } from './editor/bars';
-import { ErrorText } from './editor/controls';
+import { ErrorText, Hint } from './editor/controls';
 import { Drawer } from './editor/Drawer';
+import { ExportSheet, type ExportProgress } from './editor/ExportSheet';
 import { PreviewStage } from './editor/PreviewStage';
 import { Timeline } from './editor/Timeline';
 import {
   AudioTool, BrollTool, CaptionsTool, ClipPicker, FilterTool, FormatTool, LooksTool, SpeedTool, TextAddTool, TextTool,
-  VoiceTool, VolumeTool, type ProjectClip,
+  TransitionTool, VoiceTool, VolumeTool, type ProjectClip,
 } from './editor/tools';
 import { useEditDoc } from './editor/useEditDoc';
+import { useFrameGrab } from './editor/useFrameGrab';
 import { useReelPlayback, type PlayItem } from './editor/useReelPlayback';
+import { useTimelineAudio, type TimelineAudio } from './editor/useTimelineAudio';
 
 const DRAWER_HEIGHT = 300;
 
 const TOOL_TITLES: Record<ToolName, string> = {
   audio: 'Music', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'B-roll', looks: 'Looks & AI cut',
   format: 'Format', addClip: 'Add a clip', speed: 'Speed', volume: 'Volume', filter: 'Filter & adjust', replace: 'Replace', editText: 'Edit text',
+  transition: 'Transition', export: 'Export',
 };
 
 function shotOf(clip: any, fallback: number) {
@@ -55,7 +62,9 @@ export default function EditorScreen() {
   const [toolError, setToolError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
-  const [exportStage, setExportStage] = useState('');
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
+  const [jointId, setJointId] = useState<string | null>(null);
+  const [bpm, setBpm] = useState<number | null>(null);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const trimBase = useRef<TrackItem | null>(null);
@@ -90,6 +99,27 @@ export default function EditorScreen() {
   const activeItem = main[playback.activeIndex] || null;
   const selected = doc ? findItem(doc, selectedId)?.item || null : null;
 
+  // Music and voiceover play along in the preview, with the export's levels and fades.
+  const audioItems = useMemo(() => (doc ? getTrack(doc, 'audio').items as AudioItem[] : []), [doc]);
+  const audioTracks: TimelineAudio[] = useMemo(() => audioItems.flatMap((item) => {
+    const url = item.role === 'music' ? project?.soundtrack?.signed_url : item.role === 'voiceover' ? project?.voiceover?.signed_url : null;
+    return url ? [{ item, url }] : [];
+  }), [audioItems, project?.soundtrack?.signed_url, project?.voiceover?.signed_url]);
+  const timelineAudio = useTimelineAudio(audioTracks, duration, playback.playing && !playback.waiting, playback.jumps, playback.getTime);
+  const togglePlay = useCallback(() => { timelineAudio.unlock(); playback.toggle(); }, [playback, timelineAudio]);
+  const playRange = useCallback((from: number, to: number) => { timelineAudio.unlock(); playback.playRange(Math.max(0, from), Math.min(duration, to)); }, [duration, playback, timelineAudio]);
+
+  // Swatches show the frame under the playhead (the selected clip's first frame if the playhead is elsewhere).
+  const swatchClip = tool === 'filter' && selected?.type === 'video' ? selected : tool === 'looks' ? activeItem : null;
+  const swatchTime = swatchClip && doc ? (() => {
+    const found = locate(doc, playback.time);
+    return found?.item.id === swatchClip.id ? found.sourceTime : swatchClip.inPoint;
+  })() : 0;
+  const swatchFrame = useFrameGrab(
+    swatchClip && swatchClip.id === activeItem?.id ? playback.player : null,
+    swatchClip ? clipFor(swatchClip)?.video_url : null, swatchTime, swatchClip ? clipFor(swatchClip)?.frame_url : null,
+  );
+
   // Open on a particular shot when the project screen links to one.
   const openedShot = useRef(false);
   useEffect(() => {
@@ -112,7 +142,7 @@ export default function EditorScreen() {
 
   const select = useCallback((itemId: string | null) => {
     setSelectedId(itemId);
-    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText'].includes(current) ? null : current));
+    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition'].includes(current) ? null : current));
     if (itemId) Haptics.selectionAsync().catch(() => {});
   }, []);
 
@@ -311,7 +341,8 @@ export default function EditorScreen() {
     if (!id || !doc) return;
     const music = (getTrack(doc, 'audio').items as AudioItem[]).find((item) => item.role === 'music');
     if (!music) return;
-    const analysis = await api.analyzeMusicBeats(id);
+    const stored = music.beatsSrc === music.src && music.beats?.length ? music.beats : null;
+    const analysis = stored ? { beat_times: stored, bpm } : await api.analyzeMusicBeats(id);
     // Beat times are positions in the music file; move them to timeline time.
     const beats = (analysis.beat_times || []).map((beat: number) => beat - music.inPoint + music.start).filter((beat: number) => beat >= 0);
     const ends = syncClipEndsToBeats(main.map((item, index) => ({
@@ -322,9 +353,26 @@ export default function EditorScreen() {
     let next = doc;
     ends.forEach((outPoint, index) => { next = updateItem(next, main[index].id, { outPoint } as Partial<VideoItem>); });
     edit(next);
-    setNotice(`Cuts moved to the beat (about ${analysis.bpm} BPM). Undo if you prefer the old timing.`);
+    setNotice(analysis.bpm ? `Cuts moved to the beat (about ${analysis.bpm} BPM). Undo if you prefer the old timing.` : 'Cuts moved to the beat. Undo if you prefer the old timing.');
     closeTool();
   });
+
+  // Beat marks: measure the music once per file and keep the result in the edit.
+  const beatRequests = useRef(new Set<string>());
+  const findBeats = useCallback(async (force = false) => {
+    if (!id || !doc) return null;
+    const music = (getTrack(doc, 'audio').items as AudioItem[]).find((item) => item.role === 'music');
+    if (!music) return null;
+    if (!force && (beatRequests.current.has(music.src) || (music.beatsSrc === music.src && music.beats?.length))) return music.beats || null;
+    beatRequests.current.add(music.src);
+    const analysis = await api.analyzeMusicBeats(id);
+    const beats = (analysis.beat_times || []).filter((beat: number) => Number.isFinite(beat)).slice(0, 4000).map((beat: number) => Math.round(beat * 1000) / 1000);
+    if (analysis.bpm) setBpm(Math.round(Number(analysis.bpm)));
+    commit(updateItem(editor.doc ?? doc, music.id, { beats, beatsSrc: music.src } as Partial<AudioItem>), false);
+    return beats as number[];
+  }, [commit, doc, editor.doc, id]);
+  const musicSrc = audioItems.find((item) => item.role === 'music')?.src;
+  useEffect(() => { if (musicSrc) void findBeats().catch(() => {}); }, [musicSrc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recordClip = () => run('record', async () => {
     if (!id) return;
@@ -355,12 +403,27 @@ export default function EditorScreen() {
     if (!id || !doc || !project) return;
     if (!main.length) throw new Error('Add at least one clip before exporting.');
     playback.pause();
-    setExportStage('Saving your edit…');
+    const startedAt = Date.now();
+    const estimate = initialEstimate(duration, main.length, doc.resolution);
+    setExportProgress({ phase: 'Saving your edit…', percent: null, startedAt, samples: [], estimate });
     await editor.save();
-    await api.export(id, toExportPayload(doc, project, theme.reelText) as any, (status) => setExportStage(status));
+    await api.export(id, toExportPayload(doc, project, theme.reelText) as any, (status, percent) => {
+      if (status === 'completed') return;
+      setExportProgress((current) => current && ({
+        ...current, phase: status, percent: percent ?? current.percent,
+        samples: percent !== undefined ? [...current.samples, { at: Date.now(), progress: percent }].slice(-30) : current.samples,
+      }));
+    });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     router.replace({ pathname: '/project/[id]/final', params: { id } });
-  }).finally(() => setExportStage(''));
+  }).finally(() => setExportProgress(null));
+
+  /** Preview a text animation: play just around its start or its end. */
+  const previewText = (item: TextItem, side: 'in' | 'out') => {
+    const span = Math.min(ANIMATION_SECONDS, item.duration / 2);
+    if (side === 'in') playRange(item.start - 0.25, item.start + span + 0.6);
+    else playRange(item.start + item.duration - span - 0.6, item.start + item.duration + 0.1);
+  };
 
   // ------------------------------------------------------------ drawers
 
@@ -377,9 +440,10 @@ export default function EditorScreen() {
           masterVolume={meta.clipVolume} onMaster={(clipVolume) => commit(setMeta(doc, { clipVolume }), false)} />
       ) : null;
       case 'filter': return selected?.type === 'video' ? (
-        <FilterTool item={selected} onStart={checkpoint} retaking={busy === 'retake'} onRetake={() => void retake()}
+        <FilterTool item={selected} frame={swatchFrame} onStart={checkpoint} retaking={busy === 'retake'} onRetake={() => void retake()}
           preview={Platform.OS === 'web' ? 'full' : 'approximate'}
-          onFilter={(presetId) => edit(updateItem(doc, selected.id, { filter: presetId === 'original' ? undefined : { presetId, intensity: 1 } } as Partial<VideoItem>))}
+          onFilter={(presetId) => edit(updateItem(doc, selected.id, { filter: presetId === 'original' ? undefined : { presetId, intensity: selected.filter?.intensity ?? 1 } } as Partial<VideoItem>))}
+          onIntensity={(intensity) => selected.filter && commit(updateItem(doc, selected.id, { filter: { ...selected.filter, intensity } } as Partial<VideoItem>), false)}
           onBrightness={(brightness) => commit(updateItem(doc, selected.id, { brightness } as Partial<VideoItem>), false)} />
       ) : null;
       case 'replace': return selected?.type === 'video' ? (
@@ -392,7 +456,8 @@ export default function EditorScreen() {
           onPick={(clip) => { const result = appendClip(doc, clip); edit(result.doc); setSelectedId(result.id); playback.seek(docDuration(result.doc) - 0.01); closeTool(); }} />
       );
       case 'editText': return selected?.type === 'text' ? (
-        <TextTool item={selected} fontsLoaded={fontsLoaded} onStart={checkpoint}
+        <TextTool item={selected} fontsLoaded={fontsLoaded} onStart={checkpoint} playhead={playback.time} reelDuration={duration}
+          onPreview={(side) => previewText(selected, side)}
           onChange={(patch, history = true) => commit(updateItem(doc, selected.id, patch), history)} />
       ) : null;
       case 'text': return <TextAddTool onAdd={addText} />;
@@ -402,16 +467,42 @@ export default function EditorScreen() {
           onFrame={(frame) => selected && edit(updateItem(doc, selected.id, { frame } as Partial<ImageItem>))} />
       );
       case 'audio': return (
-        <AudioTool music={music} busy={busy === 'music'} beatSyncing={busy === 'beats'} onChoose={() => void chooseMusic()} onBeatSync={() => void beatSync()}
-          onSelectMusic={() => { if (music) { setSelectedId(music.id); setTool('volume'); } }} />
+        <AudioTool music={music} reelDuration={duration} busy={busy === 'music'} beatSyncing={busy === 'beats'} bpm={bpm}
+          onChoose={() => void chooseMusic()} onBeatSync={() => void beatSync()} onStart={checkpoint}
+          onChange={(patch, history = true) => music && commit(updateItem(doc, music.id, patch), history)}
+          findingBeats={busy === 'findBeats'} onFindBeats={() => void run('findBeats', async () => { await findBeats(true); })} />
       );
       case 'voice': return (
         <VoiceTool voice={voice} recording={recording} busy={busy === 'voice' && !recording} onRecord={() => void toggleRecording()}
           onImport={() => void chooseVoiceover()} onSelectVoice={() => { if (voice) { setSelectedId(voice.id); setTool('volume'); } }} />
       );
       case 'looks': return (
-        <LooksTool meta={meta} autoEditing={busy === 'auto'} error={toolError} onAutoEdit={() => void autoEdit()}
+        <LooksTool meta={meta} frame={swatchFrame} autoEditing={busy === 'auto'} error={toolError} onAutoEdit={() => void autoEdit()}
+          onStart={checkpoint} onIntensity={(lookIntensity) => commit(setMeta(doc, { lookIntensity }), false)}
           onLook={(look) => edit(setMeta(doc, { look }))} onPacing={(pacing) => edit(setMeta(doc, { pacing }))} />
+      );
+      case 'transition': {
+        const index = main.findIndex((item) => item.id === jointId);
+        if (index < 1) return <Hint>Tap the square between two clips on the timeline to choose how one leads into the next.</Hint>;
+        const before = main[index - 1];
+        const after = main[index];
+        const change = (value: Transition, history = true) => commit(setTransition(doc, after.id, value), history);
+        return (
+          <TransitionTool
+            value={after.transitionIn} maxDuration={jointHalf(99, before.duration, after.duration)} jointLabel={`Between clip ${index} and clip ${index + 1}`}
+            onStart={checkpoint} onChange={(value, history) => { playback.pause(); change(value, history); }}
+            onApplyAll={() => { if (after.transitionIn) { edit(setAllTransitions(doc, after.transitionIn)); setNotice('The same transition now plays at every cut.'); } }}
+            onPreview={() => playRange(after.start - 1.2, after.start + 1.2)}
+          />
+        );
+      }
+      case 'export': return (
+        <ExportSheet
+          resolution={doc.resolution} onResolution={(resolution) => edit({ ...doc, resolution })}
+          summary={`${main.length} ${main.length === 1 ? 'clip' : 'clips'} · ${duration.toFixed(1)} s · ${doc.aspect} · ${doc.fps} fps`}
+          sizeHint={`About ${Math.max(1, Math.round(duration * (doc.resolution === '1080p' ? 0.75 : 0.4)))} MB · ${doc.resolution === '1080p' ? 'sharpest on Reels and TikTok' : 'quicker to render and upload'}.`}
+          onStart={() => void exportReel()} progress={busy === 'export' ? exportProgress : null} error={toolError}
+        />
       );
       case 'format': return (
         <FormatTool doc={doc} onChange={(patch) => edit({ ...doc, ...patch })} onMeta={(patch) => edit(setMeta(doc, patch))}
@@ -432,7 +523,8 @@ export default function EditorScreen() {
       <SafeAreaView edges={['top']} style={styles.safeTop}>
         <EditorHeader
           title={project?.title || 'Edit your reel'} saveState={editor.saveState} onBack={() => router.back()}
-          onExport={() => void exportReel()} exporting={busy === 'export'} exportLabel={busy === 'export' ? 'Exporting' : 'Export'}
+          onExport={() => { playback.pause(); select(null); openTool('export'); }} exporting={busy === 'export'}
+          exportLabel={busy === 'export' ? `${Math.round(exportProgress?.percent ?? 0)}%` : 'Export'}
         />
       </SafeAreaView>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -443,20 +535,24 @@ export default function EditorScreen() {
           {doc && stageSize.height > 0 ? (
             <PreviewStage
               doc={doc} width={stageSize.width} height={stageSize.height} player={playback.player} activeItem={activeItem}
-              clipFor={clipFor} time={playback.time} playing={playback.playing} fontsLoaded={fontsLoaded} selectedId={selectedId}
+              clipFor={clipFor} time={playback.time} position={playback.position} playing={playback.playing} waiting={playback.waiting}
+              fontsLoaded={fontsLoaded} selectedId={selectedId}
               onSelect={(itemId) => { select(itemId); setTool('editText'); }}
+              onDragSelect={(itemId) => setSelectedId(itemId)}
               onMoveStart={() => { playback.pause(); checkpoint(); }}
               onMoveText={(itemId, x, y) => commit(updateItem(doc, itemId, { x, y } as Partial<TextItem>), false)}
-              onTogglePlay={playback.toggle}
+              onTogglePlay={togglePlay}
             />
           ) : null}
-          {exportStage ? <View style={styles.stagePill}><Text style={styles.stagePillText}>{exportStage}</Text></View> : null}
+          {busy === 'export' && tool !== 'export' && exportProgress ? (
+            <View style={styles.stagePill}><Text style={styles.stagePillText}>{`${exportProgress.phase} · ${Math.round(exportProgress.percent ?? 0)}%`}</Text></View>
+          ) : null}
         </View>
         {editor.error ? <ErrorText>{editor.error}</ErrorText> : null}
-        {toolError && tool !== 'looks' ? <ErrorText>{toolError}</ErrorText> : null}
+        {toolError && tool !== 'looks' && tool !== 'export' ? <ErrorText>{toolError}</ErrorText> : null}
         {notice && !toolError ? <Text style={styles.notice} numberOfLines={2}>{notice}</Text> : null}
         <TransportBar
-          playing={playback.playing} time={playback.time} duration={duration} onToggle={playback.toggle}
+          playing={playback.playing} time={playback.time} duration={duration} onToggle={togglePlay}
           zoom={zoom} onZoom={(value) => setZoom(clampZoom(value))}
           canUndo={editor.canUndo} canRedo={editor.canRedo}
           onUndo={() => { playback.pause(); editor.undo(); Haptics.selectionAsync().catch(() => {}); }}
@@ -476,6 +572,7 @@ export default function EditorScreen() {
                   onReorder={(itemId, index) => { checkpoint(); commit(moveMainItem(doc, itemId, index), false); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); }}
                   onMoveItem={(itemId, start) => commit(moveTimedItem(doc, itemId, start), false)}
                   onLaneTap={onLaneTap} onAddClip={() => openTool('addClip')}
+                  onJoint={(itemId) => { select(null); setJointId(itemId); openTool('transition'); }} activeJoint={tool === 'transition' ? jointId : null}
                   thumbnailFor={(item) => clipFor(item)?.frame_url}
                 />
               ) : <View style={styles.timelinePlaceholder}><Text style={type.label}>Loading your clips…</Text></View>}

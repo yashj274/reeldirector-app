@@ -4,7 +4,9 @@ import type { GestureResponderEvent, PanResponderGestureState } from 'react-nati
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { beatMarks } from '@/src/editor/audioMix';
 import { getTrack } from '@/src/editor/editDoc';
+import { isTransition } from '@/src/editor/transitions';
 import { clampZoom, pxPerSecond, pxToSeconds, rulerLabel, rulerTicks, secondsToPx } from '@/src/editor/timelineScale';
 import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
@@ -15,6 +17,7 @@ const LANE = 26;
 const GAP = 4;
 const HANDLE = 14;
 const THUMB = 40;
+const JOINT = 20;
 // On the web the timeline handles pinch and drag itself, so the browser must not zoom or scroll the page.
 const WEB_NO_BROWSER_GESTURES = Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'none' } as any) : null;
 
@@ -37,6 +40,8 @@ export type TimelineProps = {
   onMoveItem: (id: string, start: number) => void;
   onLaneTap: (kind: TrackKind) => void;
   onAddClip: () => void;
+  onJoint: (id: string) => void; // the joint before clip `id` was tapped
+  activeJoint?: string | null;
   thumbnailFor: (item: VideoItem) => string | null | undefined;
 };
 
@@ -232,6 +237,22 @@ export function Timeline(props: TimelineProps) {
             label={`${index + 1}`} thumbnail={props.thumbnailFor(item)}
           />
         ))}
+        {main.slice(1).map((item, index) => {
+          // Hidden beside the selected clip, where its trim handles sit.
+          if (selectedId && (selectedId === item.id || selectedId === main[index].id)) return null;
+          const transition = isTransition(item.transitionIn) ? item.transitionIn : null;
+          const active = props.activeJoint === item.id;
+          return (
+            <Pressable
+              key={`joint-${item.id}`} hitSlop={8}
+              style={[styles.joint, { left: secondsToPx(item.start, pps) - JOINT / 2, top: top.main + (MAIN - JOINT) / 2 }, (transition || active) && styles.jointOn]}
+              onPress={() => props.onJoint(item.id)} accessibilityRole="button"
+              accessibilityLabel={`Transition between clip ${index + 1} and clip ${index + 2}: ${transition ? transition.type : 'cut'}`}
+            >
+              <Ionicons name={transition ? 'git-compare' : 'remove'} size={transition ? 12 : 14} color={transition || active ? theme.color.onBrand : theme.color.onSurfaceInverse} />
+            </Pressable>
+          );
+        })}
         <Pressable
           style={[styles.addClip, { left: secondsToPx(duration, pps) + 8, top: top.main + (MAIN - 36) / 2 }]}
           onPress={props.onAddClip} accessibilityRole="button" accessibilityLabel="Add a clip"
@@ -258,7 +279,8 @@ export function Timeline(props: TimelineProps) {
           <ItemBlock key={item.id} item={item} pps={pps} top={top.audio + Math.max(0, audioRoles.indexOf(item.role)) * LANE} height={LANE - 2}
             selected={item.id === selectedId} held={held?.id === item.id ? held : null} onSelect={props.onSelect}
             onHold={() => startHold(item, 'move')} {...handlers}
-            label={item.role === 'voiceover' ? 'Voiceover' : 'Music'} tone="audio" clipTo={duration} />
+            label={item.role === 'voiceover' ? 'Voiceover' : 'Music'} tone="audio" clipTo={duration}
+            marks={item.role === 'music' ? beatMarks(item, duration).map((mark) => mark - item.start) : undefined} />
         ))}
       </Animated.View>
 
@@ -295,9 +317,10 @@ type ItemProps = {
   onSelect: (id: string) => void; onHold: () => void;
   onTrimStart: () => void; onTrim: (id: string, edge: 'start' | 'end', dx: number) => void; onTrimEnd: () => void;
   label: string; thumbnail?: string | null; tone?: 'main' | 'overlay' | 'text' | 'caption' | 'audio'; clipTo?: number;
+  marks?: number[]; // beat marks, seconds from the item's start
 };
 
-const ItemBlock = memo(function ItemBlock({ item, pps, top, height, selected, held, onSelect, onHold, onTrimStart, onTrim, onTrimEnd, label, thumbnail, tone = 'main', clipTo }: ItemProps) {
+const ItemBlock = memo(function ItemBlock({ item, pps, top, height, selected, held, onSelect, onHold, onTrimStart, onTrim, onTrimEnd, label, thumbnail, tone = 'main', clipTo, marks }: ItemProps) {
   const visibleDuration = clipTo !== undefined ? Math.max(0.05, Math.min(item.duration, clipTo - item.start)) : item.duration;
   const width = Math.max(6, secondsToPx(visibleDuration, pps) - 2);
   const left = secondsToPx(item.start, pps) + 1 + (held ? held.offset : 0);
@@ -318,6 +341,11 @@ const ItemBlock = memo(function ItemBlock({ item, pps, top, height, selected, he
           </View>
         ) : tone === 'overlay' && thumbnail ? (
           <Image source={{ uri: thumbnail }} style={styles.overlayThumb} contentFit="cover" />
+        ) : null}
+        {marks?.length ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            {marks.map((mark, index) => <View key={index} style={[styles.beat, { left: secondsToPx(mark, pps) - 1 }]} />)}
+          </View>
         ) : null}
         <View style={styles.itemLabelRow} pointerEvents="none">
           {tone === 'main' ? <Text style={styles.badge}>{label}</Text> : null}
@@ -390,6 +418,13 @@ const styles = StyleSheet.create({
   itemLabelRow: { position: 'absolute', left: HANDLE + 2, right: HANDLE + 2, top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: theme.space.xs },
   itemLabel: { ...type.labelStrong, flexShrink: 1, color: theme.color.onVideo },
   badge: { ...type.labelStrong, color: theme.color.onVideo, backgroundColor: theme.color.scrim, borderRadius: theme.radius.sm, paddingHorizontal: 4, overflow: 'hidden' },
+  joint: {
+    position: 'absolute', width: JOINT, height: JOINT, borderRadius: theme.radius.sm, zIndex: 6,
+    backgroundColor: theme.color.white, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: theme.color.surface,
+  },
+  jointOn: { backgroundColor: theme.color.brand },
+  beat: { position: 'absolute', top: 3, bottom: 3, width: 2, borderRadius: 1, backgroundColor: theme.color.onVideoMuted },
   addClip: { position: 'absolute', width: 36, height: 36, borderRadius: theme.radius.md, backgroundColor: theme.color.surfaceInverse, alignItems: 'center', justifyContent: 'center' },
   handle: { position: 'absolute', top: 0, bottom: 0, width: HANDLE, backgroundColor: theme.color.white, alignItems: 'center', justifyContent: 'center', zIndex: 4 },
   handleStart: { left: 0 },

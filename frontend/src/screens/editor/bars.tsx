@@ -92,7 +92,7 @@ function ZoomSlider({ zoom, onZoom }: { zoom: number; onZoom: (zoom: number) => 
 }
 
 export type ToolName = 'audio' | 'text' | 'voice' | 'captions' | 'broll' | 'looks' | 'format' | 'addClip'
-  | 'speed' | 'volume' | 'filter' | 'replace' | 'editText';
+  | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'export';
 
 const TOOLS: { name: ToolName; icon: string; label: string }[] = [
   { name: 'audio', icon: 'musical-notes-outline', label: 'Audio' },

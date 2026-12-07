@@ -1191,13 +1191,13 @@ export const api = {
       aspect_ratio?: string; fit_mode?: string; resolution?: string; fps?: number; editing_style?: string;
       clip_order?: number[]; clip_edits?: Record<string, any>[];
       caption_edits?: Record<string, any>[];
-      segments?: Record<string, any>[]; text_items?: Record<string, any>[]; audio_items?: Record<string, any>[];
+      segments?: Record<string, any>[]; text_items?: Record<string, any>[]; audio_items?: Record<string, any>[]; look_intensity?: number;
       title_text?: string; title_font?: string; title_position?: string;
       title_color?: string; title_size?: string; music_volume?: number; voiceover_volume?: number; original_volume?: number;
       captions_enabled?: boolean; title_animation?: string;
       render_provider?: 'creatomate' | 'ffmpeg';
     } = {},
-    onProgress?: (status: string) => void,
+    onProgress?: (status: string, percent?: number) => void,
   ) => {
     const project = await readProject(id);
     const exportOptions: Record<string, any> = {
@@ -1242,7 +1242,9 @@ export const api = {
           waitMs = 5000;
           continue;
         }
-        onProgress?.(status.phase || (status.status === 'FINALIZING' ? 'Saving your finished video…' : 'Rendering your reel…'));
+        const percent = Number(status.progress);
+        onProgress?.(status.phase || (status.status === 'FINALIZING' ? 'Saving your finished video…' : 'Rendering your reel…'),
+          Number.isFinite(percent) && percent > 0 ? Math.min(100, percent) : undefined);
         if (status.status === 'COMPLETED') {
           logBeta('render', 'completed');
           logBeta('export', 'completed');
