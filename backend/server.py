@@ -1338,6 +1338,108 @@ async def list_projects(user=Depends(current_user)):
     return await list_user_projects(user["id"])
 
 
+RECOMMENDATION_CATEGORIES = [
+    "wedding", "travel", "food", "fashion", "gym", "product", "real_estate", "cafe", "restaurant", "event",
+    "documentary", "business", "lifestyle", "daily_vlog", "social_media", "cinematic",
+]
+RECOMMENDATION_STYLES = ["cinematic", "fast_pace", "minimal", "editorial", "luxury", "action"]
+RECOMMENDATION_MOODS = ["Cinematic", "Emotional", "Energetic", "Luxury", "Minimal", "Warm"]
+RECOMMENDATION_STYLE_ALIASES = {
+    "fast": "fast_pace", "fast_paced": "fast_pace", "fastpaced": "fast_pace", "fast_pacing": "fast_pace",
+    "clean": "minimal", "minimalist": "minimal", "minimalistic": "minimal",
+    "luxurious": "luxury", "editorial_style": "editorial", "cinematic_style": "cinematic",
+}
+RECOMMENDATION_CATEGORY_ALIASES = {
+    "realestate": "real_estate", "property": "real_estate", "vlog": "daily_vlog", "daily": "daily_vlog",
+    "coffee_shop": "cafe", "café": "cafe", "fitness": "gym", "socialmedia": "social_media", "social": "social_media",
+}
+# Ordered best-match rules (same order as the app's offline fallback): first match wins.
+RECOMMENDATION_RULES: List[Tuple[str, Dict[str, str]]] = [
+    (r"wedding|mehndi|mehendi|haldi|sangeet|engagement|anniversary|ceremony|bride|groom|nikah|baraat",
+     {"shoot_type": "wedding", "style": "cinematic", "mood": "Emotional"}),
+    (r"travel|trip|holiday|vacation|journey|mountain|beach|trek",
+     {"shoot_type": "travel", "style": "cinematic", "mood": "Cinematic"}),
+    (r"\bcaf[eé]s?\b|coffee|barista|latte|espresso|bakery|pastr",
+     {"shoot_type": "cafe", "style": "minimal", "mood": "Warm"}),
+    (r"restaurant|dining|chef|menu|bistro", {"shoot_type": "restaurant", "style": "cinematic", "mood": "Warm"}),
+    (r"food|recipe|dish|cook", {"shoot_type": "food", "style": "minimal", "mood": "Warm"}),
+    (r"fashion|outfit|clothes|lookbook|makeup|beauty", {"shoot_type": "fashion", "style": "editorial", "mood": "Minimal"}),
+    (r"gym|fitness|workout|training|exercise", {"shoot_type": "gym", "style": "action", "mood": "Energetic"}),
+    (r"house|home|property|apartment|room|hotel|interior", {"shoot_type": "real_estate", "style": "luxury", "mood": "Luxury"}),
+    (r"product|shop|launch|brand|business|sell|sale", {"shoot_type": "product", "style": "minimal", "mood": "Minimal"}),
+    (r"birthday|party|concert|festival|event|graduation", {"shoot_type": "event", "style": "cinematic", "mood": "Energetic"}),
+]
+RECOMMENDATION_DEFAULT = {"shoot_type": "social_media", "style": "cinematic", "mood": "Cinematic"}
+
+
+def rule_based_recommendation(title: str, purpose: str) -> Dict[str, str]:
+    """Server best match. The description wins over the title: it is checked first."""
+    for text in (purpose, title):
+        lowered = (text or "").casefold()
+        for pattern, choice in RECOMMENDATION_RULES:
+            if re.search(pattern, lowered):
+                return dict(choice)
+    return dict(RECOMMENDATION_DEFAULT)
+
+
+def _recommendation_key(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    return re.sub(r"[\s\-]+", "_", value.strip().strip(".\"'").casefold())
+
+
+def normalize_recommendation_field(field: str, value: Any) -> Optional[str]:
+    """Map a model's answer onto an allowed value, or None if it cannot be matched."""
+    key = _recommendation_key(value)
+    if not key:
+        return None
+    if field == "style":
+        if key in RECOMMENDATION_STYLES:
+            return key
+        key = RECOMMENDATION_STYLE_ALIASES.get(key, key)
+        if key.startswith("fast_pac"):
+            key = "fast_pace"
+        return key if key in RECOMMENDATION_STYLES else None
+    if field == "shoot_type":
+        key = RECOMMENDATION_CATEGORY_ALIASES.get(key, key)
+        return key if key in RECOMMENDATION_CATEGORIES else None
+    if field == "mood":
+        by_key = {mood.casefold(): mood for mood in RECOMMENDATION_MOODS}
+        return by_key.get(key.replace("_", " ")) or by_key.get(key)
+    return None
+
+
+def _first_dict(value: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(value, dict):
+        for wrapper in ("recommendation", "result", "data"):
+            if isinstance(value.get(wrapper), dict):
+                return value[wrapper]
+        return value
+    if isinstance(value, list):
+        return next((item for item in value if isinstance(item, dict)), None)
+    return None
+
+
+def merge_recommendation(raw: str, title: str, purpose: str) -> Tuple[Optional[Dict[str, str]], List[str]]:
+    """Keep every valid field from the model and fill the rest from the server's rules.
+
+    Returns (result, filled_fields); result is None when the model gave nothing usable."""
+    answer = _first_dict(extract_json(raw or ""))
+    if answer is None:
+        return None, ["shoot_type", "style", "mood"]
+    aliases = {"category": "shoot_type", "type": "shoot_type", "shoottype": "shoot_type", "visual_style": "style"}
+    lowered = {}
+    for key, value in answer.items():
+        name = _recommendation_key(key)
+        lowered.setdefault(aliases.get(name, name), value)
+    chosen = {field: normalize_recommendation_field(field, lowered.get(field)) for field in ("shoot_type", "style", "mood")}
+    filled = [field for field, value in chosen.items() if value is None]
+    if len(filled) == 3:
+        return None, filled
+    rules = rule_based_recommendation(title, purpose)
+    return {field: value or rules[field] for field, value in chosen.items()}, filled
+
+
 @api.post("/projects/recommendations")
 async def recommend_project_settings(body: ProjectRecommendationIn, user=Depends(ai_rate_limit("recommendations"))):
     purpose = body.purpose.strip()[:500]
@@ -1345,36 +1447,35 @@ async def recommend_project_settings(body: ProjectRecommendationIn, user=Depends
         raise HTTPException(422, "Add at least 10 characters about the video.")
     if not ai_configured():
         raise HTTPException(503, "AI recommendations are not configured.")
-    categories = ["wedding", "travel", "food", "fashion", "gym", "product", "real_estate", "cafe", "restaurant", "event", "documentary", "business", "lifestyle", "daily_vlog", "social_media", "cinematic"]
-    styles = ["cinematic", "fast_pace", "minimal", "editorial", "luxury", "action"]
-    moods = ["Cinematic", "Emotional", "Energetic", "Luxury", "Minimal", "Warm"]
+    title = body.title.strip()[:120]
     prompt = (
         "Choose the best short-form video category, visual style, and mood from the allowed values. "
         "Interpret the creator's full description, including cultural context. Do not infer unsupported specifics. "
-        f"Title: {body.title[:120]}\nDescription: {purpose}\nLanguage: {body.language[:16]}\n"
-        f"Allowed categories: {', '.join(categories)}\nAllowed styles: {', '.join(styles)}\nAllowed moods: {', '.join(moods)}\n"
-        "Return only JSON with string keys shoot_type, style, mood."
+        "The description is what the video is actually about: when the title and description disagree, "
+        "follow the description and ignore the title.\n"
+        f"Description: {purpose}\nTitle (may be outdated): {title}\nLanguage: {body.language[:16]}\n"
+        f"Allowed categories: {', '.join(RECOMMENDATION_CATEGORIES)}\n"
+        f"Allowed styles: {', '.join(RECOMMENDATION_STYLES)}\nAllowed moods: {', '.join(RECOMMENDATION_MOODS)}\n"
+        "Copy each value exactly as written in the allowed lists. "
+        'Return only JSON like {"shoot_type": "wedding", "style": "cinematic", "mood": "Emotional"}.'
     )
+    raw = ""
     try:
         raw = await asyncio.wait_for(chat_once(
             "You are a short-form video creative director. Return concise valid JSON only.", prompt,
-            task="recommendations", model=GEMINI_SCAN_MODEL, max_output_tokens=128, max_attempts=1,
+            task="recommendations", model=GEMINI_SCAN_MODEL, max_output_tokens=512, max_attempts=1,
             timeout=(3, 7), thinking_level="minimal",
         ), timeout=8)
-        recommendation = extract_json(raw)
-        if not isinstance(recommendation, dict):
-            raise ValueError("AI recommendation was not valid JSON")
-        result = {
-            "shoot_type": recommendation.get("shoot_type"),
-            "style": recommendation.get("style"),
-            "mood": recommendation.get("mood"),
-        }
-        if result["shoot_type"] not in categories or result["style"] not in styles or result["mood"] not in moods:
-            raise ValueError("AI recommendation contained an unsupported choice")
-        return result
     except Exception as exc:
         log.info("Project setup recommendation unavailable: %s", type(exc).__name__)
         raise HTTPException(503, "AI recommendations are temporarily unavailable.") from exc
+    result, filled = merge_recommendation(raw, title, purpose)
+    if filled:
+        log.warning("Project setup recommendation had invalid fields %s; raw answer: %r",
+                    filled, (raw or "")[:300])
+    if result is None:
+        raise HTTPException(503, "AI recommendations are temporarily unavailable.")
+    return result
 
 
 @api.get("/projects/{pid}")

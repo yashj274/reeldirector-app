@@ -29,6 +29,7 @@ import {
   pinchZoomFactor, touchDistance, wheelZoomFactor, zoomLabelFor,
 } from '@/src/camera/zoom';
 import { captureFrameRateFor, startVideoFrameLoop } from '@/src/camera/canvasRecording';
+import { useWebCameraPermission } from '@/src/camera/useWebCameraPermission';
 
 type Mode = 'video' | 'cinematic';
 type RecordedVideo = { uri?: string; blob?: Blob; mimeType?: string };
@@ -197,6 +198,9 @@ export default function DirectorCamera() {
   const goBack = useGoBack({ pathname: '/project/[id]', params: { id: id || '' } });
   const [permission, requestPermission] = useCameraPermissions();
   const [micPermission, requestMicPermission] = useMicrophonePermissions();
+  const webPermission = useWebCameraPermission();
+  const [webAutoOpening, setWebAutoOpening] = useState(false);
+  const webAutoOpenTried = useRef(false);
   const cameraRef = useRef<CameraView>(null);
   const recordingPromise = useRef<Promise<RecordedVideo | undefined> | null>(null);
   const recordingFrame = useRef<string | null>(null);
@@ -322,6 +326,19 @@ export default function DirectorCamera() {
     setFlash('off');
     setCameraError(null);
   }, [facing, setWebDigitalZoom, setWebDigitalZoomActive]);
+
+  // On web, a camera permission the browser already granted opens the live camera straight away;
+  // the "Open live camera" button is only for when the browser would prompt, or has blocked it.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || webPermission !== 'granted') return;
+    if (webAutoOpenTried.current || webStreamRef.current || review) return;
+    if (typeof window !== 'undefined' && !window.isSecureContext) return;
+    webAutoOpenTried.current = true;
+    setWebAutoOpening(true);
+    openWebCamera(facing)
+      .catch((error: any) => setCameraError(error?.message || 'Could not open the camera. Check browser camera permission and try again.'))
+      .finally(() => setWebAutoOpening(false));
+  }, [facing, openWebCamera, review, webPermission]);
 
   const onNativeCameraReady = useCallback(async () => {
     setCameraReady(true);
@@ -1073,7 +1090,7 @@ export default function DirectorCamera() {
     }
   };
 
-  if (Platform.OS !== 'web' && !permission) {
+  if ((Platform.OS !== 'web' && !permission) || (Platform.OS === 'web' && !webStream && !review && (webPermission === 'checking' || webAutoOpening))) {
     return (
       <View style={[styles.root, styles.center]} testID="camera-permission-loading">
         <SafeAreaView style={styles.permHeader} edges={['top']}>
@@ -1103,6 +1120,8 @@ export default function DirectorCamera() {
         <Text style={styles.permTitle}>Camera access needed</Text>
         <Text style={styles.permSub}>{webCameraNeedsHttps
           ? t('camera_https_copy')
+          : Platform.OS === 'web' && webPermission === 'denied'
+            ? 'Camera access is blocked for this site. Allow the camera in your browser’s site settings, then try again.'
           : Platform.OS === 'web'
             ? 'Allow camera access to frame your shot. Microphone access is requested only when you start recording.'
             : 'Allow camera access to frame and record your shot. Microphone access is requested when recording starts.'}</Text>
