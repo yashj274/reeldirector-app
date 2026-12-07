@@ -71,8 +71,18 @@ class BackendTests(unittest.TestCase):
                 )
                 self.assertEqual(result, {"shoot_type": "wedding", "style": "cinematic", "mood": "Emotional"})
 
+            # One bad field is filled from the server's rules instead of failing the request.
             invalid = '{"shoot_type":"invented","style":"cinematic","mood":"Emotional"}'
             with patch.object(server, "GEMINI_API_KEY", "test-key"), patch.object(server, "chat_once", new=AsyncMock(return_value=invalid)):
+                result = await server.recommend_project_settings(
+                    server.ProjectRecommendationIn(title="Test", purpose="Our wedding day in Jaipur"),
+                    user={"id": "test-user"},
+                )
+                self.assertEqual(result, {"shoot_type": "wedding", "style": "cinematic", "mood": "Emotional"})
+
+            # Nothing usable at all is still a 503 (the app then uses its own offline guess).
+            garbage = "Sorry, I cannot help with that."
+            with patch.object(server, "GEMINI_API_KEY", "test-key"), patch.object(server, "chat_once", new=AsyncMock(return_value=garbage)):
                 with self.assertRaises(server.HTTPException) as failure:
                     await server.recommend_project_settings(
                         server.ProjectRecommendationIn(title="Test", purpose="A sufficiently long description"),
@@ -88,6 +98,72 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(short_description.exception.status_code, 422)
 
         asyncio.run(run())
+
+    def test_project_recommendations_normalise_messy_model_output(self):
+        title = "Cafe launch weekend promo reel for Brew and Bloom"
+        purpose = "A wedding film: bride getting ready, the ceremony, and the first dance with family."
+        cases = [
+            ('{"shoot_type":"Wedding","style":"Fast Paced","mood":"emotional"}',
+             {"shoot_type": "wedding", "style": "fast_pace", "mood": "Emotional"}),
+            ('```json\n{"shoot_type": "wedding", "style": "fast-pace", "mood": "WARM"}\n```',
+             {"shoot_type": "wedding", "style": "fast_pace", "mood": "Warm"}),
+            ('Here you go: {"Shoot_Type": " wedding ", "Style": "clean", "Mood": "Luxury."}',
+             {"shoot_type": "wedding", "style": "minimal", "mood": "Luxury"}),
+            ('{"category":"real estate","style":"Cinematic","mood":"Cinematic"}',
+             {"shoot_type": "real_estate", "style": "cinematic", "mood": "Cinematic"}),
+            ('[{"shoot_type":"travel","style":"luxury","mood":"Minimal"}]',
+             {"shoot_type": "travel", "style": "luxury", "mood": "Minimal"}),
+            # Invalid fields fall back to the description's best match (wedding), not the title's (cafe).
+            ('{"shoot_type":"cafe_promo","style":"cinematic","mood":"Romantic"}',
+             {"shoot_type": "wedding", "style": "cinematic", "mood": "Emotional"}),
+            ('{"shoot_type":"wedding","style":"dreamy"}',
+             {"shoot_type": "wedding", "style": "cinematic", "mood": "Emotional"}),
+            # Truncated JSON with one recoverable field is not parseable: nothing usable -> 503.
+            ('{"shoot_type":"wedding","style":"cinem', None),
+        ]
+
+        async def run():
+            for raw, expected in cases:
+                with self.subTest(raw=raw), patch.object(server, "GEMINI_API_KEY", "test-key"), \
+                     patch.object(server, "chat_once", new=AsyncMock(return_value=raw)), \
+                     self.assertLogs(server.log, level="INFO") as logs:
+                    body = server.ProjectRecommendationIn(title=title, purpose=purpose)
+                    if expected is None:
+                        with self.assertRaises(server.HTTPException) as failure:
+                            await server.recommend_project_settings(body, user={"id": "u"})
+                        self.assertEqual(failure.exception.status_code, 503)
+                    else:
+                        self.assertEqual(await server.recommend_project_settings(body, user={"id": "u"}), expected)
+                    server.log.info("case done")
+                if expected is None or "cafe_promo" in raw or "dreamy" in raw:
+                    self.assertTrue(any("raw answer" in line for line in logs.output), logs.output)
+
+        asyncio.run(run())
+
+    def test_project_recommendation_prompt_puts_description_first(self):
+        captured = {}
+
+        async def fake_chat(system, prompt, images=None, **options):
+            captured["prompt"] = prompt
+            captured.update(options)
+            return '{"shoot_type":"wedding","style":"cinematic","mood":"Emotional"}'
+
+        with patch.object(server, "GEMINI_API_KEY", "test-key"), patch.object(server, "chat_once", fake_chat):
+            asyncio.run(server.recommend_project_settings(
+                server.ProjectRecommendationIn(title="Cafe promo", purpose="Our wedding day in Jaipur"),
+                user={"id": "u"},
+            ))
+        self.assertIn("follow the description", captured["prompt"])
+        self.assertLess(captured["prompt"].index("Description:"), captured["prompt"].index("Title"))
+        self.assertGreaterEqual(captured["max_output_tokens"], 512)
+
+    def test_rule_based_recommendation_prefers_description_over_title(self):
+        self.assertEqual(
+            server.rule_based_recommendation("Cafe launch promo", "Bride and groom at the wedding ceremony")["shoot_type"],
+            "wedding",
+        )
+        self.assertEqual(server.rule_based_recommendation("Cafe launch", "Something nice for friends")["shoot_type"], "cafe")
+        self.assertEqual(server.rule_based_recommendation("", "Something nice for friends"), server.RECOMMENDATION_DEFAULT)
 
     def test_admin_access_uses_normalized_server_allowlist(self):
         with patch.object(server, "ADMIN_EMAILS", {"admin@example.com"}):

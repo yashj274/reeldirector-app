@@ -11,7 +11,7 @@ import { api } from '@/src/api';
 import { syncClipEndsToBeats } from '@/src/beatSync';
 import {
   addItem, appendClip, docDuration, duplicateItem, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem,
-  moveTimedItem, newId, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
+  moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
 import { initialEstimate } from '@/src/editor/exportEstimate';
@@ -133,6 +133,17 @@ export default function EditorScreen() {
 
   // A selection that no longer exists (undo, delete) is cleared.
   useEffect(() => { if (selectedId && doc && !findItem(doc, selectedId)) setSelectedId(null); }, [doc, selectedId]);
+
+  // An empty text item only lives while its text drawer is open: closing the drawer or selecting
+  // something else removes it, so no blank "Text" block or "Your text" placeholder is left behind.
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  useEffect(() => {
+    const current = docRef.current;
+    if (!current) return;
+    const cleaned = removeEmptyText(current, tool === 'editText' ? selectedId : null);
+    if (cleaned !== current) commit(cleaned, false);
+  }, [commit, selectedId, tool]);
 
   // ------------------------------------------------------------ editing helpers
 

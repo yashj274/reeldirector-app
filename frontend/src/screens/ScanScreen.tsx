@@ -16,6 +16,7 @@ import { api } from '@/src/api';
 import { useT } from '@/src/i18n';
 import { theme } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
+import { useWebCameraPermission } from '@/src/camera/useWebCameraPermission';
 import {
   fitWithin, judgeScanFrame, MAX_SCAN_FRAMES, MIN_SCAN_FRAMES, SCAN_FRAME_MAX_SIDE, SCAN_THUMB_WIDTH,
   ScanThumb, toGrayscale,
@@ -61,6 +62,8 @@ export default function Scan() {
   const t = useT();
   const { height: windowHeight } = useWindowDimensions();
   const [permission, requestPermission] = useCameraPermissions();
+  // On web the browser's own answer is checked too, so a camera it already allows opens straight away.
+  const webPermission = useWebCameraPermission();
   const cameraRef = useRef<CameraView>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -223,8 +226,9 @@ export default function Scan() {
 
   const skipScan = () => router.replace(`/project/${id}`);
 
-  if (!permission) return <View style={styles.root} />;
-  if (!permission.granted) {
+  const cameraAllowed = !!permission?.granted || webPermission === 'granted';
+  if (!cameraAllowed && (Platform.OS === 'web' ? webPermission === 'checking' : !permission)) return <View style={styles.root} />;
+  if (!cameraAllowed) {
     return (
       <View style={[styles.root, styles.center]} testID="scan-permission-screen">
         <SafeAreaView style={styles.permHeader} edges={['top']}>
@@ -234,7 +238,9 @@ export default function Scan() {
         </SafeAreaView>
         <Ionicons name="camera-outline" size={48} color={theme.color.onSurface2} />
         <Text style={styles.permTitle}>{t('camera_access_needed')}</Text>
-        <Text style={styles.permSub}>{t('scan_permission')}</Text>
+        <Text style={styles.permSub}>{Platform.OS === 'web' && webPermission === 'denied'
+          ? 'Camera access is blocked for this site. Allow the camera in your browser’s site settings, then try again.'
+          : t('scan_permission')}</Text>
         {!!scanError && <Text style={styles.error}>{scanError}</Text>}
         <Pressable style={styles.permBtn} onPress={requestPermission} testID="scan-grant-permission">
           <Text style={styles.permBtnText}>{t('grant_access')}</Text>

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toEditProject } from '../src/editor/project.ts';
 import {
-  docDuration, duplicateItem, getTrack, locate, mainItems, migrateV1, moveMainItem, reconcile, removeItem,
+  docDuration, duplicateItem, getTrack, locate, mainItems, migrateV1, moveMainItem, reconcile, removeEmptyText, removeItem,
   setSpeed, splitItem, toExportPayload, toLegacySettings, trimPatch,
 } from '../src/editor/editDoc.ts';
 
@@ -160,4 +160,18 @@ test('music level defaults to the old editor default when none was saved', () =>
   assert.equal(getTrack(doc, 'audio').items[0].volume, 0.25);
   const fraction = { ...settings, music_volume: 0.4 };
   assert.equal(getTrack(migrateV1(toEditProject(project, fraction), fraction), 'audio').items[0].volume, 0.4);
+});
+
+test('empty text items are removed unless they are the one being typed into', () => {
+  const base = migrated();
+  const text = getTrack(base, 'text');
+  const filled = text.items[0];
+  const blank = { ...filled, id: 'blank', text: '' };
+  const spaces = { ...filled, id: 'spaces', text: '   ' };
+  const doc = { ...base, tracks: base.tracks.map((track) => (track.kind === 'text' ? { ...track, items: [filled, blank, spaces] } : track)) };
+
+  assert.deepEqual(getTrack(removeEmptyText(doc), 'text').items.map((item) => item.id), [filled.id]);
+  assert.deepEqual(getTrack(removeEmptyText(doc, 'blank'), 'text').items.map((item) => item.id), [filled.id, 'blank']);
+  const clean = removeEmptyText(doc);
+  assert.equal(removeEmptyText(clean), clean, 'no change keeps the same document');
 });

@@ -113,6 +113,16 @@ export function removeItem(doc: EditProject, id: string): EditProject {
   return found.track.kind === 'main' ? setMain(doc, items as VideoItem[]) : withItems(doc, found.track.kind, items);
 }
 
+/**
+ * Drop text items with no visible text. `keepId` is the item being typed into right now:
+ * it may be empty while its drawer is open. Returns the same doc when nothing changes.
+ */
+export function removeEmptyText(doc: EditProject, keepId: string | null = null): EditProject {
+  const items = getTrack(doc, 'text').items as TextItem[];
+  const kept = items.filter((item) => item.id === keepId || (item.text || '').trim().length > 0);
+  return kept.length === items.length ? doc : withItems(doc, 'text', kept);
+}
+
 /** Copy an item. A clip copy goes right after the original; other items are placed just after it in time. */
 export function duplicateItem(doc: EditProject, id: string): { doc: EditProject; id: string | null } {
   const found = findItem(doc, id);
