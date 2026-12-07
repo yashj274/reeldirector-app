@@ -1,15 +1,15 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
-import { ClipVideoPreview } from '@/src/ClipVideoPreview';
 import { labelFor, useT } from '@/src/i18n';
 import { shotProgress } from '@/src/shotFlow';
 import { useGoBack } from '@/src/useGoBack';
@@ -36,6 +36,10 @@ export default function ProjectDetail() {
   const [storyboardNotice, setStoryboardNotice] = useState('');
   const [focusedShotIndex, setFocusedShotIndex] = useState(0);
   const [updatingShot, setUpdatingShot] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [deckWidth, setDeckWidth] = useState(0);
+  const deckRef = useRef<ScrollView>(null);
+  const deckScrolled = useRef(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -84,20 +88,20 @@ export default function ProjectDetail() {
     }
   };
 
-  const toggleSkipped = async () => {
+  const toggleSkipped = async (index: number = focusedShotIndex) => {
     if (!id || updatingShot) return;
-    const shot = proj?.storyboard?.[focusedShotIndex];
+    const shot = proj?.storyboard?.[index];
     if (!shot) return;
     setUpdatingShot(true);
     try {
-      await api.setShotSkipped(id, focusedShotIndex, shot.status !== 'skipped');
+      await api.setShotSkipped(id, index, shot.status !== 'skipped');
       await load();
     } catch (error: any) {
       Alert.alert('Could not update this shot', error?.message || 'Please try again.');
     } finally { setUpdatingShot(false); }
   };
 
-  const startShooting = async () => {
+  const startShooting = async (preferredIndex: number = focusedShotIndex) => {
     if (!id || startingShooting) return;
     let targetProject = proj;
     const needsCompletePlan = (proj.storyboard || []).length > 0 && (proj.storyboard || []).length < 4
@@ -119,7 +123,7 @@ export default function ProjectDetail() {
     const saved = new Set((targetProject.clips || []).map((clip: any) => Number(clip.shot_index)));
     const isAvailable = (index: number) => targetProject.storyboard?.[index]?.status !== 'skipped'
       && (!saved.has(index) || targetProject.storyboard?.[index]?.status === 'retake');
-    const focused = isAvailable(focusedShotIndex) ? focusedShotIndex : -1;
+    const focused = isAvailable(preferredIndex) ? preferredIndex : -1;
     const pending = (targetProject.storyboard || []).findIndex((_shot: any, index: number) => isAvailable(index));
     if (pending < 0) {
       if (saved.size === 0) {
@@ -156,6 +160,11 @@ export default function ProjectDetail() {
   const captured = progress.filmed;
   const recordedClips = progress.clipCount;
   const finishedCount = Math.min(total, captured + skipped);
+  const allFilmed = total > 0 && finishedCount >= total;
+  const clipShots = new Set((proj.clips || []).map((clip: any) => Number(clip.shot_index)));
+  const nextShot = (proj.storyboard || []).findIndex((shot: any, index: number) => shot.status !== 'skipped'
+    && (!clipShots.has(index) || shot.status === 'retake'));
+  const cardWidth = deckWidth ? Math.round(Math.min(deckWidth - 36, 420)) : 0;
   return (
     <View style={styles.root} testID="project-detail-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
@@ -167,7 +176,7 @@ export default function ProjectDetail() {
           <View style={{ width: 26 }} />
         </View>
 
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 28 }}>
           {proj.local_recovery && (
             <View style={styles.recoveryNotice} testID="project-local-recovery">
               <Text style={styles.recoveryText}>
@@ -215,8 +224,8 @@ export default function ProjectDetail() {
               {!!proj.scene_map?.summary && (
                 <View style={styles.scanCard}>
                   <Text style={styles.scanLabel}>{t('scene_scan_label')}</Text>
-                  <Text style={styles.scanSummary}>{proj.scene_map.summary}</Text>
-                  {!!sceneElements(proj.scene_map).length && (
+                  <Text style={styles.scanSummary} numberOfLines={detailsOpen ? undefined : 2}>{proj.scene_map.summary}</Text>
+                  {detailsOpen && !!sceneElements(proj.scene_map).length && (
                     <Text style={[styles.scanSummary, { color: theme.color.onSurface2 }]}>
                       {t('scene_elements')}: {sceneElements(proj.scene_map).join(' · ')}
                     </Text>
@@ -227,13 +236,20 @@ export default function ProjectDetail() {
               {!!proj.script && (
                 <View style={styles.scriptCard}>
                   <Text style={styles.scriptLabel}>{t('custom_script')}</Text>
-                  <Text style={styles.scriptText}>{proj.script}</Text>
+                  <Text style={styles.scriptText} numberOfLines={detailsOpen ? undefined : 3}>{proj.script}</Text>
                 </View>
+              )}
+              {(!!proj.scene_map?.summary || !!proj.script) && (
+                <Pressable onPress={() => setDetailsOpen((value) => !value)} style={styles.moreLink} testID="project-toggle-details">
+                  <Text style={styles.linkText}>{detailsOpen ? t('show_less') : t('show_more')}</Text>
+                  <Ionicons name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={14} color={theme.color.brand} />
+                </Pressable>
               )}
               <View style={styles.progressRow}>
                 <Text style={styles.sectionTitle}>{t('storyboard')}</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Pressable onPress={() => router.push({ pathname: '/project/[id]/edit-storyboard', params: { id: id! } })} testID="project-customize-storyboard">
+                  <Pressable onPress={() => router.push({ pathname: '/project/[id]/edit-storyboard', params: { id: id! } })} testID="project-customize-storyboard"
+                    accessibilityRole="button" accessibilityLabel={t('edit_shots')}>
                     <Ionicons name="options-outline" size={20} color={theme.color.brand} />
                   </Pressable>
                   <Text style={styles.progress}>{captured}/{total} shots</Text>
@@ -243,133 +259,171 @@ export default function ProjectDetail() {
                 <View style={[styles.progressFill, { width: total ? `${(finishedCount / total) * 100}%` : '0%' }]} />
               </View>
 
-              <Text style={styles.timelineTitle}>{t('shot_plan')}</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timeline}>
+              <ScrollView
+                ref={deckRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                decelerationRate="fast"
+                snapToInterval={cardWidth + CARD_GAP}
+                snapToAlignment="start"
+                onLayout={(event) => setDeckWidth(event.nativeEvent.layout.width)}
+                onContentSizeChange={() => {
+                  if (deckScrolled.current || !cardWidth || focusedShotIndex <= 0) return;
+                  deckScrolled.current = true;
+                  deckRef.current?.scrollTo({ x: focusedShotIndex * (cardWidth + CARD_GAP), animated: false });
+                }}
+                scrollEventThrottle={48}
+                onScroll={(event) => {
+                  // onMomentumScrollEnd never fires on web, so track the visible card while scrolling.
+                  if (!cardWidth) return;
+                  const index = Math.max(0, Math.min(total - 1, Math.round(event.nativeEvent.contentOffset.x / (cardWidth + CARD_GAP))));
+                  setFocusedShotIndex((current) => current === index ? current : index);
+                }}
+                contentContainerStyle={styles.deck}
+                testID="storyboard-deck">
                 {(proj.storyboard || []).map((shot: any, index: number) => {
-                  const hasClip = (proj.clips || []).some((clip: any) => Number(clip.shot_index) === index);
-                  const status = shot.status === 'skipped' ? 'shot_skipped'
+                  const clip = (proj.clips || []).find((item: any) => Number(item.shot_index) === index);
+                  const isSkipped = shot.status === 'skipped';
+                  const status = isSkipped ? 'shot_skipped'
                     : shot.status === 'retake' ? 'shot_retake'
-                    : shot.status === 'captured' || hasClip ? 'shot_done'
-                      : index === focusedShotIndex ? 'shot_current' : 'shot_upcoming';
+                    : shot.status === 'captured' || clip ? 'shot_done'
+                      : index === nextShot ? 'shot_current' : 'shot_upcoming';
+                  const statusColor = status === 'shot_done' ? theme.color.success
+                    : status === 'shot_retake' ? theme.color.warning
+                      : status === 'shot_current' ? theme.color.brand : theme.color.onSurface3;
                   const phase = ['hook', 'detail', 'action', 'hero', 'cta'].includes(shot.purpose)
                     ? `phase_${shot.purpose}` : `phase_${['hook', 'detail', 'action', 'hero', 'cta'][Math.min(index, 4)]}`;
                   return (
-                    <Pressable key={`timeline-${index}`} onPress={() => setFocusedShotIndex(index)}
-                      style={[styles.timelineStep, index === focusedShotIndex && styles.timelineStepOn]}
-                      accessibilityRole="button" accessibilityState={{ selected: index === focusedShotIndex }}
-                      testID={`storyboard-timeline-shot-${index}`}>
-                      <View style={styles.timelineStepTop}>
-                        <Text style={[styles.timelineNumber, index === focusedShotIndex && styles.timelineTextOn]}>{index + 1}</Text>
-                        <Text style={[styles.timelineStatus, shot.status === 'retake' && { color: theme.color.warning }]}>{t(status)}</Text>
+                    <View key={`shot-${index}`} style={[styles.card, { width: cardWidth || 300 }, isSkipped && { opacity: 0.55 }, index === nextShot && styles.cardNext]}
+                      testID={`shot-card-${index}`}>
+                      <View style={styles.cardHead}>
+                        <View style={styles.shotNum}><Text style={styles.shotNumText}>{index + 1}</Text></View>
+                        <Text style={styles.cardPhase}>{t(phase)}</Text>
+                        <View style={{ flex: 1 }} />
+                        <View style={[styles.statusPill, { borderColor: statusColor }]}>
+                          <Text style={[styles.statusText, { color: statusColor }]}>{t(status)}</Text>
+                        </View>
                       </View>
-                      <Text style={styles.timelinePhase}>{t(phase)}</Text>
-                      <Text numberOfLines={1} style={styles.timelineMovement}>{t(`move_${shot.camera_movement || 'static'}`)} · {shot.duration_seconds}s</Text>
-                    </Pressable>
+
+                      {clip ? (
+                        <Pressable style={styles.cardMedia}
+                          onPress={() => router.push({ pathname: '/project/[id]/export', params: { id: id!, clip: String(index) } })}
+                          accessibilityRole="button" accessibilityLabel={t('preview_edit_clip')} testID={`shot-edit-${index}`}>
+                          {clip.frame_url ? <Image source={{ uri: clip.frame_url }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
+                          <View style={styles.cardPlay}><Ionicons name="play" size={18} color={theme.color.white} /></View>
+                          <Text style={styles.cardMediaLabel}>{Number(clip.duration_seconds || 0).toFixed(1)}s</Text>
+                        </Pressable>
+                      ) : null}
+
+                      <Text style={styles.shotTitle} numberOfLines={2}>{shot.title}</Text>
+                      <Text style={styles.shotDesc} numberOfLines={clip ? 2 : 4}>{shot.instruction || shot.direction || shot.description}</Text>
+                      {!!shot.on_screen_text && <Text style={styles.shotCaption} numberOfLines={1}>“{shot.on_screen_text}”</Text>}
+                      <View style={styles.shotTags}>
+                        <Text style={styles.shotTag}>{t(`move_${shot.camera_movement || 'static'}`)}</Text>
+                        <Text style={styles.shotTag}>{shot.duration_seconds?.toFixed?.(1) ?? shot.duration_seconds}s</Text>
+                      </View>
+                      <View style={{ flex: 1 }} />
+                      <View style={styles.cardActions}>
+                        {clip ? (
+                          <Pressable style={styles.cardGhost} onPress={() => void retakeShot(index)}
+                            accessibilityRole="button" testID={`shot-retake-${index}`}>
+                            <Ionicons name="refresh" size={15} color={theme.color.brand} />
+                            <Text style={styles.cardGhostText}>{t('retake')}</Text>
+                          </Pressable>
+                        ) : (
+                          <>
+                            {!isSkipped && (
+                              <Pressable style={styles.cardFilm} onPress={() => void startShooting(index)}
+                                accessibilityRole="button" testID={`shot-film-${index}`}>
+                                <Ionicons name="videocam" size={15} color={theme.color.white} />
+                                <Text style={styles.cardFilmText}>{t('film_this_shot')}</Text>
+                              </Pressable>
+                            )}
+                            <Pressable style={styles.cardGhost} onPress={() => void toggleSkipped(index)} disabled={updatingShot}
+                              accessibilityRole="button" testID={`storyboard-toggle-skipped-${index}`}>
+                              <Text style={styles.cardGhostText}>{isSkipped ? t('include_shot') : t('skip_shot')}</Text>
+                            </Pressable>
+                          </>
+                        )}
+                      </View>
+                    </View>
                   );
                 })}
               </ScrollView>
-              {proj.storyboard?.[focusedShotIndex] && (
-                <View style={styles.focusedShot} testID="storyboard-timeline-detail">
-                  <Text style={styles.focusedShotTitle}>{proj.storyboard[focusedShotIndex].title}</Text>
-                  <Text style={styles.focusedShotInstruction}>
-                    {String(proj.storyboard[focusedShotIndex].instruction || proj.storyboard[focusedShotIndex].direction || proj.storyboard[focusedShotIndex].description || '').split(/[.!?]/, 1)[0].split(/\s+/).slice(0, 12).join(' ')}
-                  </Text>
-                  {!(proj.clips || []).some((clip: any) => Number(clip.shot_index) === focusedShotIndex) && (
-                    <Pressable onPress={() => void toggleSkipped()} disabled={updatingShot}
-                      style={styles.skipShotButton} testID="storyboard-toggle-skipped">
-                      {updatingShot ? <ActivityIndicator size="small" color={theme.color.brand} /> : null}
-                      <Text style={styles.skipShotText}>{proj.storyboard[focusedShotIndex].status === 'skipped' ? t('include_shot') : t('skip_shot')}</Text>
-                    </Pressable>
-                  )}
-                </View>
-              )}
-
-              <View style={{ gap: 10, marginTop: 16 }}>
-                {(proj.storyboard || []).map((s: any) => {
-                  const clip = (proj.clips || []).find((item: any) => item.shot_index === s.index);
-                  return (
-                  <View key={s.index} style={styles.shot} testID={`shot-card-${s.index}`}>
-                    <View style={styles.shotNum}>
-                      <Text style={styles.shotNumText}>{s.index + 1}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.shotTitle}>{s.title}</Text>
-                      <Text style={styles.shotDesc} numberOfLines={2}>{s.instruction || s.direction || s.description}</Text>
-                      {!!s.narration && <Text style={styles.shotNarration}>{s.narration}</Text>}
-                      {!!s.on_screen_text && <Text style={styles.shotCaption}>{s.on_screen_text}</Text>}
-                      <View style={styles.shotTags}>
-                        <Text style={styles.shotTag}>{t(`move_${s.camera_movement || 'static'}`)}</Text>
-                        <Text style={styles.shotTag}>{s.duration_seconds?.toFixed?.(1) ?? s.duration_seconds}s</Text>
-                      </View>
-                      {clip && (
-                        <View style={styles.clipReview}>
-                          <Text style={styles.clipReviewLabel}>Recorded clip · {Number(clip.duration_seconds || 0).toFixed(1)}s</Text>
-                          <ClipVideoPreview uri={clip.video_url} posterUri={clip.frame_url} height={190} />
-                          <Pressable
-                            style={styles.clipEditButton}
-                            onPress={() => router.push({ pathname: '/project/[id]/export', params: { id: id!, clip: String(s.index) } })}
-                            testID={`shot-edit-${s.index}`}
-                          >
-                            <Ionicons name="options-outline" size={16} color={theme.color.brand} />
-                            <Text style={styles.clipEditText}>Preview & edit this clip</Text>
-                          </Pressable>
-                        </View>
-                      )}
-                    </View>
-                    <View style={{ alignItems: 'center', gap: 8 }}>
-                      {s.status === 'captured' && <Ionicons name="checkmark-circle" size={22} color={theme.color.success} />}
-                      {s.status === 'retake' && <Ionicons name="refresh-circle" size={22} color={theme.color.warning} />}
-                      {(s.status === 'captured' || s.status === 'retake') && (
-                        <Pressable onPress={() => retakeShot(s.index)} testID={`shot-retake-${s.index}`} style={{ padding: 4 }}>
-                          <Ionicons name="reload-outline" size={18} color={theme.color.brand} />
-                        </Pressable>
-                      )}
-                    </View>
-                  </View>
-                  );
-                })}
+              <View style={styles.dots}>
+                {(proj.storyboard || []).map((_shot: any, index: number) => (
+                  <View key={`dot-${index}`} style={[styles.dot, index === focusedShotIndex && styles.dotOn]} />
+                ))}
               </View>
 
-              <Pressable style={styles.actionBtn}
+              <Pressable style={styles.linkRow}
                 onPress={() => router.push({ pathname: '/project/[id]/scan', params: { id: id! } })}
                 testID="project-open-scanner">
-                <Ionicons name="scan-outline" size={18} color={theme.color.brand} />
-                <Text style={styles.actionText}>{t('scene_scan_label')}</Text>
+                <Ionicons name="scan-outline" size={16} color={theme.color.brand} />
+                <Text style={styles.linkText}>{proj.scene_map?.summary ? t('rescan_location') : t('scene_scan_label')}</Text>
               </Pressable>
-
-              <Pressable style={[styles.primary, startingShooting && { opacity: 0.7 }]}
-                onPress={() => void startShooting()}
-                disabled={startingShooting}
-                testID="project-start-shooting">
-                {startingShooting ? <ActivityIndicator size="small" color={theme.color.white} /> : <Ionicons name="videocam" size={18} color={theme.color.white} />}
-                <Text style={styles.primaryText}>{startingShooting ? t('prepare_scenes') : captured === 0 ? t('start_shooting') : captured < total ? t('continue_shooting') : t('reshoot')}</Text>
-              </Pressable>
-
-              {canEdit && (
-                <>
-                  <Pressable style={[styles.primary, { backgroundColor: theme.color.surface3, borderWidth: 1, borderColor: theme.color.borderStrong }]}
-                    onPress={() => router.push({ pathname: '/project/[id]/final', params: { id: id! } })}
-                    testID="project-goto-final">
-                    <Ionicons name="play-circle" size={18} color={theme.color.onSurface} />
-                    <Text style={[styles.primaryText, { color: theme.color.onSurface }]}>{t('preview_final_reel')}</Text>
-                  </Pressable>
-                  <Pressable style={[styles.primary, { backgroundColor: theme.color.surface3, borderWidth: 1, borderColor: theme.color.borderStrong }]}
-                    onPress={() => router.push({ pathname: '/project/[id]/export', params: { id: id! } })}
-                    testID="project-goto-export">
-                    <Ionicons name="rocket-outline" size={18} color={theme.color.onSurface} />
-                    <Text style={[styles.primaryText, { color: theme.color.onSurface }]}>{t('edit_video_export')}</Text>
-                  </Pressable>
-                </>
-              )}
             </>
           )}
         </ScrollView>
+        {!!proj.storyboard && (
+          <View style={styles.footer}>
+            <Pressable style={[styles.primary, styles.footerPrimary, startingShooting && { opacity: 0.7 }]}
+              onPress={() => allFilmed && canEdit ? router.push({ pathname: '/project/[id]/export', params: { id: id! } }) : void startShooting()}
+              disabled={startingShooting}
+              accessibilityRole="button"
+              testID="project-start-shooting">
+              {startingShooting ? <ActivityIndicator size="small" color={theme.color.white} />
+                : <Ionicons name={allFilmed && canEdit ? 'sparkles' : 'videocam'} size={18} color={theme.color.white} />}
+              <Text style={styles.primaryText}>{startingShooting ? t('prepare_scenes')
+                : allFilmed && canEdit ? t('edit_video_export')
+                  : captured === 0 ? t('start_shooting') : t('continue_shooting_n').replace('{n}', String(Math.max(1, nextShot + 1)))}</Text>
+            </Pressable>
+            {canEdit && (
+              <View style={styles.footerLinks}>
+                <Pressable onPress={() => router.push({ pathname: '/project/[id]/final', params: { id: id! } })} testID="project-goto-final">
+                  <Text style={styles.linkText}>{t('preview_final_reel')}</Text>
+                </Pressable>
+                {!allFilmed && (
+                  <Pressable onPress={() => router.push({ pathname: '/project/[id]/export', params: { id: id! } })} testID="project-goto-export">
+                    <Text style={styles.linkText}>{t('edit_with_n_clips').replace('{n}', String(recordedClips))}</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+          </View>
+        )}
       </SafeAreaView>
     </View>
   );
 }
 
+const CARD_GAP = 12;
+
 const styles = StyleSheet.create({
+  deck: { gap: CARD_GAP, paddingTop: 16, paddingRight: 20 },
+  card: { minHeight: 300, padding: 16, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
+  cardNext: { borderColor: theme.color.brand },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  cardPhase: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.sm, textTransform: 'uppercase', letterSpacing: 0.8 },
+  statusPill: { paddingHorizontal: 9, height: 24, borderRadius: theme.radius.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  statusText: { fontFamily: theme.font.textBold, fontSize: theme.size.sm },
+  cardMedia: { height: 150, borderRadius: theme.radius.md, overflow: 'hidden', backgroundColor: theme.color.surface3, marginBottom: 12, alignItems: 'center', justifyContent: 'center' },
+  cardPlay: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.color.scrim, alignItems: 'center', justifyContent: 'center' },
+  cardMediaLabel: { position: 'absolute', right: 8, bottom: 8, fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.sm, backgroundColor: theme.color.scrim, paddingHorizontal: 7, paddingVertical: 2, borderRadius: theme.radius.pill, overflow: 'hidden' },
+  cardActions: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  cardFilm: { flex: 1, height: 42, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  cardFilmText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.base },
+  cardGhost: { minWidth: 92, paddingHorizontal: 14, height: 42, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  cardGhostText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.base },
+  dots: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 6, marginTop: 14 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.color.surface3 },
+  dotOn: { width: 18, backgroundColor: theme.color.brand },
+  linkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, marginTop: 10 },
+  linkText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.base },
+  moreLink: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 36 },
+  footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, borderTopWidth: 1, borderTopColor: theme.color.border, backgroundColor: theme.color.surface },
+  footerPrimary: { marginTop: 0 },
+  footerLinks: { flexDirection: 'row', justifyContent: 'center', gap: 22, marginTop: 10 },
   root: { flex: 1, backgroundColor: theme.color.surface },
   projectLoadError: { fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center', fontSize: theme.size.base, lineHeight: 21, marginBottom: 12 },
   recoveryNotice: { padding: 12, marginBottom: 14, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, gap: 8 },
@@ -401,36 +455,14 @@ const styles = StyleSheet.create({
   progress: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.base },
   progressTrack: { height: 6, borderRadius: 3, backgroundColor: theme.color.surface3, marginTop: 10, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: theme.color.brand },
-  timelineTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.sm, textTransform: 'uppercase', letterSpacing: 1, marginTop: 20, marginBottom: 10 },
-  timeline: { gap: 8, paddingBottom: 2 },
-  timelineStep: { width: 132, minHeight: 82, padding: 10, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, justifyContent: 'space-between' },
-  timelineStepOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
-  timelineStepTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  timelineNumber: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.sm },
-  timelineTextOn: { color: theme.color.brand },
-  timelineStatus: { fontFamily: theme.font.textBold, color: theme.color.onSurface3, fontSize: theme.size.sm },
-  timelinePhase: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base, marginTop: 7 },
-  timelineMovement: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, marginTop: 2 },
-  focusedShot: { padding: 13, marginTop: 10, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
-  focusedShotTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base },
-  focusedShotInstruction: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, lineHeight: 18, marginTop: 5 },
-  skipShotButton: { alignSelf: 'flex-start', minHeight: 36, paddingHorizontal: 10, marginTop: 10, borderRadius: theme.radius.sm, borderWidth: 1, borderColor: theme.color.border, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  skipShotText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm },
   shot: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, alignItems: 'flex-start' },
   shotNum: { width: 32, height: 32, borderRadius: 16, backgroundColor: theme.color.brandTint, alignItems: 'center', justifyContent: 'center' },
   shotNumText: { fontFamily: theme.font.textBold, color: theme.color.brand },
   shotTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg },
   shotDesc: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, marginTop: 4 },
-  shotNarration: { fontFamily: theme.font.text, color: theme.color.onSurface, fontSize: theme.size.sm, lineHeight: 18, marginTop: 6, fontStyle: 'italic' },
   shotCaption: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, marginTop: 5 },
   shotTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
   shotTag: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, backgroundColor: theme.color.surface3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: theme.radius.pill, textTransform: 'capitalize' },
-  clipReview: { marginTop: 12, gap: 8 },
-  clipReviewLabel: { fontFamily: theme.font.textBold, color: theme.color.onSurface3, fontSize: theme.size.sm },
-  clipEditButton: { minHeight: 38, borderRadius: theme.radius.sm, borderWidth: 1, borderColor: theme.color.brand, backgroundColor: theme.color.brandTint, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-  clipEditText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm },
-  actionBtn: { marginTop: 20, height: 48, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.brand, backgroundColor: theme.color.brandTint, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  actionText: { fontFamily: theme.font.textBold, color: theme.color.brand },
   primary: { marginTop: 12, height: 56, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   primaryText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
 });
