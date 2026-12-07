@@ -93,7 +93,7 @@ export default function EditStoryboard() {
     <View style={styles.root} testID="edit-storyboard-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={goBack} testID="edit-storyboard-back">
+          <Pressable onPress={goBack} testID="edit-storyboard-back" accessibilityRole="button" accessibilityLabel="Close">
             <Ionicons name="close" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title}>{t('customize_storyboard')}</Text>

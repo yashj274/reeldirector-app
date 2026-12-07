@@ -156,11 +156,11 @@ export default function FinalPlayer() {
     <View style={styles.root} testID="final-player-screen" onLayout={onContainerLayout}>
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={goBack} testID="final-back">
+          <Pressable onPress={goBack} testID="final-back" accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title} numberOfLines={1}>{t('reel_ready')}</Text>
-          <Pressable onPress={shareIt} testID="final-share-icon">
+          <Pressable onPress={shareIt} testID="final-share-icon" accessibilityRole="button" accessibilityLabel="Share">
             <Ionicons name="share-outline" size={22} color={theme.color.onSurface} />
           </Pressable>
         </View>

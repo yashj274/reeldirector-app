@@ -160,7 +160,7 @@ export default function ProjectDetail() {
     <View style={styles.root} testID="project-detail-screen">
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Pressable onPress={goBack} testID="project-back">
+          <Pressable onPress={goBack} testID="project-back" accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.hdrTitle} numberOfLines={1}>{proj.title}</Text>
