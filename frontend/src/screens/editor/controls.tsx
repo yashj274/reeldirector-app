@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { theme, type } from '@/src/theme';
@@ -55,14 +56,17 @@ export function ActionButton({ icon, label, onPress, loading = false, tone = 'ne
  * A 0–100 slider. Drag along the bar or tap a point; `onStart` fires once per
  * drag so the change undoes in one step.
  */
-export function LevelSlider({ value, onChange, onStart, label }: {
+export function LevelSlider({ value, onChange, onStart, label, format, step = 1 }: {
   value: number; onChange: (value: number) => void; onStart?: () => void; label: string;
+  format?: (value: number) => string; // the value label, '42%' by default
+  step?: number; // snap to multiples of this (0 – 100 scale)
 }) {
   const [width, setWidth] = useState(1);
   const widthRef = useRef(1);
   widthRef.current = width;
-  const callbacks = useRef({ onChange, onStart });
-  callbacks.current = { onChange, onStart };
+  const snap = (fraction: number) => Math.round(Math.max(0, Math.min(1, fraction)) * 100 / step) * step;
+  const callbacks = useRef({ onChange, onStart, snap });
+  callbacks.current = { onChange, onStart, snap };
   const startX = useRef(0);
   const pan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -70,10 +74,10 @@ export function LevelSlider({ value, onChange, onStart, label }: {
     onPanResponderGrant: (event) => {
       callbacks.current.onStart?.();
       startX.current = event.nativeEvent.locationX;
-      callbacks.current.onChange(Math.round(Math.max(0, Math.min(1, startX.current / widthRef.current)) * 100));
+      callbacks.current.onChange(callbacks.current.snap(startX.current / widthRef.current));
     },
     onPanResponderMove: (_event, gesture) => {
-      callbacks.current.onChange(Math.round(Math.max(0, Math.min(1, (startX.current + gesture.dx) / widthRef.current)) * 100));
+      callbacks.current.onChange(callbacks.current.snap((startX.current + gesture.dx) / widthRef.current));
     },
     onPanResponderTerminationRequest: () => false,
   })).current;
@@ -86,15 +90,33 @@ export function LevelSlider({ value, onChange, onStart, label }: {
         {...pan.panHandlers}
         accessibilityRole="adjustable"
         accessibilityLabel={label}
-        accessibilityValue={{ min: 0, max: 100, now: percent }}
+        accessibilityValue={format ? { text: format(percent) } : { min: 0, max: 100, now: percent }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={(event) => onChange(Math.max(0, Math.min(100, percent + (event.nativeEvent.actionName === 'increment' ? 10 : -10))))}
       >
         <View pointerEvents="none" style={styles.sliderRail}><View style={[styles.sliderFill, { width: `${percent}%` }]} /></View>
         <View pointerEvents="none" style={[styles.sliderKnob, { left: `${percent}%` }]} />
       </View>
-      <Text style={styles.sliderValue}>{Math.round(percent)}%</Text>
+      <Text style={styles.sliderValue}>{format ? format(percent) : `${Math.round(percent)}%`}</Text>
     </View>
+  );
+}
+
+/**
+ * A filter or look shown on a picture: the current frame with the filter applied
+ * (CSS on the web, a tint on phones, as in the preview).
+ */
+export function Swatch({ source, css, tint, label, active, onPress }: {
+  source: any; css?: string; tint?: { color?: string; opacity: number }; label: string; active: boolean; onPress: () => void;
+}) {
+  return (
+    <Pressable onPress={onPress} style={styles.swatch} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }}>
+      <View style={[styles.swatchFrame, active && styles.swatchFrameOn]}>
+        {source ? <ExpoImage source={source} style={[StyleSheet.absoluteFill, Platform.OS === 'web' && css ? ({ filter: css } as any) : null]} contentFit="cover" /> : null}
+        {Platform.OS !== 'web' && tint?.color ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint.color, opacity: tint.opacity }]} /> : null}
+      </View>
+      <Text style={[styles.swatchLabel, active && styles.swatchLabelOn]} numberOfLines={1}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -136,6 +158,14 @@ const styles = StyleSheet.create({
     backgroundColor: theme.color.white, borderWidth: 2, borderColor: theme.color.brand,
   },
   sliderValue: { ...type.labelStrong, minWidth: 42, textAlign: 'right' },
+  swatch: { width: 64, alignItems: 'center', gap: theme.space.xs },
+  swatchFrame: {
+    width: 60, height: 80, borderRadius: theme.radius.md, overflow: 'hidden', backgroundColor: theme.color.surface3,
+    borderWidth: 2, borderColor: theme.color.transparent,
+  },
+  swatchFrameOn: { borderColor: theme.color.brand },
+  swatchLabel: { ...type.label, color: theme.color.onSurface2 },
+  swatchLabelOn: { color: theme.color.onSurface, fontFamily: theme.font.textBold },
   iconButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   iconButtonActive: { backgroundColor: theme.color.brandTint },
 });

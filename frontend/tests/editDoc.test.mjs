@@ -119,7 +119,7 @@ test('export payload carries the exact timeline and legacy settings', () => {
   doc = duplicateItem(doc, mainItems(doc)[2].id).doc;
   const payload = toExportPayload(doc, project, PALETTE);
   assert.equal(payload.segments.length, 4);
-  assert.deepEqual(payload.segments[3], { shot_index: 1, trim_start_seconds: 0, trim_end_seconds: 4, playback_rate: 2, volume: 1, filter_preset: 'original', brightness: 0 });
+  assert.deepEqual(payload.segments[3], { shot_index: 1, trim_start_seconds: 0, trim_end_seconds: 4, playback_rate: 2, volume: 1, filter_preset: 'original', brightness: 0, filter_intensity: 1, transition_in: null });
   assert.equal(payload.text_items[0].text, 'Title');
   assert.equal(payload.text_items[0].kind, 'title');
   assert.equal(payload.audio_items[0].role, 'music');

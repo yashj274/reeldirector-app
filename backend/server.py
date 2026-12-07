@@ -26,6 +26,7 @@ import imageio_ffmpeg
 import render_jobs
 import render_text
 import render_filters
+import render_transitions
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
 from fastapi.responses import JSONResponse
@@ -178,6 +179,8 @@ class SegmentIn(BaseModel):
     volume: float = 1.0  # this segment's own clip audio level, 0-1
     filter_preset: str = "original"
     brightness: float = 0.0
+    filter_intensity: float = 1.0  # 0-1
+    transition_in: Optional[Dict[str, Any]] = None  # {type: fade|slide|zoom|whip, duration} from the previous segment
 
 
 class TextItemIn(BaseModel):
@@ -191,7 +194,9 @@ class TextItemIn(BaseModel):
     color: str = "white"
     x: float = 50.0  # centre, % of frame width
     y: float = 84.0  # centre, % of frame height
-    animation: str = "fade"
+    animation: str = "fade"  # in
+    animation_out: str = "none"
+    effect: Optional[str] = None  # none|outline|shadow|box|soft; None = the role's original look
 
 
 class AudioItemIn(BaseModel):
@@ -201,6 +206,8 @@ class AudioItemIn(BaseModel):
     duration: Optional[float] = None  # None = until the reel ends
     in_point: float = 0.0  # offset into the audio file
     volume: float = 1.0
+    fade_in: float = 0.0  # seconds
+    fade_out: float = 0.0
 
 
 class ExportIn(BaseModel):
@@ -232,6 +239,7 @@ class ExportIn(BaseModel):
     segments: Optional[List[SegmentIn]] = None
     text_items: Optional[List[TextItemIn]] = None
     audio_items: Optional[List[AudioItemIn]] = None  # replaces music_volume/voiceover_volume
+    look_intensity: float = 1.0  # strength of editing_style, 0-1
 
 
 class AutoEditIn(BaseModel):
@@ -744,8 +752,14 @@ def _audio_timing_filter(timing: Optional[Dict[str, float]]) -> str:
     if not timing:
         return ""
     delay_ms = round(float(timing.get("start", 0)) * 1000)
+    duration = float(timing["duration"])
+    fades = ""
+    if timing.get("fade_in"):
+        fades += f"afade=t=in:st=0:d={float(timing['fade_in']):.3f},"
+    if timing.get("fade_out"):
+        fades += f"afade=t=out:st={max(0.0, duration - float(timing['fade_out'])):.3f}:d={float(timing['fade_out']):.3f},"
     return (f"atrim=start={float(timing.get('in_point', 0)):.3f},asetpts=PTS-STARTPTS,"
-            f"atrim=duration={float(timing['duration']):.3f},adelay={delay_ms}:all=1,")
+            f"atrim=duration={duration:.3f},{fades}adelay={delay_ms}:all=1,")
 
 
 def _run_video_remux(concat_file: Path, output_file: Path) -> None:
@@ -765,7 +779,8 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           caption_position_x: float = 50.0, caption_position_y: float = 84.0,
                           caption_size: str = "medium", caption_font: str = "sans",
                           playback_rate: float = 1.0, editing_style: Optional[str] = None,
-                          audio_volume: float = 1.0) -> None:
+                          audio_volume: float = 1.0, *, filter_intensity: float = 1.0,
+                          look_intensity: float = 1.0, transition: Optional[Dict[str, Any]] = None) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
@@ -790,11 +805,10 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
     video_filter = f"{framing},setpts=(PTS-STARTPTS)/{rate:.3f},setsar=1,fps={fps},format=yuv420p"
     if trim_end_seconds is not None:
         video_filter = video_filter.replace(",format=yuv420p", ",tpad=stop_mode=clone:stop_duration=1,format=yuv420p")
-    clip_filters = render_filters.FILTERS
-    preset = clip_filters.get(filter_preset, "")
+    preset = render_filters.filter_for(filter_preset, filter_intensity)
     if preset:
         video_filter = video_filter.replace(",format=yuv420p", f",{preset},format=yuv420p")
-    style_filter = VIDEO_STYLE_FILTERS.get(editing_style or "")
+    style_filter = render_filters.filter_for(editing_style or "", look_intensity)
     if style_filter:
         video_filter = video_filter.replace(",format=yuv420p", f",{style_filter},format=yuv420p")
     exposure = max(-0.5, min(0.5, float(brightness or 0)))
@@ -818,6 +832,11 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
             f"enable='between(t,{max(0.0, caption_start_seconds):.3f},{caption_duration:.3f})'"
         )
         video_filter = video_filter.replace(",format=yuv420p", f",{caption_filter},format=yuv420p")
+    if transition and trim_end_seconds is not None:
+        effects = render_transitions.video_filter(
+            transition, (trim_end_seconds - trim_start_seconds) / rate, width, height, fps)
+        if effects:
+            video_filter = video_filter.replace(",format=yuv420p", f",{effects},format=yuv420p")
     command.extend([
         "-map", "0:v:0", "-map", audio_map, "-vf", video_filter,
         "-af", f"asetpts=PTS-STARTPTS,atempo={rate:.3f},apad,volume={max(0.0, min(1.0, audio_volume)):.3f}", "-c:v", "libx264", "-preset", "ultrafast", "-threads:v", "1", "-crf", "23",
@@ -2593,7 +2612,10 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         source_span = plan["trim_end_seconds"] - plan["trim_start_seconds"]
         duration = source_span / speed
         chosen_filter = plan["filter_preset"] if plan["filter_preset"] != "original" else editing_style
+        strength = plan.get("filter_intensity", 1.0) if plan["filter_preset"] != "original" else body.look_intensity
         color_filter, color_filter_value, color_overlay = filter_specs.get(chosen_filter, (None, None, None))
+        if color_filter and color_filter_value is not None:
+            color_filter_value = round(color_filter_value * strength, 1)
         video = {"name": f"Segment-{index + 1}", "type": "video", "track": 3,
                  "time": round(cursor, 3), "duration": round(duration, 3),
                  "source": await signed_media_url(plan["clip"]["video_storage_path"]),
@@ -2608,6 +2630,19 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         if abs(plan["brightness"]) >= 0.01:
             video["color_overlay"] = (f"rgba({'255,255,255' if plan['brightness'] > 0 else '0,0,0'},"
                                       f"{min(0.45, abs(plan['brightness'])):.3f})")
+        # Creatomate approximates the built-in transitions: a zoom arrives as a scale-in,
+        # every other side as a fade through black.
+        transition = plan.get("transition") or {}
+        animations = []
+        if transition.get("in"):
+            side = transition["in"]
+            animations.append({"time": 0, "duration": side["half"], **(
+                {"type": "scale", "start_scale": f"{100 + render_transitions.ZOOM_AMOUNT * 100:.0f}%"}
+                if side["type"] == "zoom" else {"type": "fade"})})
+        if transition.get("out"):
+            animations.append({"time": "end", "duration": transition["out"]["half"], "type": "fade", "reversed": True})
+        if animations:
+            video["animations"] = animations
         elements.append(video)
         shot_text = str(storyboard[shot].get("on_screen_text") or "").strip() if 0 <= shot < len(storyboard) else ""
         caption = plan.get("caption")
@@ -2719,8 +2754,9 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         elements.append({"name": "Soundtrack", "type": "audio", "track": 1,
                          "time": round(timing["start"], 3), "duration": round(timing["duration"], 3),
                          "source": await signed_media_url(soundtrack_path), "trim_start": round(timing["in_point"], 3),
-                         "loop": True, "volume": f"{timing['volume'] * 100:.1f}%", "audio_fade_in": 0.4,
-                         "audio_fade_out": min(1.5, timing["duration"] / 4)})
+                         "loop": True, "volume": f"{timing['volume'] * 100:.1f}%",
+                         **({"audio_fade_in": timing["fade_in"]} if timing.get("fade_in") else {}),
+                         **({"audio_fade_out": timing["fade_out"]} if timing.get("fade_out") else {})})
     elif soundtrack_path and audio_timing is None:
         music_url = await signed_media_url(soundtrack_path)
         elements.append({"name": "Soundtrack", "type": "audio", "track": 1,
@@ -2732,7 +2768,9 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         elements.append({"name": "Voiceover", "type": "audio", "track": 2,
                          "time": round(timing["start"], 3), "duration": round(timing["duration"], 3),
                          "source": await signed_media_url(voiceover_path), "trim_start": round(timing["in_point"], 3),
-                         "volume": f"{timing['volume'] * 100:.1f}%"})
+                         "volume": f"{timing['volume'] * 100:.1f}%",
+                         **({"audio_fade_in": timing["fade_in"]} if timing.get("fade_in") else {}),
+                         **({"audio_fade_out": timing["fade_out"]} if timing.get("fade_out") else {})})
     elif voiceover_path and audio_timing is None:
         voice_url = await signed_media_url(voiceover_path)
         elements.append({"name": "Voiceover", "type": "audio", "track": 2, "time": 0,
@@ -2741,6 +2779,7 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
     text_animations = {
         "fade": {"type": "fade"}, "pop": {"type": "scale", "start_scale": "60%", "easing": "back-out"},
         "slide-up": {"type": "text-slide", "direction": "up", "scope": "element"},
+        "slide-down": {"type": "text-slide", "direction": "down", "scope": "element"},
         "typewriter": {"type": "text-typewriter"},
         "word-by-word": {"type": "text-appear", "split": "word", "scope": "split-clip"},
     }
@@ -2764,8 +2803,30 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
             "x_alignment": "50%", "y_alignment": "50%", "font_family": font_families.get(item["font"], "Inter"),
             "fill_color": title_colors.get(item["color"], "#ffffff"),
         })
-        if item["animation"] in text_animations:
-            element["animations"] = [{"time": 0, "duration": min(0.45, duration), **text_animations[item["animation"]]}]
+        effect = item.get("effect")
+        if effect in {"none", "outline", "shadow"}:
+            element["background_color"] = None
+        if effect == "box":
+            element["background_color"] = "rgba(255,255,255,0.75)" if item["color"] == "black" else "rgba(0,0,0,0.62)"
+        elif effect == "soft":
+            element["background_color"] = "rgba(255,255,255,0.75)" if item["color"] == "black" else "rgba(0,0,0,0.28)"
+        contrast = "#ffffff" if item["color"] == "black" else "#000000"
+        if effect == "outline":
+            element.update({"stroke_color": contrast, "stroke_width": "0.4 vmin"})
+        elif effect == "shadow":
+            element.update({"shadow_color": "rgba(255,255,255,0.65)" if item["color"] == "black" else "rgba(0,0,0,0.65)",
+                            "shadow_blur": "0.8 vmin", "shadow_y": "0.3 vmin"})
+        element = {key: value for key, value in element.items() if value is not None}
+        spans = render_text.animation_spans(duration, item["animation"], item.get("animation_out", "none"))
+        animations = []
+        if item["animation"] in text_animations and spans[0]:
+            animations.append({"time": 0, "duration": spans[0], **text_animations[item["animation"]]})
+        if item.get("animation_out") in text_animations and spans[1]:
+            animations.append({"time": "end", "duration": spans[1], "reversed": True,
+                               **text_animations[{"slide-up": "slide-down", "slide-down": "slide-up"}.get(
+                                   item["animation_out"], item["animation_out"])]})
+        if animations:
+            element["animations"] = animations
         elements.append(element)
     if body.title_text.strip() and text_plan is None:
         title_color = {"white": "#ffffff", "gold": "#F5C869", "pink": "#E0115F", "black": "#101114"}.get(body.title_color, "#ffffff")
@@ -3273,12 +3334,27 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 raise HTTPException(400, f"{label} volume must be between 0 and 100 percent.")
             if segment.filter_preset not in supported_clip_filters:
                 raise HTTPException(400, f"{label} has an unsupported filter.")
+            intensity = float(segment.filter_intensity)
+            if not math.isfinite(intensity) or not 0 <= intensity <= 1:
+                raise HTTPException(400, f"{label} has an invalid filter strength.")
+            transition_in = None
+            if segment.transition_in and number > 1:
+                kind = segment.transition_in.get("type")
+                try:
+                    length = float(segment.transition_in.get("duration"))
+                except (TypeError, ValueError):
+                    length = float("nan")
+                if kind not in render_transitions.TYPES or not math.isfinite(length) \
+                        or not render_transitions.MIN_SECONDS <= length <= render_transitions.MAX_SECONDS:
+                    raise HTTPException(400, f"{label} has an unsupported transition.")
+                transition_in = {"type": kind, "duration": length}
             segment_plan.append({
                 "clip": clip, "shot_index": segment.shot_index,
                 "trim_start_seconds": start, "trim_end_seconds": end,
                 "playback_rate": rate, "volume": volume,
                 "filter_preset": segment.filter_preset,
                 "brightness": max(-0.5, min(0.5, brightness)),
+                "filter_intensity": intensity, "transition_in": transition_in,
                 # Legacy per-shot captions (only used without text_items) start at the segment's start.
                 "caption_offset": 0.0, "caption": None,
             })
@@ -3326,6 +3402,14 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     reel_duration = sum(
         (plan["trim_end_seconds"] - plan["trim_start_seconds"]) / plan["playback_rate"] for plan in segment_plan
     )
+    look_intensity = float(body.look_intensity)
+    if not math.isfinite(look_intensity) or not 0 <= look_intensity <= 1:
+        raise HTTPException(400, "The look strength must be between 0 and 100 percent.")
+    # Each segment draws its own half of the transitions at its joints.
+    for plan, transition in zip(segment_plan, render_transitions.clip_transitions(
+            [(plan["trim_end_seconds"] - plan["trim_start_seconds"]) / plan["playback_rate"] for plan in segment_plan],
+            [plan.get("transition_in") for plan in segment_plan])):
+        plan["transition"] = transition
 
     text_plan: Optional[List[Dict[str, Any]]] = None
     if use_text_items:
@@ -3352,8 +3436,10 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 raise HTTPException(400, "Choose a supported text size.")
             if item.color not in {"white", "gold", "pink", "black"}:
                 raise HTTPException(400, "Choose a supported text color.")
-            if item.animation not in render_text.TEXT_ANIMATIONS:
+            if item.animation not in render_text.TEXT_ANIMATIONS or item.animation_out not in render_text.OUT_ANIMATIONS:
                 raise HTTPException(400, "Choose a supported text animation.")
+            if item.effect is not None and item.effect not in render_text.EFFECTS:
+                raise HTTPException(400, "Choose a supported text style.")
             end = min(float(item.start) + float(item.duration), reel_duration)
             if end - float(item.start) < 0.05:
                 continue  # Starts after the reel ends.
@@ -3361,6 +3447,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "kind": item.kind, "text": text, "start": float(item.start), "end": end,
                 "font": item.font, "size": item.size, "color": item.color,
                 "x": float(item.x), "y": float(item.y), "animation": item.animation,
+                "animation_out": item.animation_out, "effect": render_text.resolve_effect(item.effect, item.kind),
             })
 
     if body.title_font not in {"sans", "serif", "mono", "bold", "condensed", "serif_bold", "inter", "montserrat", "space-grotesk", "bebas", "anton", "archivo-black", "fraunces", "playfair", "dm-serif", "caveat", "marker"}:
@@ -3413,7 +3500,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 raise HTTPException(400, f"Audio item {number} must be music or a voiceover.")
             if item.role in audio_timing:
                 raise HTTPException(400, "Use at most one music item and one voiceover item.")
-            numbers = [float(item.start), float(item.in_point), float(item.volume)]
+            numbers = [float(item.start), float(item.in_point), float(item.volume), float(item.fade_in), float(item.fade_out)]
             if item.duration is not None:
                 numbers.append(float(item.duration))
             if not all(math.isfinite(value) and value >= 0 for value in numbers):
@@ -3422,9 +3509,17 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 raise HTTPException(400, "Audio levels must be between 0 and 100 percent.")
             if item.duration is not None and item.duration <= 0.1:
                 raise HTTPException(400, f"Audio item {number} must play for at least 0.1 seconds.")
+            if item.fade_in > 5 or item.fade_out > 5:
+                raise HTTPException(400, f"Audio item {number} fades can be at most 5 seconds.")
             item_end = reel_duration if item.duration is None else min(reel_duration, item.start + item.duration)
-            audio_timing[item.role] = {"start": float(item.start), "duration": max(0.0, item_end - item.start),
+            span = max(0.0, item_end - item.start)
+            audio_timing[item.role] = {"start": float(item.start), "duration": span,
                                        "in_point": float(item.in_point), "volume": float(item.volume)}
+            # Same limits as the editor preview (audioMix.fadeSpans): each fade fits in half the span.
+            if item.fade_in > 0:
+                audio_timing[item.role]["fade_in"] = min(float(item.fade_in), span / 2)
+            if item.fade_out > 0:
+                audio_timing[item.role]["fade_out"] = min(float(item.fade_out), span / 2)
         # A role left out of audio_items (or starting after the reel ends) is not mixed.
         if audio_timing.get("music", {}).get("duration", 0) < 0.05:
             audio_timing.pop("music", None)
@@ -3514,6 +3609,8 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     playback_rate,
                     requested_style,
                     plan["volume"] * (body.original_volume if remux_after_normalizing else 1.0),
+                    filter_intensity=plan.get("filter_intensity", 1.0), look_intensity=look_intensity,
+                    transition=plan.get("transition"),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

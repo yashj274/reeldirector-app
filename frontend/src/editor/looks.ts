@@ -11,7 +11,7 @@ export const CLIP_FILTERS: [string, string][] = [
   ['vivid', 'Vivid'], ['vintage', 'Vintage'], ['soft', 'Soft'], ['film', 'Film'],
 ];
 
-/** CSS filters for the web preview, close to what the renderer applies. */
+/** CSS filters for the web preview. backend/render_filters.py turns the same strings into FFmpeg filters. */
 export const CSS_FILTERS: Record<string, string> = {
   warm: 'sepia(0.16) saturate(1.12)', cool: 'hue-rotate(9deg) saturate(1.06)',
   mono: 'grayscale(1) contrast(1.04)', vivid: 'saturate(1.22) contrast(1.08)',
@@ -22,6 +22,27 @@ export const CSS_FILTERS: Record<string, string> = {
   fast_pace: 'contrast(1.08) saturate(1.12)', minimal: 'saturate(0.85)',
 };
 
-export const TEXT_ANIMATIONS: [string, string][] = [
-  ['none', 'None'], ['fade', 'Fade'], ['pop', 'Pop'], ['slide-up', 'Slide up'], ['typewriter', 'Typewriter'], ['word-by-word', 'Word by word'],
-];
+// The value of each operation that leaves the picture unchanged.
+const NEUTRAL: Record<string, number> = { saturate: 1, contrast: 1, brightness: 1, sepia: 0, grayscale: 0, 'hue-rotate': 0 };
+
+const clamp01 = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1));
+
+/**
+ * A CSS filter at `intensity` (0 – 1): each operation moves that far from neutral
+ * towards its full value. backend/render_filters.scaled_css does the same.
+ */
+export function scaleCss(css: string, intensity: number) {
+  const k = clamp01(intensity);
+  if (k >= 1) return css;
+  return css.replace(/([a-z-]+)\(([0-9.]+)(deg)?\)/g, (_match, name: string, value: string, unit = '') => {
+    const neutral = NEUTRAL[name] ?? 0;
+    const scaled = neutral + (Number(value) - neutral) * k;
+    return `${name}(${Number(scaled.toFixed(4))}${unit})`;
+  });
+}
+
+/** The CSS filter of a preset at an intensity, or '' for none. */
+export function presetCss(presetId: string | undefined, intensity = 1) {
+  const css = presetId ? CSS_FILTERS[presetId] : '';
+  return css && intensity > 0 ? scaleCss(css, intensity) : '';
+}

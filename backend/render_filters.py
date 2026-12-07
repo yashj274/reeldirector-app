@@ -50,3 +50,29 @@ def ffmpeg_filter(css):
 
 FILTERS = {name: ffmpeg_filter(css) for name, css in CSS_FILTERS.items()}
 FILTERS['original'] = ''
+
+
+# The value of each operation that leaves the picture unchanged (frontend looks.ts NEUTRAL).
+NEUTRAL = {'saturate': 1.0, 'contrast': 1.0, 'brightness': 1.0, 'sepia': 0.0, 'grayscale': 0.0, 'hue-rotate': 0.0}
+
+
+def scaled_css(css, intensity):
+    """A CSS filter at `intensity` (0-1), exactly as frontend `scaleCss` computes it."""
+    k = max(0.0, min(1.0, float(intensity)))
+    if k >= 1:
+        return css
+
+    def scale(match):
+        name, value, unit = match.group(1), float(match.group(2)), match.group(3) or ''
+        neutral = NEUTRAL.get(name, 0.0)
+        scaled = round(neutral + (value - neutral) * k, 4)
+        return f'{name}({scaled:g}{unit})'
+    return re.sub(r'([a-z-]+)\(([0-9.]+)(deg)?\)', scale, css)
+
+
+def filter_for(name, intensity=1.0):
+    """FFmpeg filter for a preset at an intensity, or '' for none."""
+    css = CSS_FILTERS.get(name or '')
+    if not css or float(intensity) <= 0:
+        return ''
+    return FILTERS[name] if float(intensity) >= 1 else ffmpeg_filter(scaled_css(css, intensity))

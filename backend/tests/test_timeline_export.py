@@ -108,10 +108,13 @@ class SegmentExportTests(unittest.TestCase):
             path = Path(folder) / 'text.ass'
             render_text.write_text_items(path, 720, 1280, items)
             ass = path.read_text()
-        self.assertIn('Style: Text1,Anton,42,&H0069C8F5', ass)
-        self.assertIn('Style: Text2,Inter,45,&H00FFFFFF,&H00FFFFFF,&H61000000', ass)  # caption scale + box
-        self.assertIn('Dialogue: 0,0:00:00.50,0:00:02.50,Text1,,0,0,0,,{\\pos(180,128)\\fscx65', ass)
-        self.assertIn('Dialogue: 1,0:00:03.00,0:00:04.00,Text2,,0,0,0,,{\\pos(360,1075)\\fad(450,0)}', ass)
+        # Fontsize is the em times the font's libass line height (Anton 1.733, Inter 1.43), so glyphs match the preview.
+        self.assertIn('Style: Text1,Anton,72.4,&H0069C8F5', ass)  # title medium: 5.8% of 720
+        self.assertIn('Style: Text2,Inter,63.8,&H00FFFFFF,&H00FFFFFF,&H61000000', ass)  # caption large 6.2% + box
+        # Each item draws on layers 2n (shadow) and 2n+1 (text): the in animation, then the hold.
+        self.assertIn('Dialogue: 1,0:00:00.50,0:00:00.95,Text1,,0,0,0,,{\\pos(180,128)\\fscx65', ass)
+        self.assertIn('Dialogue: 1,0:00:00.95,0:00:02.50,Text1,,0,0,0,,{\\pos(180,128)}Big launch', ass)
+        self.assertIn('Dialogue: 3,0:00:03.00,0:00:03.45,Text2,,0,0,0,,{\\pos(360,1075)\\fad(450,0)}', ass)
 
     def test_segments_without_text_items_keep_shot_captions_per_segment(self):
         body = server.ExportIn(

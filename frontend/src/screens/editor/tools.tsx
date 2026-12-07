@@ -1,14 +1,20 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { SPEEDS, TEXT_SIZES, sizeName, type SizeName } from '@/src/editor/editDoc';
+import { MIN_ITEM, SPEEDS, TEXT_SIZES, sizeName, type SizeName } from '@/src/editor/editDoc';
+import { fadeSpans, MAX_FADE } from '@/src/editor/audioMix';
 import { REEL_FONTS, expoFontFamily } from '@/src/editor/fonts';
-import { CLIP_FILTERS, LOOKS, TEXT_ANIMATIONS } from '@/src/editor/looks';
+import { CLIP_FILTERS, LOOKS, presetCss } from '@/src/editor/looks';
+import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/editor/textAnim';
+import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
 import { TEXT_STYLES } from '@/src/editor/textStyles';
-import type { AudioItem, EditMeta, EditProject, ImageItem, TextItem, VideoItem } from '@/src/editor/types';
+import { timecode } from '@/src/editor/timelineScale';
+import { DEFAULT_TRANSITION_SECONDS, MAX_TRANSITION, MIN_TRANSITION, TRANSITIONS, isTransition } from '@/src/editor/transitions';
+import type { AudioItem, EditMeta, EditProject, ImageItem, TextItem, Transition, TransitionType, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
-import { ActionButton, ChoiceRow, ErrorText, Hint, LevelSlider, SectionLabel } from './controls';
+import { ActionButton, ChoiceRow, ErrorText, Hint, LevelSlider, SectionLabel, Swatch } from './controls';
+import { ReelText } from './ReelText';
 
 export type ProjectClip = { shotIndex: number; src: string; sourceDuration: number; frameUrl?: string | null; title: string };
 
@@ -41,14 +47,39 @@ export function VolumeTool({ item, onStart, onVolume, masterVolume, onMaster }: 
   );
 }
 
-export function FilterTool({ item, onFilter, onBrightness, onStart, onRetake, retaking, preview }: {
-  item: VideoItem; onFilter: (id: string) => void; onBrightness: (value: number) => void; onStart: () => void;
+/** Filter swatches of the current frame, with a strength slider for the chosen one. */
+function FilterSwatches({ options, selected, intensity, frame, onSelect, onIntensity, onStart }: {
+  options: [string, string][]; selected: string; intensity: number; frame: any;
+  onSelect: (id: string) => void; onIntensity: (value: number) => void; onStart: () => void;
+}) {
+  return (
+    <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatches}>
+        {options.map(([id, label]) => (
+          <Swatch key={id} source={frame} label={label} active={selected === id} onPress={() => onSelect(id)}
+            css={presetCss(id, selected === id ? intensity : 1)}
+            tint={{ color: theme.filterTint[id], opacity: selected === id ? intensity : 1 }} />
+        ))}
+      </ScrollView>
+      {selected !== 'original' ? (
+        <>
+          <SectionLabel>Strength</SectionLabel>
+          <LevelSlider label="Filter strength" value={Math.round(intensity * 100)} step={5} onStart={onStart} onChange={(value) => onIntensity(value / 100)} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, onStart, onRetake, retaking, preview }: {
+  item: VideoItem; frame: any; onFilter: (id: string) => void; onIntensity: (value: number) => void; onBrightness: (value: number) => void; onStart: () => void;
   onRetake: () => void; retaking: boolean; preview: 'full' | 'approximate';
 }) {
   return (
     <>
       <SectionLabel>Filter for this clip</SectionLabel>
-      <ChoiceRow options={CLIP_FILTERS} selected={item.filter?.presetId || 'original'} onSelect={onFilter} />
+      <FilterSwatches options={CLIP_FILTERS} selected={item.filter?.presetId || 'original'} intensity={item.filter?.intensity ?? 1}
+        frame={frame} onSelect={onFilter} onIntensity={onIntensity} onStart={onStart} />
       <SectionLabel>Brightness</SectionLabel>
       <LevelSlider label="Brightness" value={Math.round(((item.brightness || 0) + 0.5) * 100)} onStart={onStart} onChange={(value) => onBrightness(Math.round((value / 100 - 0.5) * 100) / 100)} />
       {preview === 'approximate' ? <Hint>Your phone shows a simplified filter preview. The exported video applies the full effect.</Hint> : null}
@@ -82,12 +113,20 @@ const SIZE_OPTIONS: [string, string][] = [['small', 'Small'], ['medium', 'Medium
 const COLOR_OPTIONS: [string, string][] = [['white', 'White'], ['gold', 'Gold'], ['pink', 'Pink'], ['black', 'Black']];
 const POSITIONS: [string, string][] = [['15', 'Top'], ['50', 'Middle'], ['84', 'Bottom']];
 
-export function TextTool({ item, onChange, onStart, fontsLoaded }: {
+export function TextTool({ item, onChange, onStart, fontsLoaded, playhead, reelDuration, onPreview }: {
   item: TextItem; onChange: (patch: Partial<TextItem>, history?: boolean) => void; onStart: () => void; fontsLoaded: boolean;
+  playhead: number; reelDuration: number; onPreview: (side: 'in' | 'out') => void;
 }) {
   const role = item.role === 'caption' ? 'caption' : 'title';
   const colorName = Object.entries(theme.reelText).find(([, hex]) => hex.toLowerCase() === item.color.toLowerCase())?.[0] || 'white';
   const nearestY = POSITIONS.reduce((best, entry) => (Math.abs(Number(entry[0]) - item.y) < Math.abs(Number(best[0]) - item.y) ? entry : best))[0];
+  const end = item.start + item.duration;
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const setStart = (value: number) => {
+    const start = round(Math.max(0, Math.min(end - MIN_ITEM, value)));
+    onChange({ start, duration: round(end - start) });
+  };
+  const setEnd = (value: number) => onChange({ duration: round(Math.max(MIN_ITEM, Math.min(Math.max(reelDuration, item.start + MIN_ITEM), value) - item.start)) });
   return (
     <>
       <TextInput
@@ -95,7 +134,53 @@ export function TextTool({ item, onChange, onStart, fontsLoaded }: {
         placeholder="Type your text" placeholderTextColor={theme.color.onSurface3} maxLength={180} multiline
         style={styles.input} accessibilityLabel="Text"
       />
+      <SectionLabel>Font</SectionLabel>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tiles} keyboardShouldPersistTaps="handled">
+        {REEL_FONTS.map((font) => {
+          const active = item.fontId === font.id;
+          const family = fontsLoaded ? expoFontFamily(font.id, 700) : undefined;
+          return (
+            <Pressable key={font.id} onPress={() => onChange({ fontId: font.id })} style={[styles.fontTile, active && styles.tileOn]}
+              accessibilityRole="button" accessibilityLabel={`Font: ${font.label}`} accessibilityState={{ selected: active }}>
+              <Text style={[styles.fontSample, { fontFamily: family }]} numberOfLines={1}>Aa</Text>
+              <Text style={[styles.fontName, { fontFamily: family }]} numberOfLines={1}>{font.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
       <SectionLabel>Style</SectionLabel>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tiles} keyboardShouldPersistTaps="handled">
+        {TEXT_EFFECTS.map(([effect, label]) => {
+          const active = textEffect(item) === effect;
+          return (
+            <Pressable key={effect} onPress={() => onChange({ effect })} style={[styles.effectTile, active && styles.tileOn]}
+              accessibilityRole="button" accessibilityLabel={`Text style: ${label}`} accessibilityState={{ selected: active }}>
+              <View style={styles.effectStage}>
+                <ReelText item={{ effect, role: item.role, color: item.color }} text="Aa" fontSize={20} frameWidth={320}
+                  fontFamily={fontsLoaded ? expoFontFamily(item.fontId, 700) : undefined} lines={1} />
+              </View>
+              <Text style={styles.fontName}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <SectionLabel>Colour</SectionLabel>
+      <ChoiceRow options={COLOR_OPTIONS} selected={colorName} onSelect={(value) => onChange({ color: theme.reelText[value] })} />
+      <SectionLabel>Size</SectionLabel>
+      <ChoiceRow options={SIZE_OPTIONS} selected={sizeName(item)} onSelect={(value) => onChange({ size: TEXT_SIZES[role][value as SizeName] })} />
+      <SectionLabel>Animation in</SectionLabel>
+      <ChoiceRow options={IN_ANIMATIONS} selected={animationIn(item)} onSelect={(value) => { onChange({ animationIn: value as TextItem['animationIn'] }); if (value !== 'none') onPreview('in'); }} />
+      <SectionLabel>Animation out</SectionLabel>
+      <ChoiceRow options={OUT_ANIMATIONS} selected={animationOut(item)} onSelect={(value) => { onChange({ animationOut: value as TextItem['animationOut'] }); if (value !== 'none') onPreview('out'); }} />
+      <Hint>Picking an animation plays it on the preview.</Hint>
+      <SectionLabel>On screen</SectionLabel>
+      <TimeRow label="Starts" value={item.start} onSet={() => setStart(playhead)} onNudge={(delta) => setStart(item.start + delta)} />
+      <TimeRow label="Ends" value={end} onSet={() => setEnd(playhead)} onNudge={(delta) => setEnd(end + delta)} />
+      <Hint>Or drag the ends of the text on the timeline.</Hint>
+      <SectionLabel>Position</SectionLabel>
+      <ChoiceRow options={POSITIONS} selected={nearestY} onSelect={(value) => onChange({ y: Number(value), x: 50 })} />
+      <Hint>Or drag the text on the preview. It snaps to the centre lines.</Hint>
+      <SectionLabel>Quick styles</SectionLabel>
       <ChoiceRow
         options={TEXT_STYLES.map((style) => [style.id, style.label] as [string, string])} selected=""
         fontFor={(id) => fontsLoaded ? expoFontFamily(TEXT_STYLES.find((style) => style.id === id)!.font, 700) : undefined}
@@ -107,22 +192,26 @@ export function TextTool({ item, onChange, onStart, fontsLoaded }: {
           });
         }}
       />
-      <SectionLabel>Font</SectionLabel>
-      <ChoiceRow options={REEL_FONTS.map((font) => [font.id, font.label] as [string, string])} selected={item.fontId}
-        fontFor={(id) => fontsLoaded ? expoFontFamily(id, 700) : undefined} onSelect={(fontId) => onChange({ fontId })} />
-      <SectionLabel>Look</SectionLabel>
-      <ChoiceRow options={[['title', 'Title'], ['caption', 'Caption box']]} selected={role}
-        onSelect={(value) => onChange({ role: value as 'title' | 'caption', size: TEXT_SIZES[value as 'title' | 'caption'][sizeName(item)] })} />
-      <SectionLabel>Size</SectionLabel>
-      <ChoiceRow options={SIZE_OPTIONS} selected={sizeName(item)} onSelect={(value) => onChange({ size: TEXT_SIZES[role][value as SizeName] })} />
-      <SectionLabel>Colour</SectionLabel>
-      <ChoiceRow options={COLOR_OPTIONS} selected={colorName} onSelect={(value) => onChange({ color: theme.reelText[value] })} />
-      <SectionLabel>Position</SectionLabel>
-      <ChoiceRow options={POSITIONS} selected={nearestY} onSelect={(value) => onChange({ y: Number(value), x: 50 })} />
-      <Hint>Or drag the text on the preview.</Hint>
-      <SectionLabel>Animation</SectionLabel>
-      <ChoiceRow options={TEXT_ANIMATIONS} selected={item.animationIn || 'none'} onSelect={(value) => onChange({ animationIn: value as TextItem['animationIn'] })} />
     </>
+  );
+}
+
+function TimeRow({ label, value, onSet, onNudge }: { label: string; value: number; onSet: () => void; onNudge: (delta: number) => void }) {
+  return (
+    <View style={styles.timeRow}>
+      <Text style={styles.timeLabel}>{label}</Text>
+      <Text style={styles.timeValue}>{timecode(value)}</Text>
+      <Pressable onPress={() => onNudge(-0.1)} style={styles.nudge} accessibilityRole="button" accessibilityLabel={`${label} 0.1 seconds earlier`} hitSlop={4}>
+        <Ionicons name="remove" size={16} color={theme.color.onSurface} />
+      </Pressable>
+      <Pressable onPress={() => onNudge(0.1)} style={styles.nudge} accessibilityRole="button" accessibilityLabel={`${label} 0.1 seconds later`} hitSlop={4}>
+        <Ionicons name="add" size={16} color={theme.color.onSurface} />
+      </Pressable>
+      <Pressable onPress={onSet} style={styles.setButton} accessibilityRole="button" accessibilityLabel={`${label} at the playhead`}>
+        <Ionicons name="locate-outline" size={14} color={theme.color.onSurface} />
+        <Text style={styles.setText}>Playhead</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -181,22 +270,43 @@ export function BrollTool({ selected, onAdd, onFrame, busy }: {
 
 // ---------------------------------------------------------------- audio
 
-export function AudioTool({ music, onChoose, onBeatSync, beatSyncing, busy, onSelectMusic }: {
-  music: AudioItem | null; onChoose: () => void; onBeatSync: () => void; beatSyncing: boolean; busy: boolean; onSelectMusic: () => void;
+export function AudioTool({ music, reelDuration, onChoose, onBeatSync, beatSyncing, busy, onChange, onStart, onFindBeats, findingBeats, bpm }: {
+  music: AudioItem | null; reelDuration: number; onChoose: () => void; onBeatSync: () => void; beatSyncing: boolean; busy: boolean;
+  onChange: (patch: Partial<AudioItem>, history?: boolean) => void; onStart: () => void; onFindBeats: () => void; findingBeats: boolean; bpm: number | null;
 }) {
+  const spans = music ? fadeSpans(music, reelDuration) : null;
+  const seconds = (value: number) => `${(value / 100 * MAX_FADE).toFixed(1)} s`;
+  const beats = music?.beats?.length || 0;
   return (
     <>
       <View style={styles.trackCard}>
         <View style={styles.trackIcon}><Ionicons name="musical-notes" size={20} color={theme.color.onBrandTint} /></View>
         <View style={styles.flex}>
           <Text style={type.bodyStrong} numberOfLines={1}>{music ? 'Music on the timeline' : 'No music yet'}</Text>
-          <Text style={type.label}>{music ? `${Math.round(music.volume * 100)}% · tap the green track to trim or adjust` : 'Choose an audio file from your device'}</Text>
+          <Text style={type.label}>{music ? 'Drag the green track to move or trim it' : 'Choose an audio file from your device'}</Text>
         </View>
-        {music ? <ActionButton icon="options-outline" label="Adjust" onPress={onSelectMusic} /> : null}
       </View>
+      {music ? (
+        <>
+          <SectionLabel>Volume</SectionLabel>
+          <LevelSlider label="Music volume" value={Math.round(music.volume * 100)} onStart={onStart} onChange={(value) => onChange({ volume: value / 100 }, false)} />
+          <SectionLabel>Fade in</SectionLabel>
+          <LevelSlider label="Fade in" value={Math.round((music.fadeIn || 0) / MAX_FADE * 100)} step={2} format={seconds}
+            onStart={onStart} onChange={(value) => onChange({ fadeIn: Math.round(value / 100 * MAX_FADE * 10) / 10 }, false)} />
+          <SectionLabel>Fade out</SectionLabel>
+          <LevelSlider label="Fade out" value={Math.round((music.fadeOut || 0) / MAX_FADE * 100)} step={2} format={seconds}
+            onStart={onStart} onChange={(value) => onChange({ fadeOut: Math.round(value / 100 * MAX_FADE * 10) / 10 }, false)} />
+          {spans && ((music.fadeIn || 0) > spans.fadeIn + 0.05 || (music.fadeOut || 0) > spans.fadeOut + 0.05)
+            ? <Hint>{`The music plays for ${(spans.end - music.start).toFixed(1)} s in this reel, so each fade is limited to half of that.`}</Hint> : null}
+          <SectionLabel>Beats</SectionLabel>
+          {beats ? <Hint>{`${beats} beats${bpm ? ` · about ${bpm} BPM` : ''}, marked on the music track.`}</Hint> : null}
+          {!beats ? <ActionButton icon="pulse-outline" label="Find the beats" onPress={onFindBeats} loading={findingBeats} /> : null}
+          <ActionButton icon="cut-outline" label="Cut clips to the beat" onPress={onBeatSync} loading={beatSyncing} />
+          <Hint>Beat sync moves clip ends to nearby beats. Undo if you prefer the old timing.</Hint>
+        </>
+      ) : null}
       <ActionButton icon="folder-open-outline" label={music ? 'Replace music' : 'Choose music'} onPress={onChoose} loading={busy} tone={music ? 'neutral' : 'brand'} />
-      {music ? <ActionButton icon="pulse-outline" label="Cut clips to the beat" onPress={onBeatSync} loading={beatSyncing} /> : null}
-      <Hint>{music ? 'Beat sync moves clip ends to nearby beats. Undo if you prefer the old timing.' : 'Your voiceover is a separate track.'}</Hint>
+      {!music ? <Hint>Your voiceover is a separate track.</Hint> : null}
     </>
   );
 }
@@ -223,18 +333,63 @@ export function VoiceTool({ voice, recording, busy, onRecord, onImport, onSelect
 
 // ---------------------------------------------------------------- whole reel
 
-export function LooksTool({ meta, onLook, onPacing, onAutoEdit, autoEditing, error }: {
-  meta: EditMeta; onLook: (look: string) => void; onPacing: (pacing: EditMeta['pacing']) => void; onAutoEdit: () => void; autoEditing: boolean; error: string;
+export function LooksTool({ meta, frame, onLook, onIntensity, onStart, onPacing, onAutoEdit, autoEditing, error }: {
+  meta: EditMeta; frame: any; onLook: (look: string) => void; onIntensity: (value: number) => void; onStart: () => void;
+  onPacing: (pacing: EditMeta['pacing']) => void; onAutoEdit: () => void; autoEditing: boolean; error: string;
 }) {
   return (
     <>
       <SectionLabel>Look for the whole reel</SectionLabel>
-      <ChoiceRow options={LOOKS} selected={meta.look} onSelect={onLook} />
+      <FilterSwatches options={LOOKS} selected={meta.look} intensity={meta.lookIntensity ?? 1} frame={frame}
+        onSelect={onLook} onIntensity={onIntensity} onStart={onStart} />
       <SectionLabel>AI first cut</SectionLabel>
       <ChoiceRow options={[['relaxed', 'Relaxed'], ['balanced', 'Balanced'], ['fast', 'Fast']]} selected={meta.pacing} onSelect={(value) => onPacing(value as EditMeta['pacing'])} />
       <ActionButton icon="sparkles-outline" label="Make my reel" onPress={onAutoEdit} loading={autoEditing} tone="brand" />
       <Hint>AI orders and trims your clips from the shot plan and your clip reviews. It replaces the clip track; undo brings yours back.</Hint>
       {error ? <ErrorText>{error}</ErrorText> : null}
+    </>
+  );
+}
+
+const TRANSITION_ICONS: Record<string, string> = { none: 'remove-outline', fade: 'contrast-outline', slide: 'arrow-back-outline', zoom: 'expand-outline', whip: 'flash-outline' };
+
+export function TransitionTool({ value, maxDuration, onChange, onStart, onApplyAll, onPreview, jointLabel }: {
+  value: Transition | undefined; maxDuration: number; onChange: (value: Transition, history?: boolean) => void; onStart: () => void;
+  onApplyAll: () => void; onPreview: () => void; jointLabel: string;
+}) {
+  const current = isTransition(value) ? value : null;
+  const span = MAX_TRANSITION - MIN_TRANSITION;
+  return (
+    <>
+      <Hint>{jointLabel}</Hint>
+      <View style={styles.transitionRow}>
+        {TRANSITIONS.map(([id, label]) => {
+          const active = (current?.type || 'none') === id;
+          return (
+            <Pressable key={id} style={[styles.transitionTile, active && styles.tileOn]} accessibilityRole="button" accessibilityLabel={`Transition: ${label}`}
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                onChange(id === 'none' ? { type: 'none' } : { type: id, duration: current?.duration ?? DEFAULT_TRANSITION_SECONDS[id as TransitionType] });
+                if (id !== 'none') onPreview();
+              }}>
+              <Ionicons name={TRANSITION_ICONS[id] as any} size={20} color={active ? theme.color.onBrandTint : theme.color.onSurface} />
+              <Text style={[styles.fontName, active && { color: theme.color.onBrandTint }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {current ? (
+        <>
+          <SectionLabel>Length</SectionLabel>
+          <LevelSlider label="Transition length" value={Math.round((current.duration - MIN_TRANSITION) / span * 100)} step={5}
+            format={(percent) => `${(MIN_TRANSITION + percent / 100 * span).toFixed(2)} s`} onStart={onStart}
+            onChange={(percent) => onChange({ type: current.type, duration: Math.round((MIN_TRANSITION + percent / 100 * span) * 100) / 100 }, false)} />
+          {current.duration / 2 > maxDuration + 0.01 ? <Hint>{`These clips are short, so this transition plays for ${(maxDuration * 2).toFixed(2)} s.`}</Hint> : null}
+          <ActionButton icon="play-outline" label="Play this transition" onPress={onPreview} />
+          <ActionButton icon="git-merge-outline" label="Use at every cut" onPress={onApplyAll} />
+          <Hint>Transitions use the end of one clip and the start of the next, so your reel keeps its length.</Hint>
+        </>
+      ) : null}
     </>
   );
 }
@@ -281,4 +436,32 @@ const styles = StyleSheet.create({
   voiceRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space.lg, paddingVertical: theme.space.md },
   recordButton: { width: 60, height: 60, borderRadius: 30, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
   recording: { backgroundColor: theme.color.error },
+  swatches: { gap: theme.space.sm, paddingRight: theme.space.lg },
+  tiles: { gap: theme.space.sm, paddingRight: theme.space.lg },
+  tileOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
+  fontTile: {
+    width: 76, height: 64, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border,
+    backgroundColor: theme.color.surface3, alignItems: 'center', justifyContent: 'center', paddingHorizontal: theme.space.xs,
+  },
+  fontSample: { color: theme.color.onSurface, fontSize: theme.size.xxl, lineHeight: 30 },
+  fontName: { ...type.label, color: theme.color.onSurface2 },
+  effectTile: {
+    width: 76, height: 72, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border,
+    backgroundColor: theme.color.surface3, alignItems: 'center', justifyContent: 'center', gap: 2,
+  },
+  effectStage: { width: 60, height: 40, borderRadius: theme.radius.sm, backgroundColor: theme.color.scrimLight, alignItems: 'center', justifyContent: 'center' },
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space.sm, minHeight: 40 },
+  timeLabel: { ...type.label, width: 48 },
+  timeValue: { ...type.mono, flex: 1 },
+  nudge: { width: 32, height: 32, borderRadius: 16, backgroundColor: theme.color.surface3, alignItems: 'center', justifyContent: 'center' },
+  setButton: {
+    flexDirection: 'row', alignItems: 'center', gap: theme.space.xs, height: 32, paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.pill, backgroundColor: theme.color.surface3,
+  },
+  setText: { ...type.labelStrong },
+  transitionRow: { flexDirection: 'row', gap: theme.space.sm, flexWrap: 'wrap' },
+  transitionTile: {
+    width: 60, height: 60, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border,
+    backgroundColor: theme.color.surface3, alignItems: 'center', justifyContent: 'center', gap: 2,
+  },
 });
