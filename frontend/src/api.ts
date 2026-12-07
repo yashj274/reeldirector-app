@@ -784,6 +784,20 @@ export const api = {
   adminOverview: async () => request('/admin/overview'),
   adminUsers: async (page = 1) => request(`/admin/users?page=${page}&per_page=20`),
   adminProjects: async (page = 1) => request(`/admin/projects?page=${page}&per_page=20`),
+  studioOverview: async () => request('/admin/studio/overview'),
+  studioReferences: async (category = '', q = '') =>
+    request(`/admin/references?category=${encodeURIComponent(category)}&q=${encodeURIComponent(q)}`),
+  studioAddReference: async (body: { title?: string; category?: string; source_url?: string; notes?: string; frames?: string[]; source?: 'curated' | 'upload' }) =>
+    request('/admin/references', { method: 'POST', body: JSON.stringify(body) }),
+  studioUpdateReference: async (id: string, changes: { active?: boolean; title?: string; category?: string; notes?: string }) =>
+    request(`/admin/references/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+  studioDeleteReference: async (id: string) => request(`/admin/references/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  studioImportPexels: async (query: string, category: string, count = 3) =>
+    request('/admin/references/import/pexels', { method: 'POST', body: JSON.stringify({ query, category, count }) }),
+  studioImportInstagram: async (username: string, category: string, count = 3) =>
+    request('/admin/references/import/instagram', { method: 'POST', body: JSON.stringify({ username, category, count }) }),
+  studioChat: async (message: string, history: { role: 'user' | 'assistant'; content: string }[]) =>
+    request('/admin/studio/chat', { method: 'POST', body: JSON.stringify({ message, history }) }),
   signup: async (email: string, password: string, name: string) => {
     const creatorSkillLevel = await AsyncStorage.getItem(CREATOR_SKILL_KEY);
     const emailRedirectTo = Platform.OS === 'web' && typeof window !== 'undefined'

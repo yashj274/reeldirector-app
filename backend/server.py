@@ -27,6 +27,7 @@ import render_jobs
 import render_text
 import render_filters
 import render_transitions
+import reference_library as reflib
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
 from fastapi.responses import JSONResponse
@@ -50,6 +51,11 @@ GEMINI_SCAN_MODEL = os.environ.get("GEMINI_SCAN_MODEL", "gemini-3.5-flash-lite")
 FAL_KEY = os.environ.get("FAL_KEY", "")
 FAL_VIDEO_MODEL = "fal-ai/wan/v2.7/text-to-video"
 CREATOMATE_API_KEY = os.environ.get("CREATOMATE_API_KEY", "")
+# AI Studio reference sources (all optional; official APIs only).
+PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "")
+INSTAGRAM_ACCESS_TOKEN = os.environ.get("INSTAGRAM_ACCESS_TOKEN", "")
+INSTAGRAM_USER_ID = os.environ.get("INSTAGRAM_USER_ID", "")
+INSTAGRAM_GRAPH_URL = os.environ.get("INSTAGRAM_GRAPH_URL", "https://graph.facebook.com/v21.0")
 ADMIN_EMAILS = {
     value.strip().casefold()
     for value in os.environ.get("ADMIN_EMAILS", "").split(",")
@@ -949,6 +955,8 @@ CLAUDE_TASKS: Dict[str, Dict[str, str]] = {
     "storyboard": {"tier": "smart", "thinking": "adaptive", "effort": "medium"},
     "regenerate": {"tier": "smart", "thinking": "adaptive", "effort": "low"},
     "auto_edit": {"tier": "smart", "thinking": "adaptive", "effort": "low"},
+    "reference_breakdown": {"tier": "smart", "thinking": "off", "effort": "low"},
+    "studio_chat": {"tier": "smart", "thinking": "off", "effort": "low"},
 }
 DEFAULT_CLAUDE_TASK = {"tier": "smart", "thinking": "adaptive", "effort": "low"}
 # Thinking tokens count toward max_tokens, so reasoning tasks get this much extra room.
@@ -1271,6 +1279,357 @@ async def admin_users(
             "is_admin": is_admin_email(account.email),
         })
     return {"items": items, "page": page, "per_page": per_page, "has_more": len(items) == per_page}
+
+
+# ---------------- AI Studio: reference library ----------------
+REFERENCE_TABLE = "reel_references"
+REFERENCE_COLUMNS = (
+    "id,created_at,updated_at,source,source_url,source_id,title,category,style,mood,duration_seconds,"
+    "shot_count,breakdown,tags,metrics,notes,thumbnail_url,active,uses,last_used_at"
+)
+_reference_cache: Dict[str, Any] = {"at": 0.0, "items": None}
+REFERENCE_CACHE_SECONDS = 300
+
+
+class ReferenceIn(BaseModel):
+    title: str = Field("", max_length=160)
+    category: str = Field("", max_length=60)
+    source_url: str = Field("", max_length=600)
+    notes: str = Field("", max_length=4000)
+    frames: List[str] = Field(default_factory=list)
+    source: str = Field("curated", max_length=20)
+
+
+class ReferencePatch(BaseModel):
+    active: Optional[bool] = None
+    title: Optional[str] = Field(None, max_length=160)
+    category: Optional[str] = Field(None, max_length=60)
+    notes: Optional[str] = Field(None, max_length=4000)
+
+
+class PexelsImportIn(BaseModel):
+    query: str = Field(..., min_length=2, max_length=80)
+    category: str = Field("", max_length=60)
+    count: int = Field(3, ge=1, le=6)
+
+
+class InstagramImportIn(BaseModel):
+    username: str = Field("", max_length=60)  # empty = the connected account's own reels
+    category: str = Field("", max_length=60)
+    count: int = Field(3, ge=1, le=6)
+
+
+class StudioChatIn(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    history: List[Dict[str, str]] = Field(default_factory=list)
+
+
+def _reference_table_missing(exc: Exception) -> bool:
+    text = str(exc)
+    return REFERENCE_TABLE in text and ("does not exist" in text or "PGRST205" in text or "schema cache" in text)
+
+
+async def load_references(force: bool = False) -> List[Dict[str, Any]]:
+    """All references (cached for a few minutes). Empty when the table is not set up."""
+    now = time.time()
+    if not force and _reference_cache["items"] is not None and now - _reference_cache["at"] < REFERENCE_CACHE_SECONDS:
+        return _reference_cache["items"]
+    try:
+        result = await get_supabase().table(REFERENCE_TABLE).select(REFERENCE_COLUMNS).order(
+            "created_at", desc=True).limit(1000).execute()
+        items = result.data or []
+    except HTTPException:
+        items = []
+    except Exception as exc:
+        if not _reference_table_missing(exc):
+            log.warning("Reference library could not be read: %s", exc)
+        items = []
+    _reference_cache.update(at=now, items=items)
+    return items
+
+
+def _invalidate_references() -> None:
+    _reference_cache.update(at=0.0, items=None)
+
+
+async def references_for_project(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    refs = await load_references()
+    if not refs:
+        return []
+    return reflib.pick_references(
+        refs, category=str(doc.get("shoot_type") or ""), style=str(doc.get("style") or ""),
+        mood=str(doc.get("mood") or ""), text=f"{doc.get('title') or ''} {doc.get('purpose') or ''}",
+    )
+
+
+async def mark_references_used(ids: List[str]) -> None:
+    if not ids:
+        return
+    try:
+        await get_supabase().rpc("reel_references_mark_used", {"ref_ids": ids}).execute()
+    except Exception as exc:
+        log.info("Could not count reference use: %s", exc)
+
+
+def _fetch_image_b64(url: str) -> Optional[str]:
+    import base64
+    try:
+        response = requests.get(url, timeout=12)
+        if response.status_code != 200 or len(response.content) > 4_500_000:
+            return None
+        kind = (response.headers.get("content-type") or "image/jpeg").split(";")[0].strip().lower()
+        if kind not in CLAUDE_IMAGE_TYPES:
+            kind = "image/jpeg"
+        return f"data:{kind};base64,{base64.b64encode(response.content).decode()}"
+    except Exception:
+        return None
+
+
+async def _analyse_and_store_reference(
+    *, user: Dict[str, Any], title: str, category: str, notes: str, frames: List[str], source: str,
+    source_url: str = "", source_id: Optional[str] = None, metrics: Optional[Dict[str, Any]] = None,
+    thumbnail_url: Optional[str] = None,
+) -> Dict[str, Any]:
+    frames = [frame for frame in frames if isinstance(frame, str) and frame.strip()][:reflib.MAX_FRAMES]
+    if not frames and len(notes.strip()) < 20:
+        raise HTTPException(400, "Add frames from the reel or describe what happens in it (at least a sentence).")
+    prompt = reflib.breakdown_prompt(
+        title=title, category=category, notes=notes, source=source, source_url=source_url,
+        metrics=metrics, frame_count=len(frames),
+    )
+    try:
+        raw = await chat_once(reflib.BREAKDOWN_SYSTEM, prompt, frames or None, task="reference_breakdown",
+                              max_output_tokens=2048)
+        clean = reflib.normalise_breakdown(extract_json(raw), {"title": title, "category": category})
+    except HTTPException:
+        raise
+    except Exception as exc:
+        log.warning("Reference breakdown failed: %s", exc)
+        raise HTTPException(502, "The AI could not break down this reel. Try again or add clearer notes.") from exc
+    row = {
+        **clean,
+        "category": reflib.slug(category) if category.strip() else clean["category"],
+        "title": title.strip() or clean["title"],
+        "source": source if source in reflib.SOURCES else "curated",
+        "source_url": source_url or None,
+        "source_id": source_id,
+        "notes": notes[:4000],
+        "metrics": metrics or {},
+        "thumbnail_url": thumbnail_url,
+        "created_by": user.get("id"),
+    }
+    try:
+        result = await get_supabase().table(REFERENCE_TABLE).insert(row).execute()
+    except Exception as exc:
+        if _reference_table_missing(exc):
+            raise HTTPException(503, "The reference library table is missing. Run supabase/reel_references.sql in the Supabase SQL Editor.") from exc
+        log.exception("Reference could not be saved")
+        raise HTTPException(503, "Could not save this reference") from exc
+    _invalidate_references()
+    return (result.data or [row])[0]
+
+
+@api.get("/admin/studio/overview")
+async def studio_overview(_user=Depends(require_admin)):
+    refs = await load_references(force=True)
+    table_ready = True
+    try:
+        await get_supabase().table(REFERENCE_TABLE).select("id").limit(1).execute()
+    except Exception as exc:
+        table_ready = not _reference_table_missing(exc)
+    recent_storyboards = 0
+    try:
+        since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+        result = await get_supabase().table("projects").select("id", count="exact").gte("updated_at", since).execute()
+        recent_storyboards = int(result.count or 0)
+    except Exception:
+        pass
+    return {
+        "table_ready": table_ready,
+        "summary": reflib.library_summary(refs),
+        "sources": {
+            "curated": True, "upload": True,
+            "pexels": bool(PEXELS_API_KEY),
+            "instagram": bool(INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_USER_ID),
+        },
+        "projects_active_7d": recent_storyboards,
+        "most_used": sorted(
+            [{"id": r["id"], "title": r.get("title"), "category": r.get("category"), "uses": r.get("uses") or 0} for r in refs],
+            key=lambda item: -item["uses"],
+        )[:5],
+    }
+
+
+@api.get("/admin/references")
+async def list_references(
+    category: str = Query("", max_length=60), q: str = Query("", max_length=80), _user=Depends(require_admin),
+):
+    refs = await load_references(force=True)
+    if category:
+        refs = [ref for ref in refs if reflib.slug(ref.get("category")) == reflib.slug(category)]
+    if q.strip():
+        words = reflib.keywords(q)
+        refs = [ref for ref in refs if words & (set(ref.get("tags") or []) | reflib.keywords(f"{ref.get('title')} {ref.get('notes')}"))]
+    return {"items": refs[:200], "total": len(refs)}
+
+
+@api.post("/admin/references")
+async def add_reference(body: ReferenceIn, user=Depends(require_admin)):
+    source = body.source if body.source in {"curated", "upload"} else "curated"
+    if body.source_url and not re.match(r"^https?://", body.source_url.strip()):
+        raise HTTPException(400, "The link must start with http:// or https://")
+    return await _analyse_and_store_reference(
+        user=user, title=body.title, category=body.category, notes=body.notes, frames=body.frames,
+        source=source, source_url=body.source_url.strip(),
+    )
+
+
+@api.patch("/admin/references/{ref_id}")
+async def update_reference(ref_id: str, body: ReferencePatch, _user=Depends(require_admin)):
+    changes: Dict[str, Any] = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "category" in changes:
+        changes["category"] = reflib.slug(changes["category"])
+    if not changes:
+        raise HTTPException(400, "Nothing to change")
+    changes["updated_at"] = datetime.now(timezone.utc).isoformat()
+    try:
+        result = await get_supabase().table(REFERENCE_TABLE).update(changes).eq("id", ref_id).execute()
+    except Exception as exc:
+        raise HTTPException(503, "Could not update this reference") from exc
+    _invalidate_references()
+    if not result.data:
+        raise HTTPException(404, "Reference not found")
+    return result.data[0]
+
+
+@api.delete("/admin/references/{ref_id}")
+async def delete_reference(ref_id: str, _user=Depends(require_admin)):
+    try:
+        await get_supabase().table(REFERENCE_TABLE).delete().eq("id", ref_id).execute()
+    except Exception as exc:
+        raise HTTPException(503, "Could not delete this reference") from exc
+    _invalidate_references()
+    return {"deleted": True}
+
+
+@api.post("/admin/references/import/pexels")
+async def import_pexels(body: PexelsImportIn, user=Depends(require_admin)):
+    if not PEXELS_API_KEY:
+        raise HTTPException(400, "Pexels is not connected. Add a free PEXELS_API_KEY on Render.")
+
+    def search() -> List[Dict[str, Any]]:
+        response = requests.get(
+            "https://api.pexels.com/videos/search",
+            params={"query": body.query, "orientation": "portrait", "per_page": body.count, "size": "medium"},
+            headers={"Authorization": PEXELS_API_KEY}, timeout=15,
+        )
+        if response.status_code != 200:
+            raise HTTPException(502, f"Pexels search failed ({response.status_code})")
+        return (response.json() or {}).get("videos") or []
+
+    videos = await asyncio.to_thread(search)
+    added, skipped = [], 0
+    existing = {str(ref.get("source_id")) for ref in await load_references(force=True) if ref.get("source") == "pexels"}
+    for video in videos[: body.count]:
+        video_id = str(video.get("id") or "")
+        if not video_id or video_id in existing:
+            skipped += 1
+            continue
+        pictures = [p.get("picture") for p in (video.get("video_pictures") or []) if p.get("picture")]
+        step = max(1, len(pictures) // 6)
+        frames = [f for f in await asyncio.gather(*[asyncio.to_thread(_fetch_image_b64, url) for url in pictures[::step][:6]]) if f]
+        if not frames:
+            skipped += 1
+            continue
+        author = (video.get("user") or {}).get("name") or "Pexels creator"
+        try:
+            added.append(await _analyse_and_store_reference(
+                user=user, title="", category=body.category, frames=frames, source="pexels",
+                notes=f"Stock video from Pexels by {author} for the search '{body.query}', {video.get('duration')}s long. Treat it as a shot-style reference.",
+                source_url=str(video.get("url") or ""), source_id=video_id,
+                metrics={"duration": video.get("duration"), "author": author},
+                thumbnail_url=str(video.get("image") or "") or None,
+            ))
+        except HTTPException as exc:
+            if exc.status_code == 503:
+                raise
+            skipped += 1
+    return {"added": added, "skipped": skipped}
+
+
+@api.post("/admin/references/import/instagram")
+async def import_instagram(body: InstagramImportIn, user=Depends(require_admin)):
+    if not (INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_USER_ID):
+        raise HTTPException(400, "Instagram is not connected. Add INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_USER_ID on Render.")
+    fields = "id,caption,media_type,media_product_type,permalink,thumbnail_url,timestamp,like_count,comments_count"
+    username = re.sub(r"[^A-Za-z0-9._]", "", body.username.strip().lstrip("@"))
+
+    def fetch() -> List[Dict[str, Any]]:
+        if username:
+            # Official Business Discovery: public metadata of other professional accounts.
+            params = {
+                "fields": f"business_discovery.username({username}){{media.limit(25){{{fields}}}}}",
+                "access_token": INSTAGRAM_ACCESS_TOKEN,
+            }
+            response = requests.get(f"{INSTAGRAM_GRAPH_URL}/{INSTAGRAM_USER_ID}", params=params, timeout=15)
+            data = (response.json() or {}) if response.ok else {}
+            media = (((data.get("business_discovery") or {}).get("media") or {}).get("data")) or []
+        else:
+            response = requests.get(
+                f"{INSTAGRAM_GRAPH_URL}/{INSTAGRAM_USER_ID}/media",
+                params={"fields": fields, "limit": 25, "access_token": INSTAGRAM_ACCESS_TOKEN}, timeout=15,
+            )
+            media = ((response.json() or {}).get("data") or []) if response.ok else []
+        if not response.ok:
+            message = ((response.json() or {}).get("error") or {}).get("message") if response.content else ""
+            raise HTTPException(502, f"Instagram API error: {message or response.status_code}")
+        return [m for m in media if m.get("media_type") == "VIDEO" or m.get("media_product_type") == "REELS"]
+
+    media = await asyncio.to_thread(fetch)
+    media.sort(key=lambda m: -(int(m.get("like_count") or 0) + 3 * int(m.get("comments_count") or 0)))
+    existing = {str(ref.get("source_id")) for ref in await load_references(force=True) if ref.get("source") == "instagram"}
+    added, skipped = [], 0
+    for item in media[: body.count * 2]:
+        if len(added) >= body.count:
+            break
+        media_id = str(item.get("id") or "")
+        if not media_id or media_id in existing:
+            skipped += 1
+            continue
+        frame = await asyncio.to_thread(_fetch_image_b64, item["thumbnail_url"]) if item.get("thumbnail_url") else None
+        caption = str(item.get("caption") or "")[:1500]
+        try:
+            added.append(await _analyse_and_store_reference(
+                user=user, title="", category=body.category, frames=[frame] if frame else [], source="instagram",
+                notes=f"Instagram reel{' by @' + username if username else ''}. Caption: {caption or '(none)'}. Only the cover frame is attached; infer the pattern from the caption and cover, and keep the breakdown modest.",
+                source_url=str(item.get("permalink") or ""), source_id=media_id,
+                metrics={"likes": item.get("like_count"), "comments": item.get("comments_count"), "posted": item.get("timestamp")},
+                thumbnail_url=None,  # Instagram CDN links expire; do not store them
+            ))
+        except HTTPException as exc:
+            if exc.status_code == 503:
+                raise
+            skipped += 1
+    return {"added": added, "skipped": skipped}
+
+
+@api.post("/admin/studio/chat")
+async def studio_chat(body: StudioChatIn, _user=Depends(require_admin)):
+    refs = await load_references()
+    history = "\n".join(
+        f"{'Admin' if turn.get('role') == 'user' else 'Studio'}: {str(turn.get('content') or '')[:1200]}"
+        for turn in body.history[-8:]
+    )
+    prompt = (
+        f"REFERENCE LIBRARY\n{reflib.studio_context(refs, body.message)}\n\n"
+        f"CONVERSATION SO FAR\n{history or '(new conversation)'}\n\nAdmin: {body.message}"
+    )
+    try:
+        reply = await chat_once(reflib.STUDIO_SYSTEM, prompt, task="studio_chat", max_output_tokens=1200)
+    except Exception as exc:
+        log.warning("Studio chat failed: %s", exc)
+        raise HTTPException(502, "The AI Studio is busy. Try again in a moment.") from exc
+    return {"reply": (reply or "").strip()}
 
 
 # ---------------- Templates ----------------
@@ -2099,6 +2458,8 @@ async def generate_storyboard(pid: str, body: Optional[StoryboardRequest] = None
         if not has_reliable_scan else ""
     )
     style_context = creator_style_prompt(user.get("creator_style_profile", {})) if doc.get("use_creator_style") else ""
+    references = await references_for_project(doc)
+    reference_context = reflib.references_prompt(references)
     duration_instruction = (
         "DURATION MODE: AUTO. Read the creator's description and scan, then choose a total reel length between 8 and 90 seconds that gives this exact story enough room without padding it. Choose the number of shots to match its meaningful beats; 3 to 12 is a practical range, not a template. Give each shot its own duration based on the action and story beat. Do not use the saved placeholder duration as a target."
         if doc.get("duration_mode", "auto") == "auto"
@@ -2118,6 +2479,7 @@ Selected language: {language}
 Creator skill level: {user.get('creator_skill_level', 'beginner')}
 {style_context}
 Environment scan: {scene_context}
+{reference_context}
 
 Use the title and creator's explanation as the source of truth. Notice cultural/event references and make the storytelling, shot ideas, props/details, and narration fit that occasion. Use the environment scan to choose actual subjects, positions, backgrounds, lighting, and safe feasible framing; never claim a person or object is present unless the scan supports it. Return the complete structured storyboard with title, concept, style, goal, totalDuration, hook, cta, and a story-appropriate number of shots. In auto mode, make the shot count and total duration a real decision based on this description, not a reused preset; each shot duration must be 1.5 to 12 seconds and the durations must add up to totalDuration. In target mode, aim close to the creator's requested total while still varying the shot count to fit the story. Write `concept` as a warm, natural 2–4 sentence mini-script in {language}, with phrasing a real person could say aloud. Tell this creator's specific story from its opening to an emotional payoff; do not make it a plan summary, shot list, or generic promotional copy. Make each shot `description` conversational and explain why that moment matters, while keeping the practical camera `instruction` short and separate. Use specific supported details, natural sentence rhythm, and avoid clichés, filler, exaggerated claims, and repeated phrases. Add concise, speakable `voiceover` only when it improves this story; otherwise leave it empty. Keep on-screen text short and worth reading.
 Make it practical to film on a phone and tailored to {platform_label(doc.get('platform'))}. Match the creator skill level in every instruction and use everyday words. Every instruction must name its target, starting composition, one camera action, and finishing composition in 12 words or fewer. Fill `cameraStart`, `cameraEnd`, and `subjectPosition` with matching concrete framing details. Choose a visual story arc for this exact idea: for an office/showroom, use an entrance reveal only when one is visible or described, then the hero space, distinctive features, authentic activity, and final view; for ceremonies, move from anticipation through meaningful details to a real emotional payoff; for travel, reveal the location, move through it, find a distinctive detail, then end on its strongest view. For all other ideas, invent a fresh sequence from the creator's explanation. Use the stored creator style only as a light preference when it fits this description and setting. Make every shot filmable and different from the previous one. Do not use generic directions or repeat one object across the reel. Without a scan, do not invent props, people, doors, or actions. Before returning, silently critique each shot and rewrite any vague, repetitive, unsafe, scan-inconsistent, or movement-mismatched direction."""
@@ -2190,13 +2552,17 @@ Make it practical to film on a phone and tailored to {platform_label(doc.get('pl
             shot["status"] = previous_status if previous_status in {"captured", "retake"} else "pending"
         changes = {"storyboard": shots, "storyboard_plan": plan, "script": script,
                    "duration_seconds": int(round(plan["totalDuration"])), "status": "storyboarded",
-                   "storyboard_ai_generated": ai_generated, "storyboard_user_edited": False}
+                   "storyboard_ai_generated": ai_generated, "storyboard_user_edited": False,
+                   "reference_ids": [ref["id"] for ref in references] if ai_generated else []}
         if selected_code in LANGUAGE_NAMES:
             changes["language"] = selected_code
         return changes
 
     await patch_project(pid, user["id"], apply_storyboard)
-    return {"storyboard": shots, "storyboard_plan": plan, "script": script, "ai_generated": ai_generated}
+    if ai_generated and references:
+        await mark_references_used([ref["id"] for ref in references])
+    return {"storyboard": shots, "storyboard_plan": plan, "script": script, "ai_generated": ai_generated,
+            "references_used": len(references) if ai_generated else 0}
 
 
 # ---------------- AI: Environment Scanner (vision) ----------------
