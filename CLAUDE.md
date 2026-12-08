@@ -100,6 +100,63 @@ Fix order (stability fixes, items 1–5 under "Known problems", were merged in P
 6. Reference library.
 7. Native iOS build for camera quality (EAS + TestFlight, `react-native-vision-camera`).
 
+## Owner priorities (Dec 2026)
+
+- **The native app (iOS/Android) is the main product; the web app is secondary.** Build
+  every feature app-first, and keep the app and the web app identical: same features,
+  same look, same results. Check both before calling anything done.
+- The editor should feel like CapCut / Instagram Edits: pro, clean, minimal.
+- Not wanted yet: auto captions, green screen.
+- The owner allows Claude to merge its own PRs once checks pass.
+
+## State as of 8 Dec 2026 (evening)
+
+Shipped and live (PRs #40–#50):
+- Transitions: 39 (20 layer-based + 19 pro per-pixel). Overlap model like CapCut/Edits
+  (next clip starts under the previous one; reel gets shorter). Spec:
+  `frontend/src/editor/transitions.ts` + `glTransitions.ts` (GLSL); export mirrors in
+  `backend/render_transitions.py` + `render_fx.py`. `backend/tests/test_fx_parity.py`
+  renders every shader in headless Chrome and compares pixels with the export.
+- Web preview engine `frontend/src/screens/editor/useWebReel.ts`: pooled <video> layers,
+  one clock, preloading (no stall at cuts), WebGL canvas for pro transitions, applies
+  keyframe motion and stabilization per frame.
+- Keyframes/motion (`editor/motion.ts`, `backend/render_motion.py`), smooth slow motion
+  (minterpolate), beat snapping (`editor/snap.ts`), sound effects (`editor/sfx.ts`,
+  synthesized files in `backend/sfx/`, made by `backend/make_sfx.py`), voice clean-up
+  (`VOICE_CLEANUP` in server.py).
+- Stabilization: server measures shake (`render_stabilize.py`, cheap phase correlation),
+  path stored on the clip; preview and export apply it. Web takes are auto-stabilized.
+- Preview copies (`render_preview.py`, POST /api/clips/preview): smooth slow-mo and voice
+  clean-up shown in the editor on any platform.
+- Editor UI: 5 tools (Transitions, Audio, Text, Overlay, Looks); Format in the header;
+  draggable playhead; tap the ruler to jump.
+- Exports: final encode veryfast + bitrate cap (much smaller files).
+
+Gaps / next steps, in order:
+1. **Native app editor preview on the GPU** with `@shopify/react-native-skia` (Video +
+   RuntimeEffect/SkSL): port `glTransitions.ts` shaders to SkSL, apply motion,
+   stabilization and filters, pooled players like useWebReel. Today native
+   (`useReelPlayback.ts`, expo-video) just hard-cuts at overlaps.
+2. **Native camera**: `react-native-vision-camera` with `videoStabilizationMode`
+   (cinematic-extended on iOS), 4K/60, HDR, higher bitrate. Server stabilization stays
+   as the fallback for web takes.
+3. Build and test on the owner's Android phone (USB from the Mac): development build
+   (`npx expo run:android` or EAS), then compare every editor feature against the web app.
+4. iOS: needs the owner's Apple Developer account for TestFlight.
+5. Render free tier (0.1 CPU) makes exports/previews slow; Starter (~$7/mo) recommended,
+   owner has not approved yet.
+6. Two backend tests fail on FFmpeg 6.1 rounding (pre-existing, also on main):
+   test_slow_motion_duration…, test_text_items_and_delayed_music_render.
+7. App rename pending (owner choosing a name); Google/Apple sign-in setup after that
+   (docs/SIGN_IN_SETUP.md).
+
+## Owner's Mac setup
+
+- Work folder on the Mac: `~/Documents/reeldirector claude` (clone the repo into it).
+- Android phone: Developer options + USB debugging on, connected by USB to the Mac.
+- CapCut's website is blocked in India; study Instagram Edits from the owner's screen
+  recordings instead.
+
 ## Working agreements
 
 - Work on a branch and open pull requests; the owner reviews and merges.
