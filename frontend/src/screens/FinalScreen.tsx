@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View,
+  ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View,
   useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -19,6 +19,7 @@ import { theme } from '@/src/theme';
 import { showAlert } from '@/src/dialog';
 import { useT } from '@/src/i18n';
 import { useGoBack } from '@/src/useGoBack';
+import { canShareVideoFiles, prefetchVideoForShare, shareVideoFile } from '@/src/shareVideo';
 import { useContainerSize } from '@/src/useContainerSize';
 
 const STYLES = ['cinematic', 'luxury', 'minimal', 'action', 'editorial', 'warm', 'fast_pace'];
@@ -83,10 +84,34 @@ export default function FinalPlayer() {
     finally { setRebuilding(false); }
   };
 
+  const [sharing, setSharing] = useState(false);
+  const [shareReady, setShareReady] = useState(false);
+  // Start fetching the video in the background so Share opens instantly (web only).
+  useEffect(() => { if (url) prefetchVideoForShare(url, project?.title); }, [url, project?.title]);
   const shareIt = async () => {
-    if (!url) return;
-    try { await Share.share({ message: `Check out my reel: ${url}` }); } catch {}
+    if (!url || sharing) return;
+    setSharing(true);
+    setActionError('');
+    try {
+      const outcome = await shareVideoFile(url, project?.title);
+      if (outcome === 'needs-tap') {
+        // The download took longer than the browser allows after a tap: the file is now ready.
+        setShareReady(true);
+        showAlert(t('share_ready_title'), t('share_ready_body'));
+      } else if (outcome === 'unsupported') {
+        // Browsers without file sharing (most desktops): fall back to saving the video.
+        await downloadIt();
+        showAlert(t('share_unsupported_title'), t('share_unsupported_body'));
+      } else {
+        setShareReady(false);
+      }
+    } catch (e: any) {
+      setActionError(e?.message || t('try_again'));
+    } finally {
+      setSharing(false);
+    }
   };
+  const shareLabel = sharing ? t('preparing_video') : shareReady ? t('share_now') : t('share');
 
   const downloadIt = async () => {
     if (!url || downloading) return;
@@ -161,7 +186,7 @@ export default function FinalPlayer() {
             <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
           </Pressable>
           <Text style={styles.title} numberOfLines={1}>{t('reel_ready')}</Text>
-          <Pressable onPress={shareIt} testID="final-share-icon" accessibilityRole="button" accessibilityLabel="Share">
+          <Pressable onPress={() => void shareIt()} testID="final-share-icon" accessibilityRole="button" accessibilityLabel={canShareVideoFiles() ? 'Share video' : 'Save video'}>
             <Ionicons name="share-outline" size={22} color={theme.color.onSurface} />
           </Pressable>
         </View>
@@ -227,7 +252,7 @@ export default function FinalPlayer() {
               <BigAction icon="play" label={t('play')} onPress={() => player.play()} testID="final-play" />
               <BigAction icon="pause" label={t('pause')} onPress={() => player.pause()} testID="final-pause" />
               <BigAction icon="expand" label={t('full')} onPress={() => setFs(true)} testID="final-full" />
-              <BigAction icon="share-social" label={t('share')} onPress={shareIt} testID="final-share" />
+              <BigAction icon="share-social" label={shareLabel} onPress={() => void shareIt()} testID="final-share" />
             </ActionRow>
 
             <SecActionRow title={t('content')}>
