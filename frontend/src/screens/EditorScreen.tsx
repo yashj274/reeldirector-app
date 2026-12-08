@@ -312,7 +312,7 @@ export default function EditorScreen() {
     const start = Math.min(playback.getTime(), Math.max(0, duration - MIN_ITEM));
     const item: TextItem = {
       id: newId('text'), type: 'text', role: 'title', text: '', start, duration: Math.max(MIN_ITEM, Math.min(3, duration - start || 3)),
-      fontId: 'inter', weight: 700, size: TEXT_SIZES.title.medium, color: theme.reelText.white, align: 'center', x: 50, y: 50, maxWidth: 90, animationIn: 'fade',
+      fontId: 'inter', weight: 700, size: TEXT_SIZES.title.large, color: theme.reelText.white, align: 'center', x: 50, y: 50, maxWidth: 90, animationIn: 'fade',
     };
     edit(addItem(doc, 'text', item));
     setSelectedId(item.id);
