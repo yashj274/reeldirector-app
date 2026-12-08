@@ -538,7 +538,10 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
       x: round(clamp(item.x, 0, 100), 2), y: round(clamp(item.y, 0, 100), 2),
       animation: animationIn(item), animation_out: animationOut(item), effect: textEffect(item),
     }));
-  const audio_items = (getTrack(doc, 'audio').items as AudioItem[])
+  const audioTrack = getTrack(doc, 'audio').items as AudioItem[];
+  const sound_effects = audioTrack.filter((item) => item.role === 'sfx' && item.start < duration)
+    .map((item) => ({ role: 'sfx', sfx: item.src, start: round(item.start), volume: clamp(item.volume, 0, 1) }));
+  const audio_items = audioTrack
     .filter((item) => item.role === 'music' || item.role === 'voiceover')
     .filter((item) => item.start < duration)
     .map((item) => ({
@@ -547,5 +550,8 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
       fade_in: round(clamp(item.fadeIn || 0, 0, 5), 2), fade_out: round(clamp(item.fadeOut || 0, 0, 5), 2),
     }));
   const look_intensity = round(clamp(doc.meta?.lookIntensity ?? 1, 0, 1), 2);
-  return { ...toLegacySettings(doc, project, palette), segments, text_items, audio_items, look_intensity };
+  return {
+    ...toLegacySettings(doc, project, palette), segments, text_items, audio_items: [...audio_items, ...sound_effects], look_intensity,
+    ...(doc.meta?.cleanVoice ? { clean_voice: true } : {}),
+  };
 }

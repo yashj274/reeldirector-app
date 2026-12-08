@@ -7,30 +7,32 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 import { useFonts } from 'expo-font';
 
-import { api } from '@/src/api';
-import { syncClipEndsToBeats } from '@/src/beatSync';
+import { api, sfxUrl } from '@/src/api';
 import {
   addItem, appendClip, docDuration, duplicateItem, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
+import { beatMarks } from '@/src/editor/audioMix';
 import { initialEstimate } from '@/src/editor/exportEstimate';
 import { EDITOR_FONT_ASSETS } from '@/src/editor/fontAssets';
 import { ANIMATION_SECONDS } from '@/src/editor/textAnim';
-import { clampZoom } from '@/src/editor/timelineScale';
+import { addSoundEffect, whooshEveryTransition } from '@/src/editor/sfx';
+import { beatAlignedOutPoints, cutTimes, snapTime } from '@/src/editor/snap';
+import { clampZoom, pxPerSecond } from '@/src/editor/timelineScale';
 import { normalizeTransition } from '@/src/editor/transitions';
 import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind, Transition, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
 import { ActionBar, EditorHeader, ToolBar, TransportBar, type ItemAction, type ToolName } from './editor/bars';
-import { ErrorText, Hint } from './editor/controls';
+import { ChoiceRow, ErrorText, Hint } from './editor/controls';
 import { Drawer } from './editor/Drawer';
 import { ExportSheet, type ExportProgress } from './editor/ExportSheet';
 import { clipCss, PreviewStage } from './editor/PreviewStage';
 import { Timeline } from './editor/Timeline';
 import {
   AudioTool, BrollTool, CaptionsTool, ClipPicker, FilterTool, FormatTool, LooksTool, SpeedTool, TextAddTool, TextTool,
-  MotionTool, StabilizeTool, TransitionTool, VoiceTool, VolumeTool, type ProjectClip,
+  MotionTool, PanelTabs, SoundsTool, StabilizeTool, TransitionTool, VoiceTool, VolumeTool, type ProjectClip,
 } from './editor/tools';
 import { useEditDoc } from './editor/useEditDoc';
 import { useFrameGrab } from './editor/useFrameGrab';
@@ -63,6 +65,12 @@ const TOOL_TITLES: Record<ToolName, string> = {
   transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', export: 'Export',
 };
 
+/** Play a sound effect once, so a tap gives immediate feedback (web). */
+function previewSound(id: string) {
+  if (Platform.OS !== 'web' || typeof Audio === 'undefined') return;
+  try { void new Audio(sfxUrl(id)).play().catch(() => {}); } catch { /* no audio */ }
+}
+
 function shotOf(clip: any, fallback: number) {
   const value = Number(clip?.shot_index);
   return Number.isInteger(value) ? value : fallback;
@@ -78,6 +86,7 @@ export default function EditorScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tool, setTool] = useState<ToolName | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [audioTab, setAudioTab] = useState<'music' | 'sfx' | 'voice'>('music');
   const [notice, setNotice] = useState('');
   const [toolError, setToolError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -127,7 +136,8 @@ export default function EditorScreen() {
   // Music and voiceover play along in the preview, with the export's levels and fades.
   const audioItems = useMemo(() => (doc ? getTrack(doc, 'audio').items as AudioItem[] : []), [doc]);
   const audioTracks: TimelineAudio[] = useMemo(() => audioItems.flatMap((item) => {
-    const url = item.role === 'music' ? project?.soundtrack?.signed_url : item.role === 'voiceover' ? project?.voiceover?.signed_url : null;
+    const url = item.role === 'music' ? project?.soundtrack?.signed_url : item.role === 'voiceover' ? project?.voiceover?.signed_url
+      : item.role === 'sfx' ? sfxUrl(item.src) : null;
     return url ? [{ item, url }] : [];
   }), [audioItems, project?.soundtrack?.signed_url, project?.voiceover?.signed_url]);
   const timelineAudio = useTimelineAudio(audioTracks, duration, playback.playing && !playback.waiting, playback.jumps, playback.getTime);
@@ -207,16 +217,33 @@ export default function EditorScreen() {
 
   // ------------------------------------------------------------ timeline callbacks
 
+  // What edits snap to: music beats, cuts, and the reel's start and end.
+  const snapTargets = useRef<number[]>([]);
+  snapTargets.current = useMemo(() => {
+    const music = audioItems.find((item) => item.role === 'music');
+    return [0, duration, ...cutTimes(main), ...(music ? beatMarks(music, duration) : [])];
+  }, [audioItems, duration, main]);
+  const wasSnapped = useRef(false);
+  const noteSnap = useCallback((snapped: boolean) => {
+    if (snapped && !wasSnapped.current) Haptics.selectionAsync().catch(() => {});
+    wasSnapped.current = snapped;
+  }, []);
+
   const scrubTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrubTarget = useRef(0);
-  const onScrub = useCallback((time: number) => {
+  const onScrub = useCallback((raw: number) => {
+    // The playhead clicks onto beats and cuts as it passes them.
+    const snap = snapTime(raw, snapTargets.current, 6 / pxPerSecond(zoom));
+    noteSnap(snap.snapped);
+    const time = snap.time;
     // Move the playhead every frame; seek the video at most every 60 ms.
     playback.position.setValue(time);
     scrubTarget.current = time;
     if (!scrubTimer.current) {
       scrubTimer.current = setTimeout(() => { scrubTimer.current = null; playback.seek(scrubTarget.current); }, 60);
     }
-  }, [playback]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playback, zoom]);
   const onScrubEnd = useCallback((time: number) => {
     if (scrubTimer.current) { clearTimeout(scrubTimer.current); scrubTimer.current = null; }
     playback.seek(time);
@@ -233,8 +260,27 @@ export default function EditorScreen() {
     const base = trimBase.current?.id === itemId ? trimBase.current : findItem(doc, itemId)?.item;
     if (!base) return;
     trimBase.current = base;
-    commit(updateItem(doc, itemId, trimPatch(base, edge, delta)), false);
-  }, [commit, doc]);
+    let patch = trimPatch(base, edge, delta);
+    // Snap the edge being dragged to a beat or a cut (CapCut's magnet).
+    const tolerance = 10 / pxPerSecond(zoom);
+    const targets = [...snapTargets.current, playback.getTime()];
+    if (base.type === 'video') {
+      const trimmed = { ...base, ...patch } as VideoItem;
+      const end = base.start + (trimmed.outPoint - trimmed.inPoint) / trimmed.speed;
+      const snap = snapTime(end, targets, tolerance);
+      if (snap.snapped && edge === 'end') patch = { outPoint: Math.min(base.sourceDuration, trimmed.inPoint + (snap.time - base.start) * trimmed.speed) } as Partial<VideoItem>;
+      if (snap.snapped && edge === 'start') patch = { inPoint: Math.max(0, trimmed.outPoint - (snap.time - base.start) * trimmed.speed) } as Partial<VideoItem>;
+      noteSnap(snap.snapped);
+    } else {
+      const trimmed = { ...base, ...patch } as TrackItem;
+      const edgeTime = edge === 'start' ? trimmed.start : trimmed.start + trimmed.duration;
+      const snap = snapTime(edgeTime, targets, tolerance);
+      if (snap.snapped) patch = trimPatch(base, edge, delta + snap.time - edgeTime);
+      noteSnap(snap.snapped);
+    }
+    commit(updateItem(doc, itemId, patch), false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commit, doc, zoom]);
 
   const onLaneTap = useCallback((kind: TrackKind) => {
     if (selectedId) { select(null); return; }
@@ -265,6 +311,9 @@ export default function EditorScreen() {
       setNotice(selected.type === 'audio' ? 'Track removed from the reel. Undo to bring it back.' : '');
     } else if (action === 'replace' && selected.type === 'image') {
       void chooseBroll(selected.id);
+    } else if (action === 'replace' && selected.type === 'audio' && selected.role === 'sfx') {
+      setAudioTab('sfx');
+      openTool('audio');
     } else if (action === 'replace' && selected.type === 'audio') {
       void (selected.role === 'voiceover' ? chooseVoiceover() : chooseMusic());
     } else {
@@ -399,13 +448,11 @@ export default function EditorScreen() {
     const analysis = stored ? { beat_times: stored, bpm } : await api.analyzeMusicBeats(id);
     // Beat times are positions in the music file; move them to timeline time.
     const beats = (analysis.beat_times || []).map((beat: number) => beat - music.inPoint + music.start).filter((beat: number) => beat >= 0);
-    const ends = syncClipEndsToBeats(main.map((item, index) => ({
-      shotIndex: index, sourceDuration: item.sourceDuration || item.outPoint,
-      edit: { included: true, trim_start_seconds: item.inPoint, trim_end_seconds: item.outPoint, playback_rate: item.speed },
-    })), beats);
+    // Each cut (the middle of its transition) lands on a beat.
+    const ends = beatAlignedOutPoints(main, beats);
     if (!ends.size) throw new Error('Could not find safe beat-aligned cut points in this track.');
     let next = doc;
-    ends.forEach((outPoint, index) => { next = updateItem(next, main[index].id, { outPoint } as Partial<VideoItem>); });
+    ends.forEach((outPoint, itemId) => { next = updateItem(next, itemId, { outPoint } as Partial<VideoItem>); });
     edit(next);
     setNotice(analysis.bpm ? `Cuts moved to the beat (about ${analysis.bpm} BPM). Undo if you prefer the old timing.` : 'Cuts moved to the beat. Undo if you prefer the old timing.');
     closeTool();
@@ -541,10 +588,35 @@ export default function EditorScreen() {
           onFrame={(frame) => selected && edit(updateItem(doc, selected.id, { frame } as Partial<ImageItem>))} />
       );
       case 'audio': return (
+        <>
+          <PanelTabs tabs={[['music', 'Music'], ['sfx', 'Sound FX'], ['voice', 'Voice']]} value={audioTab} onChange={setAudioTab} />
+          {audioTab === 'sfx' ? (
+            <SoundsTool count={audioItems.filter((item) => item.role === 'sfx').length} hasTransitions={main.some((item, index) => index > 0 && !!normalizeTransition(item.transitionIn))}
+              onAdd={(sound) => {
+                previewSound(sound);
+                const result = addSoundEffect(doc, sound, playback.getTime(), duration);
+                edit(result.doc);
+              }}
+              onWhooshAll={() => {
+                const cuts = main.flatMap((item, index) => (index > 0 && normalizeTransition(item.transitionIn) ? [cutTimes(main)[index - 1]] : []));
+                edit(whooshEveryTransition(doc, cuts, duration));
+                setNotice(`Added a whoosh to ${cuts.length} ${cuts.length === 1 ? 'transition' : 'transitions'}.`);
+              }} />
+          ) : audioTab === 'voice' ? (
+            <>
+              <VoiceTool voice={voice} recording={recording} busy={busy === 'voice' && !recording} onRecord={() => void toggleRecording()}
+                onImport={() => void chooseVoiceover()} onSelectVoice={() => { if (voice) { setSelectedId(voice.id); setTool('volume'); } }} />
+              <ChoiceRow options={[['off', 'Original sound'], ['on', 'Clean up voice']]} selected={meta.cleanVoice ? 'on' : 'off'}
+                onSelect={(value) => edit(setMeta(doc, { cleanVoice: value === 'on' }))} />
+              <Hint>Clean up removes background hum and hiss and evens out the level of voices in your clips and voiceover. It shows in the export.</Hint>
+            </>
+          ) : (
         <AudioTool music={music} reelDuration={duration} busy={busy === 'music'} beatSyncing={busy === 'beats'} bpm={bpm}
           onChoose={() => void chooseMusic()} onBeatSync={() => void beatSync()} onStart={checkpoint}
           onChange={(patch, history = true) => music && commit(updateItem(doc, music.id, patch), history)}
           findingBeats={busy === 'findBeats'} onFindBeats={() => void run('findBeats', async () => { await findBeats(true); })} />
+          )}
+        </>
       );
       case 'voice': return (
         <VoiceTool voice={voice} recording={recording} busy={busy === 'voice' && !recording} onRecord={() => void toggleRecording()}

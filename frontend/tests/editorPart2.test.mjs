@@ -239,3 +239,35 @@ test('keyframed motion: presets, easing, limits and keys at the playhead', async
   assert.equal(motionCss({ scale: 1, x: 0, y: 0 }, 100, 200), '');
   assert.equal(motionCss({ scale: 2, x: 0.1, y: 0 }, 100, 200), ' scale(2.0000) translate(-10.00px, 0.00px)');
 });
+
+test('snapping: nearest target within tolerance; cuts land on beats, transition middles included', async () => {
+  const { snapTime, cutTimes, beatAlignedOutPoints } = await import('../src/editor/snap.ts');
+  assert.deepEqual(snapTime(1.04, [0, 1, 2], 0.05), { time: 1, snapped: true });
+  assert.deepEqual(snapTime(1.2, [0, 1, 2], 0.05), { time: 1.2, snapped: false });
+  const clip = (id, out, extra = {}) => ({ id, type: 'video', src: id, inPoint: 0, outPoint: out, speed: 1, volume: 1, sourceDuration: 6, ...extra });
+  const items = reflowMain([clip('a', 2), clip('b', 2, { transitionIn: { type: 'dissolve', duration: 0.4 } }), clip('c', 2)]);
+  assert.deepEqual(cutTimes(items), [1.8, 3.6]);
+  const ends = beatAlignedOutPoints(items, [2.5, 4.5]);
+  // The middle of the dissolve moves to 2.5 s: clip a ends at 2.7 s (overlap 0.4 → middle 0.2 earlier).
+  assert.equal(ends.get('a'), 2.7);
+  const moved = reflowMain(items.map((item) => (ends.has(item.id) ? { ...item, outPoint: ends.get(item.id) } : item)));
+  assert.deepEqual(cutTimes(moved), [2.5, 4.5]);
+});
+
+test('sound effects: added at the playhead, whooshes per transition, sent to the export', async () => {
+  const { addSoundEffect, whooshEveryTransition, SOUND_EFFECTS } = await import('../src/editor/sfx.ts');
+  assert.equal(SOUND_EFFECTS.length, 10);
+  const base = { version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', meta: { cleanVoice: true }, tracks: [{ id: 'main', kind: 'main', items: reflowMain([
+    { id: 'a', type: 'video', src: 'u/p/a.mp4', shotIndex: 0, inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2 },
+    { id: 'b', type: 'video', src: 'u/p/b.mp4', shotIndex: 1, inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2 },
+  ]) }, { id: 'audio', kind: 'audio', items: [] }] };
+  const added = addSoundEffect(base, 'impact', 1.5, 4);
+  let doc = whooshEveryTransition(added.doc, [2, 3], 4);
+  doc = whooshEveryTransition(doc, [2], 4); // replaces the automatic ones, keeps the impact
+  const sounds = doc.tracks.find((track) => track.kind === 'audio').items;
+  assert.deepEqual(sounds.map((item) => item.src), ['impact', 'whoosh']);
+  assert.equal(sounds[1].start, 1.685, 'peaks just before the cut');
+  const payload = toExportPayload(doc, { clips: [] }, {});
+  assert.deepEqual(payload.audio_items.map((item) => [item.role, item.sfx]), [['sfx', 'impact'], ['sfx', 'whoosh']]);
+  assert.equal(payload.clean_voice, true);
+});

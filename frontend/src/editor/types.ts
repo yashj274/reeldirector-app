@@ -20,6 +20,7 @@ export interface EditProject {
 
 export interface EditMeta {
   look: string; // whole-reel look, e.g. 'cinematic'
+  cleanVoice?: boolean; // noise reduction and levelling on clip audio and voiceover (export)
   pacing: 'relaxed' | 'balanced' | 'fast';
   fitMode: 'fill' | 'fit';
   renderProvider: 'ffmpeg' | 'creatomate';
@@ -106,6 +107,7 @@ export interface AudioItem extends BaseItem {
   role: 'music' | 'voiceover' | 'sfx';
   beats?: number[]; // beat times in the source file, from the beat analysis
   beatsSrc?: string; // the file `beats` were measured on
+  auto?: boolean; // a sound effect added by "whoosh on every transition"
 }
 
 export interface Frame {

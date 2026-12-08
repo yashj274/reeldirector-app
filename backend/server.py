@@ -31,7 +31,7 @@ import render_transitions
 import reference_library as reflib
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
@@ -196,7 +196,8 @@ class TextItemIn(BaseModel):
 
 class AudioItemIn(BaseModel):
     """Placement of the project's soundtrack or voiceover on the reel timeline."""
-    role: str  # music | voiceover
+    role: str  # music | voiceover | sfx
+    sfx: Optional[str] = None  # sound effect name (role sfx)
     start: float = 0.0
     duration: Optional[float] = None  # None = until the reel ends
     in_point: float = 0.0  # offset into the audio file
@@ -235,6 +236,7 @@ class ExportIn(BaseModel):
     text_items: Optional[List[TextItemIn]] = None
     audio_items: Optional[List[AudioItemIn]] = None  # replaces music_volume/voiceover_volume
     look_intensity: float = 1.0  # strength of editing_style, 0-1
+    clean_voice: bool = False  # noise reduction and levelling on clip audio and voiceover
 
 
 class AutoEditIn(BaseModel):
@@ -637,6 +639,12 @@ def _concat_duration(concat_file: Path, ffmpeg: str) -> Optional[float]:
     return total or None
 
 
+SFX_DIR = Path(__file__).resolve().parent / "sfx"
+SFX_NAMES = {path.stem for path in SFX_DIR.glob("*.m4a")}
+VOICE_CLEANUP = ("highpass=f=80,lowpass=f=13000,afftdn=nr=14:nf=-32:tn=1,"
+                 "acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2")
+
+
 # Clips are prepared with these settings; transition pieces use the same ones so they join without re-encoding.
 INTERMEDIATE_ENCODE = ("-c:v", "libx264", "-preset", "ultrafast", "-threads:v", "1", "-crf", "23", "-pix_fmt", "yuv420p")
 
@@ -665,7 +673,8 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
                       overlays: Optional[List[Dict[str, Any]]] = None,
                       text_items: Optional[List[Dict[str, Any]]] = None,
                       music_timing: Optional[Dict[str, float]] = None,
-                      voiceover_timing: Optional[Dict[str, float]] = None) -> None:
+                      voiceover_timing: Optional[Dict[str, float]] = None,
+                      sfx_items: Optional[List[Dict[str, Any]]] = None, clean_voice: bool = False) -> None:
     """text_items replace the legacy title; *_timing place music/voiceover on the timeline
     ({start, duration, in_point}) instead of starting both at 0 and running to the end."""
     ffmpeg = _ffmpeg_executable()
@@ -724,11 +733,14 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
     graph.append(f"[{video_label}]format=yuv420p[vout]")
     mix_music = soundtrack_file is not None and music_volume > 0
     mix_voiceover = voiceover_file is not None and voiceover_volume > 0
+    sounds = [item for item in (sfx_items or []) if item.get("volume", 1) > 0]
     has_source_audio = _has_audio_stream(concat_file, ffmpeg)
+    # Voice clean-up: cut rumble and hiss, reduce background noise, even out the level.
+    voice = VOICE_CLEANUP + "," if clean_voice else ""
     audio_label = None
-    if mix_music or mix_voiceover:
+    if mix_music or mix_voiceover or sounds:
         if has_source_audio:
-            graph.append(f"[0:a]volume={original_volume:.3f}[original]")
+            graph.append(f"[0:a]{voice}volume={original_volume:.3f}[original]")
         else:
             # Finite silence (a little longer than the reel): an endless input can keep -shortest
             # waiting forever behind the encoder's look-ahead.
@@ -744,13 +756,22 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
             next_input += 1
         if mix_voiceover:
             command.extend(["-i", str(voiceover_file)])
-            graph.append(f"[{next_input}:a]{_audio_timing_filter(voiceover_timing)}volume={voiceover_volume:.3f}[voiceover]")
+            graph.append(f"[{next_input}:a]{_audio_timing_filter(voiceover_timing)}{voice}volume={voiceover_volume:.3f}[voiceover]")
             audio_labels.append("[voiceover]")
+            next_input += 1
+        for number, sound in enumerate(sounds):
+            # Each sound effect starts at its place on the timeline.
+            command.extend(["-i", str(sound["file"])])
+            delay = max(0, round(float(sound["start"]) * 1000))
+            graph.append(f"[{next_input}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+                         f"adelay={delay}|{delay},volume={float(sound.get('volume', 1)):.3f}[sfx{number}]")
+            audio_labels.append(f"[sfx{number}]")
+            next_input += 1
         graph.append(f"{''.join(audio_labels)}amix=inputs={len(audio_labels)}:duration=first:"
                      "dropout_transition=0:normalize=0,alimiter=limit=0.95:level=0[aout]")
         audio_label = "[aout]"
     elif has_source_audio:
-        graph.append(f"[0:a]volume={original_volume:.3f}[aout]")
+        graph.append(f"[0:a]{voice}volume={original_volume:.3f}[aout]")
         audio_label = "[aout]"
     command.extend(["-filter_complex", ";".join(graph), "-map", "[vout]"])
     if audio_label:
@@ -2964,6 +2985,15 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
     return data
 
 
+@api.get("/sfx/{name}")
+async def sound_effect(name: str):
+    """The built-in sound effects (public, cached): synthesized by make_sfx.py."""
+    stem = name[:-4] if name.endswith(".m4a") else name
+    if stem not in SFX_NAMES:
+        raise HTTPException(404, "Unknown sound effect")
+    return FileResponse(SFX_DIR / f"{stem}.m4a", media_type="audio/mp4", headers={"Cache-Control": "public, max-age=604800"})
+
+
 # One stabilization at a time: it shares the server with live guidance.
 _stabilize_slot = asyncio.Semaphore(1)
 
@@ -3913,10 +3943,20 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     music_volume, voiceover_volume = body.music_volume, body.voiceover_volume
     # role -> {start, duration, in_point, volume} on the final timeline (new editor only).
     audio_timing: Dict[str, Dict[str, float]] = {}
+    sfx_plan: List[Dict[str, Any]] = []
     if body.audio_items is not None:
         for number, item in enumerate(body.audio_items, start=1):
+            if item.role == "sfx":
+                if item.sfx not in SFX_NAMES:
+                    raise HTTPException(400, f"Audio item {number} is an unknown sound effect.")
+                if len(sfx_plan) >= 40:
+                    raise HTTPException(400, "Use at most 40 sound effects.")
+                if not (math.isfinite(float(item.start)) and 0 <= item.start < reel_duration and 0 <= item.volume <= 1):
+                    raise HTTPException(400, f"Sound effect {number} is outside the reel or too loud.")
+                sfx_plan.append({"file": SFX_DIR / f"{item.sfx}.m4a", "start": float(item.start), "volume": float(item.volume)})
+                continue
             if item.role not in {"music", "voiceover"}:
-                raise HTTPException(400, f"Audio item {number} must be music or a voiceover.")
+                raise HTTPException(400, f"Audio item {number} must be music, a voiceover or a sound effect.")
             if item.role in audio_timing:
                 raise HTTPException(400, "Use at most one music item and one voiceover item.")
             numbers = [float(item.start), float(item.in_point), float(item.volume), float(item.fade_in), float(item.fade_out)]
@@ -3951,7 +3991,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
         else:
             voiceover_volume = audio_timing["voiceover"]["volume"]
     remux_after_normalizing = (not title_text and not text_plan and not soundtrack_path
-                               and not voiceover_path and not broll_items(doc))
+                               and not voiceover_path and not broll_items(doc) and not sfx_plan and not body.clean_voice)
 
     validate_broll(doc, expected_prefix)
     if body.render_provider == "creatomate":
@@ -4089,6 +4129,8 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     **({"text_items": text_plan} if text_plan else {}),
                     **({"music_timing": audio_timing.get("music"),
                         "voiceover_timing": audio_timing.get("voiceover")} if audio_timing else {}),
+                    **({"sfx_items": sfx_plan} if sfx_plan else {}),
+                    **({"clean_voice": True} if body.clean_voice else {}),
                 )
             await progress(92, "Saving your finished video")
             export_path = f"{expected_prefix}exports/{uuid.uuid4()}.mp4"
