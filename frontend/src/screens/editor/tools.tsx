@@ -11,6 +11,7 @@ import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
 import { TEXT_STYLES } from '@/src/editor/textStyles';
 import { sharedCompositor } from '@/src/editor/glRenderer';
+import { SOUND_EFFECTS } from '@/src/editor/sfx';
 import { MAX_SCALE, MOTION_PRESETS, motionAt, panLimit, presetFor, removeKeyAt, setKeyAt, type MotionKey } from '@/src/editor/motion';
 import { timecode } from '@/src/editor/timelineScale';
 import {
@@ -363,6 +364,43 @@ export function AudioTool({ music, reelDuration, onChoose, onBeatSync, beatSynci
   );
 }
 
+/** Tabs at the top of a panel (Music · Sound FX · Voice). */
+export function PanelTabs<T extends string>({ tabs, value, onChange }: { tabs: [T, string][]; value: T; onChange: (value: T) => void }) {
+  return (
+    <View style={styles.categoryRow}>
+      {tabs.map(([id, label]) => {
+        const on = id === value;
+        return (
+          <Pressable key={id} onPress={() => onChange(id)} style={[styles.categoryChip, on && styles.categoryChipOn]}
+            accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}>
+            <Text style={[styles.categoryText, on && styles.categoryTextOn]}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function SoundsTool({ onAdd, onWhooshAll, hasTransitions, count }: {
+  onAdd: (id: string) => void; onWhooshAll: () => void; hasTransitions: boolean; count: number;
+}) {
+  return (
+    <>
+      <View style={styles.soundGrid}>
+        {SOUND_EFFECTS.map((sound) => (
+          <Pressable key={sound.id} style={styles.soundTile} onPress={() => onAdd(sound.id)} accessibilityRole="button"
+            accessibilityLabel={`Add ${sound.label} at the playhead`}>
+            <Ionicons name={sound.icon as any} size={20} color={theme.color.onSurface} />
+            <Text numberOfLines={1} style={styles.fontName}>{sound.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {hasTransitions ? <ActionButton icon="git-compare-outline" label="Whoosh on every transition" onPress={onWhooshAll} /> : null}
+      <Hint>{count ? `${count} sound ${count === 1 ? 'effect' : 'effects'} · tap one to add it at the playhead` : 'Tap a sound to hear it and add it at the playhead.'}</Hint>
+    </>
+  );
+}
+
 export function VoiceTool({ voice, recording, busy, onRecord, onImport, onSelectVoice }: {
   voice: AudioItem | null; recording: boolean; busy: boolean; onRecord: () => void; onImport: () => void; onSelectVoice: () => void;
 }) {
@@ -636,6 +674,11 @@ const styles = StyleSheet.create({
   transitionTile: {
     width: 70, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent,
     alignItems: 'center', gap: 4, padding: 4,
+  },
+  soundGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.sm, marginBottom: theme.space.sm },
+  soundTile: {
+    width: 70, height: 60, borderRadius: theme.radius.md, backgroundColor: theme.color.surface3,
+    alignItems: 'center', justifyContent: 'center', gap: 4,
   },
   motionTile: {
     width: 70, height: 64, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent,

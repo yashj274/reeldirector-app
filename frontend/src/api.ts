@@ -31,6 +31,10 @@ function getBackendBase() {
     : configuredBackend;
 }
 const BASE = getBackendBase();
+/** A built-in sound effect's file (public). */
+export function sfxUrl(id: string) {
+  return `${BASE}/api/sfx/${encodeURIComponent(id)}.m4a`;
+}
 const TOKEN_KEY = 'reeldirector.token';
 const USER_KEY = 'reeldirector.user';
 const CREATOR_SKILL_KEY = 'reeldirector.creatorSkill';

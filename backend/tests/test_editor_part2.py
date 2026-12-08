@@ -359,3 +359,42 @@ class MotionTests(unittest.TestCase):
             frames = re.findall(r'frame=\s*(\d+)', subprocess.run([ffmpeg, '-i', str(work / 'slow.mp4'), '-f', 'null', '-'],
                                                                  capture_output=True, text=True).stderr)
             self.assertEqual(int(frames[-1]), 60)
+
+
+class SoundTests(unittest.TestCase):
+    def test_library_is_served(self):
+        self.assertGreaterEqual(len(server.SFX_NAMES), 10)
+        response = asyncio.run(server.sound_effect('whoosh.m4a'))
+        self.assertTrue(str(response.path).endswith('whoosh.m4a'))
+        with self.assertRaises(HTTPException):
+            asyncio.run(server.sound_effect('../server.py'))
+
+    def test_sound_effects_and_voice_cleanup_reach_the_mix(self):
+        body = server.ExportIn(clean_voice=True, segments=[{'shot_index': 0, 'trim_start_seconds': 0, 'trim_end_seconds': 2}],
+                               audio_items=[{'role': 'sfx', 'sfx': 'whoosh', 'start': 1.2, 'volume': 0.8},
+                                            {'role': 'sfx', 'sfx': 'impact', 'start': 0.1}])
+        run = asyncio.run(run_mocked_export(body, project()))
+        kwargs = run.render.call_args.kwargs
+        self.assertEqual([round(i['start'], 2) for i in kwargs['sfx_items']], [1.2, 0.1])
+        self.assertTrue(kwargs['clean_voice'])
+        run.remux.assert_not_called()
+        bad = server.ExportIn(segments=[{'shot_index': 0, 'trim_start_seconds': 0, 'trim_end_seconds': 2}],
+                              audio_items=[{'role': 'sfx', 'sfx': 'nope', 'start': 0}])
+        with self.assertRaises(HTTPException):
+            asyncio.run(run_mocked_export(bad, project()))
+
+    def test_real_mix_with_effects_and_cleanup(self):
+        ffmpeg = server._ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            subprocess.run([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=gray:s=180x320:r=30:d=2',
+                            '-f', 'lavfi', '-i', 'anoisesrc=d=2:a=0.05', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+                            '-c:a', 'aac', str(work / 'clip.mp4')], check=True)
+            (work / 'clips.txt').write_text("file 'clip.mp4'\n")
+            server._run_video_render(work / 'clips.txt', work / 'out.mp4', 180, 320, None, 30, 'original',
+                                     sfx_items=[{'file': server.SFX_DIR / 'impact.m4a', 'start': 1.0, 'volume': 1.0}], clean_voice=True)
+            levels = subprocess.run([ffmpeg, '-i', str(work / 'out.mp4'), '-af', 'astats=metadata=1:reset=0,ametadata=print:key=lavfi.astats.Overall.Peak_level',
+                                     '-f', 'null', '-'], capture_output=True, text=True).stderr
+            self.assertIn('Audio', subprocess.run([ffmpeg, '-i', str(work / 'out.mp4')], capture_output=True, text=True).stderr)
+            peaks = [float(v) for v in re.findall(r'Peak_level=(-?[\d.]+)', levels)]
+            self.assertGreater(max(peaks), -6, 'the impact is in the mix')

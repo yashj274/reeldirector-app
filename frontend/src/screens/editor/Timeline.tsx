@@ -6,6 +6,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { beatMarks } from '@/src/editor/audioMix';
 import { getTrack, overlapBefore } from '@/src/editor/editDoc';
+import { soundEffect } from '@/src/editor/sfx';
 import { normalizeTransition, transitionInfo } from '@/src/editor/transitions';
 import { clampZoom, pxPerSecond, pxToSeconds, rulerLabel, rulerTicks, secondsToPx } from '@/src/editor/timelineScale';
 import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind, VideoItem } from '@/src/editor/types';
@@ -345,7 +346,7 @@ export function Timeline(props: TimelineProps) {
           <ItemBlock key={item.id} item={item} pps={pps} top={top.audio + Math.max(0, audioRoles.indexOf(item.role)) * LANE} height={LANE - 2}
             selected={item.id === selectedId} held={held?.id === item.id ? held : null} onSelect={props.onSelect}
             onHold={() => startHold(item, 'move')} {...handlers}
-            label={item.role === 'voiceover' ? 'Voiceover' : 'Music'} tone="audio" clipTo={duration}
+            label={item.role === 'voiceover' ? 'Voiceover' : item.role === 'sfx' ? soundEffect(item.src)?.label || 'Sound' : 'Music'} tone="audio" clipTo={duration}
             marks={item.role === 'music' ? beatMarks(item, duration).map((mark) => mark - item.start) : undefined} />
         ))}
       </Animated.View>

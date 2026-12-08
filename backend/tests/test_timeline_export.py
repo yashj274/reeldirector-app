@@ -159,7 +159,7 @@ class SegmentExportTests(unittest.TestCase):
             ({'text_items': [{'text': 'x', 'start': 0, 'duration': 1, 'x': 120}]}, 'outside the video frame'),
             ({'text_items': [{'text': 'x', 'start': 0, 'duration': 1, 'font': 'comic'}]}, 'supported text font'),
             (None, None),
-            ({'audio_items': [{'role': 'drums'}]}, 'music or a voiceover'),
+            ({'audio_items': [{'role': 'drums'}]}, 'a voiceover or a sound effect'),
             ({'audio_items': [{'role': 'music'}, {'role': 'music'}]}, 'at most one music'),
             ({'audio_items': [{'role': 'music', 'volume': 2}]}, 'between 0 and 100'),
             ({'audio_items': [{'role': 'music', 'start': -1}]}, 'invalid time'),
