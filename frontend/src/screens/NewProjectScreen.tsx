@@ -27,6 +27,19 @@ const label = (id: string, t: (key: string) => string) => {
 type RecommendationState = 'idle' | 'waiting' | 'loading' | 'ready' | 'fallback';
 
 const MOODS = ['Cinematic', 'Emotional', 'Energetic', 'Luxury', 'Minimal', 'Warm'];
+
+/** Map a template's descriptive mood ("Adventure • Wide", "High Energy", "Clean • Premium") to one of MOODS. */
+export function moodFromTemplate(value: string | undefined): string {
+  const words = String(value || '').toLowerCase();
+  const exact = MOODS.find((m) => words.split(/[^a-z]+/).includes(m.toLowerCase()));
+  if (exact) return exact;
+  if (/romantic|emotion|love/.test(words)) return 'Emotional';
+  if (/adventure|energy|energetic|fast|hype|bold|action/.test(words)) return 'Energetic';
+  if (/clean|minimal|simple/.test(words)) return 'Minimal';
+  if (/premium|luxur|elegant|spacious/.test(words)) return 'Luxury';
+  if (/warm|cosy|cozy|macro/.test(words)) return 'Warm';
+  return 'Cinematic';
+}
 const STYLES = ['cinematic', 'fast_pace', 'minimal', 'editorial', 'luxury', 'action'];
 const DURATIONS = [15, 20, 30, 45, 60];
 const PLATFORMS = [
@@ -101,7 +114,7 @@ export default function NewProject() {
   const [title, setTitle] = useState('');
   const [types, setTypes] = useState<string[]>(DEFAULT_TYPES);
   const [shootType, setShootType] = useState<string>(params.template || 'social_media');
-  const [mood, setMood] = useState<string>(params.mood?.split(' ')[0] || 'Cinematic');
+  const [mood, setMood] = useState<string>(moodFromTemplate(params.mood));
   const [duration, setDuration] = useState<number>(params.duration ? parseInt(params.duration) : 30);
   const [durationMode, setDurationMode] = useState<'auto' | 'manual'>(params.duration ? 'manual' : 'auto');
   const [style, setStyle] = useState<string>((params.style as string) || 'cinematic');
@@ -229,6 +242,8 @@ export default function NewProject() {
     }
   };
 
+  // A label from the dictionary, or a readable fallback when the key is missing (AI or template values).
+  const tOr = (key: string, fallback: string) => { const value = t(key); return value && value !== key ? value : fallback; };
   const durationLabel = durationMode === 'auto' ? t('ai_length') : `${duration}s`;
   const platformLabel = PLATFORMS.find((p) => p.id === platform)?.label || platform;
   const aiThinking = recommendationState === 'waiting' || recommendationState === 'loading';
@@ -356,7 +371,7 @@ export default function NewProject() {
                 </Pressable>
               </View>
               <View style={styles.pickedPills}>
-                {Array.from(new Set([label(shootType, t), t(`style_${style}`), t(`mood_${mood.toLowerCase()}`), durationLabel, platformLabel])).map((value, index) => (
+                {Array.from(new Set([label(shootType, t), tOr(`style_${style}`, style.replace('_', ' ')), tOr(`mood_${mood.toLowerCase()}`, mood), durationLabel, platformLabel])).map((value, index) => (
                   <View key={`${index}-${value}`} style={styles.pickedPill}><Text style={styles.pickedPillText}>{value}</Text></View>
                 ))}
               </View>

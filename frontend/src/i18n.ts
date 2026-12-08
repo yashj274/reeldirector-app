@@ -327,7 +327,7 @@ const notify = () => listeners.forEach((listener) => listener());
 const fallbackBackend = (Constants.expoConfig?.extra?.backendUrl || '').replace(/\/+$/, '');
 const translationRequests = new Map<string, Promise<void>>();
 const translationAttempts = new Set<string>();
-const TRANSLATION_CACHE_VERSION = 6;
+const TRANSLATION_CACHE_VERSION = 7;
 
 function fetchTranslations(code: string) {
   const active = translationRequests.get(code);
