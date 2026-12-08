@@ -297,6 +297,7 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
   };
 
   const seek = useCallback((value: number) => {
+    if (!Number.isFinite(value)) return;
     const found = locateTime(value);
     if (!found) { publishTime(0, true); return; }
     publishTime(found.t, true);
