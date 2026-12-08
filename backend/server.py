@@ -1845,6 +1845,56 @@ async def get_project(pid: str, user=Depends(current_user)):
     return doc
 
 
+async def _list_storage_tree(prefix: str, depth: int = 0) -> List[str]:
+    """Every file path under a storage folder (folders are listed recursively)."""
+    if depth > 5:
+        return []
+    bucket = get_supabase().storage.from_("project-media")
+    files: List[str] = []
+    offset = 0
+    while True:
+        items = await bucket.list(prefix, {"limit": 1000, "offset": offset})
+        for item in items or []:
+            name = item.get("name")
+            if not name:
+                continue
+            path = f"{prefix}/{name}"
+            if item.get("id"):
+                files.append(path)
+            else:
+                files.extend(await _list_storage_tree(path, depth + 1))
+        if not items or len(items) < 1000:
+            break
+        offset += 1000
+    return files
+
+
+@api.delete("/account")
+async def delete_account(user=Depends(current_user)):
+    """Permanently delete the signed-in user's media, projects, export jobs and account.
+
+    Projects and render jobs are removed by the database's ON DELETE CASCADE when the
+    auth user is deleted; storage files are not, so they are removed first.
+    """
+    uid = str(user["id"])
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", uid):
+        raise HTTPException(400, "Unexpected account id")
+    try:
+        paths = await _list_storage_tree(uid)
+        for start in range(0, len(paths), 500):
+            await get_supabase().storage.from_("project-media").remove(paths[start:start + 500])
+    except Exception as exc:
+        log.exception("Account media could not be removed for %s", uid)
+        raise HTTPException(503, "Could not delete your media. Nothing was deleted; please try again.") from exc
+    try:
+        await get_supabase().table("projects").delete().eq("user_id", uid).execute()
+        await get_supabase().auth.admin.delete_user(uid)
+    except Exception as exc:
+        log.exception("Account could not be deleted for %s", uid)
+        raise HTTPException(503, "Your media was removed but the account could not be deleted. Please try again.") from exc
+    return {"deleted": True, "files_removed": len(paths)}
+
+
 @api.delete("/projects/{pid}")
 async def delete_project(pid: str, user=Depends(current_user)):
     r = await get_supabase().table("projects").delete().eq("id", pid).eq(

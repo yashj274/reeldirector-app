@@ -68,6 +68,7 @@ async def main():
         raise RuntimeError("Set SUPABASE_URL and SUPABASE_SECRET_KEY before starting the renderer")
     server.supabase = await server.create_async_client(server.SUPABASE_URL, server.SUPABASE_SECRET_KEY)
     worker_id = str(uuid.uuid4())
+    log.info("Export worker %s started; polling for render jobs", worker_id)
     try:
         while True:
             try:
@@ -84,4 +85,5 @@ async def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     asyncio.run(main())

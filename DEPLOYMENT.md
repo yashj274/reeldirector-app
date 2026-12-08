@@ -46,3 +46,20 @@ The first version bounds reels to 10 minutes, 100 clips, 20 B-roll images, 512 M
 The worker uses one FFmpeg encoding thread to limit contention. Running it as a process isolates render failures, but it still shares the machine's CPU and memory. A sleeping free host can delay jobs until it wakes; always-on hosting and heavier workloads can have infrastructure costs. Phone filter previews currently use simplified color overlays; web preview and FFmpeg use matching CSS filter values. Use exported output to judge exact colors on native devices.
 
 Creatomate remains an optional renderer if `CREATOMATE_API_KEY` is configured. It is not needed for the default export path.
+
+## Separate export worker (before launch)
+
+Exports normally run inside the API service. On a small instance a long export can
+slow live AI guidance for everyone, so before launch run exports on their own worker:
+
+1. Render dashboard → **New → Background Worker** → connect `yashj274/reeldirector-app`.
+2. Name `reeldirector-export-worker`, region **Singapore**, **Root Directory** `backend`.
+3. Build command `pip install -r requirements.txt`, start command `python render_worker.py`.
+4. Instance type **Starter**.
+5. Environment: copy `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (and `CREATOMATE_API_KEY` if you use it)
+   from `reeldirector-api`; add `PYTHON_VERSION` = `3.11.11`.
+6. When the worker log shows "Export worker … started; polling for render jobs", open `reeldirector-api` → Environment and set
+   `RENDER_WORKER_AUTOSTART` = `0`, then save (the API restarts without its built-in worker).
+
+Rollback: set `RENDER_WORKER_AUTOSTART` back to `1` on the API and suspend the worker.
+Jobs are claimed with a lease, so running both for a while is safe.

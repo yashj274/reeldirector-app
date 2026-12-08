@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View,
+  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
+import { showAlert } from '@/src/dialog';
 import { SkeletonScreen } from '@/src/Skeleton';
 import { labelFor, useT } from '@/src/i18n';
 import { shotProgress } from '@/src/shotFlow';
@@ -85,7 +86,7 @@ export default function ProjectDetail() {
       await api.retakeShot(id, shotIndex);
       await load();
     } catch (e: any) {
-      Alert.alert('Could not retake shot', e.message || 'Please try again.');
+      showAlert('Could not retake shot', e.message || 'Please try again.');
     }
   };
 
@@ -98,7 +99,7 @@ export default function ProjectDetail() {
       await api.setShotSkipped(id, index, shot.status !== 'skipped');
       await load();
     } catch (error: any) {
-      Alert.alert('Could not update this shot', error?.message || 'Please try again.');
+      showAlert('Could not update this shot', error?.message || 'Please try again.');
     } finally { setUpdatingShot(false); }
   };
 
@@ -115,7 +116,7 @@ export default function ProjectDetail() {
         targetProject = await api.getProject(id);
         setProj(targetProject);
       } catch (error: any) {
-        Alert.alert('Could not finish the shot plan', error?.message || 'Please try again.');
+        showAlert('Could not finish the shot plan', error?.message || 'Please try again.');
         setStartingShooting(false);
         return;
       }
@@ -128,7 +129,7 @@ export default function ProjectDetail() {
     const pending = (targetProject.storyboard || []).findIndex((_shot: any, index: number) => isAvailable(index));
     if (pending < 0) {
       if (saved.size === 0) {
-        Alert.alert(t('shot_plan'), t('all_shots_skipped'));
+        showAlert(t('shot_plan'), t('all_shots_skipped'));
       } else {
         router.push({ pathname: '/project/[id]/export', params: { id } });
       }

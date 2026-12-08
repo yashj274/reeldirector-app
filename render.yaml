@@ -34,3 +34,29 @@ services:
         value: "1"
       - key: CORS_ALLOWED_ORIGINS
         value: https://reeldirector-web.vercel.app,reeldirector://
+
+  # Left commented out on purpose: if this file is synced as a Render Blueprint,
+  # an uncommented paid worker would be created automatically. See DEPLOYMENT.md.
+  # Separate export worker (recommended before launch, Render Starter plan).
+  # Video exports run here instead of inside the API, so a busy export never slows
+  # live AI guidance. After it is running, set RENDER_WORKER_AUTOSTART to "0" on
+  # reeldirector-api. Both can run at once safely: jobs are claimed with a lease.
+  # - type: worker
+  #   name: reeldirector-export-worker
+  #   runtime: python
+  #   plan: starter
+  #   region: singapore
+  #   rootDir: backend
+  #   buildCommand: pip install -r requirements.txt
+  #   startCommand: python render_worker.py
+  #   envVars:
+  #     - key: PYTHON_VERSION
+  #       value: 3.11.11
+  #     - key: SUPABASE_URL
+  #       sync: false
+  #     - key: SUPABASE_SECRET_KEY
+  #       sync: false
+  #     - key: CREATOMATE_API_KEY
+  #       sync: false
+  #     - key: RENDER_WORKER_AUTOSTART
+  #       value: "0"

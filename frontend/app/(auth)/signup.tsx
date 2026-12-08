@@ -76,6 +76,13 @@ export default function Signup() {
               {busy ? <ActivityIndicator color={theme.color.white} /> : <Text style={styles.primaryText}>{t('create_account')}</Text>}
             </Pressable>
 
+            <Text style={styles.legal} testID="signup-legal">
+              {t('agree_terms')}{' '}
+              <Text style={styles.legalLink} onPress={() => router.push('/terms' as any)} accessibilityRole="link">{t('terms_of_use')}</Text>
+              {' '}{t('and_word')}{' '}
+              <Text style={styles.legalLink} onPress={() => router.push('/privacy' as any)} accessibilityRole="link">{t('privacy_policy')}</Text>.
+            </Text>
+
             <Pressable onPress={() => router.replace('/(auth)/login')} testID="signup-goto-login">
               <Text style={styles.link}>{t('have_account')} <Text style={{ color: theme.color.brand }}>{t('sign_in')}</Text></Text>
             </Pressable>
@@ -88,6 +95,8 @@ export default function Signup() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
+  legal: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, lineHeight: 18, textAlign: 'center', marginTop: 14 },
+  legalLink: { fontFamily: theme.font.textBold, color: theme.color.brand },
   brand: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginBottom: 40, letterSpacing: -0.5 },
   title: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -1 },
   sub: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.lg, marginTop: 8, marginBottom: 32 },

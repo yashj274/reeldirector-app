@@ -355,3 +355,54 @@ class ClipRatingMergeTests(unittest.TestCase):
                     project_id="p", shot_index=0, duration_seconds=2,
                 ), user={"id": "u"}))
         self.assertEqual(raised.exception.status_code, 400)
+
+
+class AccountDeletionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_deletes_media_tree_then_projects_then_user(self):
+        import server
+        uid = "11111111-2222-3333-4444-555555555555"
+        tree = {
+            uid: [{"name": "p1", "id": None}, {"name": "note.txt", "id": "f0"}],
+            f"{uid}/p1": [{"name": "clips", "id": None}, {"name": "a.mp4", "id": "f1"}],
+            f"{uid}/p1/clips": [{"name": "b.jpg", "id": "f2"}],
+        }
+        removed, calls = [], []
+
+        class Bucket:
+            async def list(self, path, options=None):
+                return tree.get(path, [])
+
+            async def remove(self, paths):
+                removed.extend(paths)
+                return []
+
+        class Query:
+            def __init__(self, table):
+                self.table = table
+
+            def delete(self):
+                calls.append(f"delete:{self.table}")
+                return self
+
+            def eq(self, *_):
+                return self
+
+            async def execute(self):
+                return type("R", (), {"data": []})()
+
+        class Admin:
+            async def delete_user(self, user_id):
+                calls.append(f"user:{user_id}")
+
+        class Client:
+            storage = type("S", (), {"from_": staticmethod(lambda _b: Bucket())})()
+            auth = type("A", (), {"admin": Admin()})()
+
+            def table(self, name):
+                return Query(name)
+
+        with patch.object(server, "get_supabase", return_value=Client()):
+            result = await server.delete_account(user={"id": uid})
+        self.assertEqual(result, {"deleted": True, "files_removed": 3})
+        self.assertEqual(sorted(removed), sorted([f"{uid}/note.txt", f"{uid}/p1/a.mp4", f"{uid}/p1/clips/b.jpg"]))
+        self.assertEqual(calls, ["delete:projects", f"user:{uid}"])

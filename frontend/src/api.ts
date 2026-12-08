@@ -784,6 +784,7 @@ export const api = {
   adminOverview: async () => request('/admin/overview'),
   adminUsers: async (page = 1) => request(`/admin/users?page=${page}&per_page=20`),
   adminProjects: async (page = 1) => request(`/admin/projects?page=${page}&per_page=20`),
+  deleteAccount: async () => request('/account', { method: 'DELETE' }),
   studioOverview: async () => request('/admin/studio/overview'),
   studioReferences: async (category = '', q = '') =>
     request(`/admin/references?category=${encodeURIComponent(category)}&q=${encodeURIComponent(q)}`),
