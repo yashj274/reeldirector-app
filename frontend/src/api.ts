@@ -603,6 +603,11 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
   return data;
 }
 
+/** A clip's preview copies (smooth slow motion, voice clean-up), for clean-up. */
+function previewFiles(clip: any): string[] {
+  return Object.values(clip?.previews || {}).flatMap((byKey: any) => Object.values(byKey || {})).filter((path): path is string => typeof path === 'string');
+}
+
 async function readProject(id: string) {
   const user = await currentUser();
   const cached = await readCachedProject(user.id, id);
@@ -657,6 +662,10 @@ async function readProject(id: string) {
   }
   for (const clip of project.clips || []) {
     if (clip.video_storage_path) assets.push({ path: clip.video_storage_path, apply: (url) => { clip.video_url = url; } });
+    // Preview copies (smooth slow motion, voice clean-up) made for the current recording.
+    for (const [key, path] of Object.entries(clip.previews?.[clip.video_storage_path] || {})) {
+      if (typeof path === 'string') assets.push({ path, apply: (url) => { clip.preview_urls = { ...(clip.preview_urls || {}), [key]: url }; } });
+    }
     if (clip.frame_storage_path) assets.push({ path: clip.frame_storage_path, apply: (url) => { clip.frame_url = url; } });
   }
   if (assets.length) {
@@ -971,7 +980,7 @@ export const api = {
     const project = data.data;
     const projectPrefix = `${user.id}/${id}/`;
     const paths: string[] = [
-      ...(project.clips || []).flatMap((clip: any) => [clip.frame_storage_path, clip.video_storage_path]),
+      ...(project.clips || []).flatMap((clip: any) => [clip.frame_storage_path, clip.video_storage_path, ...previewFiles(clip)]),
       project.soundtrack?.storage_path,
       project.voiceover?.storage_path,
       project.export?.storage_path,
@@ -1110,7 +1119,7 @@ export const api = {
       const savedProject = { ...project, clips, storyboard, status: 'shooting' };
       await updateProjectData(savedProject);
       logBeta('upload', 'completed');
-      void deleteStoredFrames(replacedClips.flatMap((item: any) => [item.frame_storage_path, item.video_storage_path]).filter(Boolean));
+      void deleteStoredFrames(replacedClips.flatMap((item: any) => [item.frame_storage_path, item.video_storage_path, ...previewFiles(item)]).filter(Boolean));
       return { clip_id: stamp, project: savedProject, frame_storage_path, video_storage_path };
     } catch (error) {
       logBeta('upload', 'failed');
@@ -1172,6 +1181,31 @@ export const api = {
         return latest;
       } catch (error) {
         if (attempt) throw error; // another save won the race: read again and retry once
+      }
+    }
+    return null;
+  },
+  /**
+   * A preview copy of a take with smooth slow motion and/or voice clean-up, so the editor
+   * shows what the export will. Stored on the clip per recording, so a retake starts fresh.
+   */
+  clipPreview: async (project_id: string, clip_id: string, speed: number | null, clean_voice: boolean): Promise<any> => {
+    const project = await readProject(project_id);
+    const clip = (project.clips || []).find((item: any) => item.clip_id === clip_id);
+    if (!clip) return null;
+    const path = clip.video_storage_path;
+    const result = await request('/clips/preview', { method: 'POST', body: JSON.stringify({ project_id, video_storage_path: path, speed, clean_voice }) });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const latest = await readProject(project_id);
+      const current = (latest.clips || []).find((item: any) => item.clip_id === clip_id && item.video_storage_path === path);
+      if (!current) { void deleteStoredFrames([result.storage_path]); return null; }
+      current.previews = { [path]: { ...(current.previews?.[path] || {}), [result.key]: result.storage_path } };
+      current.preview_urls = { ...(current.preview_urls || {}), [result.key]: result.url };
+      try {
+        await updateProjectData(latest);
+        return latest;
+      } catch (error) {
+        if (attempt) throw error;
       }
     }
     return null;
@@ -1260,7 +1294,7 @@ export const api = {
     if (storyboard[shot_index]) storyboard[shot_index].status = 'pending';
     await updateProjectData({ ...project, clips, storyboard, updated_at: new Date().toISOString() });
     await deleteStoredFrames(removed.flatMap((clip: any) => [
-      clip.frame_storage_path, clip.video_storage_path,
+      clip.frame_storage_path, clip.video_storage_path, ...previewFiles(clip),
     ]).filter(Boolean));
     return { ok: true, shot_index };
   },

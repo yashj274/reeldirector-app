@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -398,3 +399,28 @@ class SoundTests(unittest.TestCase):
             self.assertIn('Audio', subprocess.run([ffmpeg, '-i', str(work / 'out.mp4')], capture_output=True, text=True).stderr)
             peaks = [float(v) for v in re.findall(r'Peak_level=(-?[\d.]+)', levels)]
             self.assertGreater(max(peaks), -6, 'the impact is in the mix')
+
+
+class PreviewCopyTests(unittest.TestCase):
+    def test_keys_and_real_preview(self):
+        import render_preview
+        self.assertEqual(render_preview.preview_key(0.5, False), 's0.5_v0')
+        self.assertEqual(render_preview.preview_key(1, True), 's1_v1')
+        ffmpeg = server._ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            subprocess.run([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=360x640:r=30:d=1', '-f', 'lavfi',
+                            '-i', 'anoisesrc=d=1:a=0.05', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+                            str(work / 'src.mp4')], check=True)
+            render_preview.build(ffmpeg, work / 'src.mp4', work / 'out.mp4', 0.5, True, server.VOICE_CLEANUP)
+            info = subprocess.run([ffmpeg, '-i', str(work / 'out.mp4')], capture_output=True, text=True).stderr
+            self.assertIn('60 fps', info)
+            self.assertIn('540x960', info)
+            self.assertIn('Audio', info)
+
+    def test_endpoint_refuses_foreign_paths_and_empty_requests(self):
+        with patch.object(server, 'fetch_project', AsyncMock(return_value=project())):
+            for body in ({'video_storage_path': 'x/p/a.mp4', 'speed': 0.5}, {'video_storage_path': 'u/p/a.mp4'}):
+                with self.subTest(body=body), self.assertRaises(HTTPException) as raised:
+                    asyncio.run(server.clip_preview(server.ClipPreviewIn(project_id='p', **body), user={'id': 'u'}))
+                self.assertEqual(raised.exception.status_code, 400)

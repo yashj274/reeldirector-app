@@ -26,6 +26,7 @@ import render_jobs
 import render_text
 import render_filters
 import render_motion
+import render_preview
 import render_stabilize
 import render_transitions
 import reference_library as reflib
@@ -123,6 +124,13 @@ class DirectorInstructionIn(BaseModel):
     shot_index: int
     image_base64: Optional[str] = None
     language: Optional[str] = None
+
+class ClipPreviewIn(BaseModel):
+    project_id: str
+    video_storage_path: str
+    speed: Optional[float] = None  # smooth slow motion at this speed (0.5 or 0.75)
+    clean_voice: bool = False
+
 
 class StabilizeIn(BaseModel):
     project_id: str
@@ -2996,6 +3004,38 @@ async def sound_effect(name: str):
 
 # One stabilization at a time: it shares the server with live guidance.
 _stabilize_slot = asyncio.Semaphore(1)
+
+
+@api.post("/clips/preview")
+async def clip_preview(body: ClipPreviewIn, user=Depends(ai_rate_limit("stabilize"))):
+    """A preview copy of a clip with smooth slow motion and/or voice clean-up applied, so the
+    editor shows what the export will. Same timing as the original."""
+    prefix = f"{user['id']}/{body.project_id}/"
+    if not is_project_media_path(body.video_storage_path, prefix):
+        raise HTTPException(400, "Media storage path must belong to this project")
+    speed = body.speed if body.speed in render_preview.SMOOTH_SPEEDS else None
+    if speed is None and not body.clean_voice:
+        raise HTTPException(400, "Nothing to process for this preview")
+    doc = await fetch_project(body.project_id, user["id"])
+    if not doc:
+        raise HTTPException(404, "Project not found")
+    if not any(clip.get("video_storage_path") == body.video_storage_path for clip in doc.get("clips") or []):
+        raise HTTPException(404, "This clip is no longer in the project")
+    key = render_preview.preview_key(speed, body.clean_voice)
+    output_path = f"{prefix}{Path(body.video_storage_path).stem}-preview-{key}-{uuid.uuid4().hex[:6]}.mp4"
+    async with _stabilize_slot:
+        with tempfile.TemporaryDirectory(prefix="reel-preview-") as folder:
+            source = Path(folder) / f"source{Path(body.video_storage_path).suffix.lower() or '.mp4'}"
+            output = Path(folder) / "preview.mp4"
+            try:
+                await download_media_file(body.video_storage_path, source, 400 * 1024 ** 2)
+                await asyncio.to_thread(render_preview.build, _ffmpeg_executable(), source, output, speed, body.clean_voice, VOICE_CLEANUP)
+            except Exception:
+                log.exception("clip preview failed for project %s", body.project_id)
+                raise HTTPException(502, "The preview could not be prepared. The export will still include it.")
+            with output.open("rb") as handle:
+                await get_supabase().storage.from_("project-media").upload(output_path, handle, {"content-type": "video/mp4", "upsert": "false"})
+    return {"key": key, "storage_path": output_path, "url": await signed_media_url(output_path, 7200)}
 
 
 @api.post("/clips/stabilize")
