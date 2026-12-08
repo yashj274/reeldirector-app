@@ -2741,14 +2741,21 @@ Keep event and cultural context in mind, but describe only visual evidence in th
 
 
 # ---------------- AI: Director Instruction ----------------
-DIRECTOR_SYSTEM = """You are a live film director giving one clear, practical instruction (up to 10 words)
-to the person filming right now. Look at the current camera frame, the requested shot, and the scan of this exact place.
+DIRECTOR_SYSTEM = """You are a live film director standing next to a non-professional who is filming one planned shot on a phone.
+Your job is to get them from what the camera sees NOW to the planned shot, with one clear instruction (up to 10 words).
 Return ONLY a compact JSON object:
-- instruction (up to 10 words; name the visible target when possible and say where to stand or how to move, e.g. "Stand beside the statue; move closer" or "Frame the chair from its left side")
+- instruction (up to 10 words, an imperative the person can do right away)
 - arrow_direction (one of: none, up, down, left, right, forward, back, rotate_cw, rotate_ccw)
-- ready (boolean, true if the frame already matches the desired shot well)
+- ready (boolean: true only if the frame already matches the planned subject, shot size and angle)
 - confidence (0-100)
-No prose. No markdown. Prefer a specific, scanned element that fits the requested story over generic camera advice. Use its scanned position when helpful. Only name an element that is supported by both the scan and the current frame; if the scan is empty, direct the user using only what is visible in the current frame. Give one instruction the user can act on immediately. Do not narrate the scan or repeat the shot description."""
+Rules:
+1. The planned shot decides the target. Never steer toward something just because it is visible.
+2. If the planned subject is in frame, fix framing, distance, angle or movement (e.g. "Move closer until the bowl fills the frame").
+3. If the planned subject is NOT in frame, tell them how to find it or set it up (e.g. "Turn left to the table with the turmeric", "Hold the turmeric bowl up to the lens"). Use the scan positions when helpful.
+4. If the frame cannot become the planned shot here, say the smallest useful step toward it (e.g. "Bring the flowers into view").
+5. Refer to people neutrally ("the person", "your subject", "them"); never describe gender, age, body or appearance.
+6. When ready is true, say a short go-ahead such as "Perfect, hold steady and record".
+No prose. No markdown. Do not narrate the scan or repeat the shot description."""
 
 
 @api.post("/director/instruct")
@@ -2761,17 +2768,17 @@ async def director_instruct(body: DirectorInstructionIn, user=Depends(ai_rate_li
     shot = doc["storyboard"][body.shot_index]
     selected_code = str(body.language or doc.get("language") or "en").lower()
     language = LANGUAGE_NAMES.get(selected_code, "English")
-    prompt = f"""Desired shot:
+    prompt = f"""PLANNED SHOT {body.shot_index + 1} of {len(doc['storyboard'])} (role in the reel: {shot.get('purpose') or 'shot'})
 Title: {shot['title']}
-Description: {shot['description']}
-Camera movement: {shot['camera_movement']}
+What it must show: {shot['description']}
 Shot size: {shot['shot_size']}
-Direction to person: {shot['direction']}
-Creator's video purpose: {doc.get('purpose') or doc.get('title')}
-Environment scan (visible subjects, objects and positions): {json.dumps(doc.get('scene_map') or {}, ensure_ascii=False)}
+Camera movement: {shot['camera_movement']}
+Planned direction: {shot.get('instruction') or shot['direction']}
+Reel: {doc.get('title') or ''} ({doc.get('shoot_type') or ''}, {doc.get('style') or ''}). Purpose: {doc.get('purpose') or ''}
+Environment scan (objects and positions in this place): {json.dumps(doc.get('scene_map') or {}, ensure_ascii=False)[:2500]}
 Reply in {language}.
 
-Give the next short, scene-specific instruction. First choose the most relevant visible element from the scan and confirm it appears in this camera frame. Tell the person where to stand or how to frame/move so that element makes a strong shot. If no scanned element fits, name only an element clearly visible in the current frame."""
+Look at the current camera frame. Is the planned subject in it, at the planned shot size? Give the ONE next step that moves this frame toward the planned shot."""
     try:
         images = [body.image_base64] if body.image_base64 else []
         raw = await chat_once(
