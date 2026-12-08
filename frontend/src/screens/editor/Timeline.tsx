@@ -327,7 +327,7 @@ export function Timeline(props: TimelineProps) {
           <Ionicons name="add" size={22} color={theme.color.onSurfaceInverse} />
         </Pressable>
 
-        <Lane top={top.overlay} height={overlay.count * LANE} kind="overlay" onTap={props.onLaneTap} width={contentWidth} empty={!overlay.items.length} label="Add B-roll" icon="images-outline" />
+        <Lane top={top.overlay} height={overlay.count * LANE} kind="overlay" onTap={props.onLaneTap} width={contentWidth} empty={false} />
         {overlay.items.map(({ item, lane }) => (
           <ItemBlock key={item.id} item={item} pps={pps} top={top.overlay + lane * LANE} height={LANE - 2} selected={item.id === selectedId}
             held={held?.id === item.id ? held : null} onSelect={props.onSelect} onHold={() => startHold(item, 'move')} {...handlers}
