@@ -5,8 +5,8 @@ import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { beatMarks } from '@/src/editor/audioMix';
-import { getTrack } from '@/src/editor/editDoc';
-import { isTransition } from '@/src/editor/transitions';
+import { getTrack, overlapBefore } from '@/src/editor/editDoc';
+import { normalizeTransition, transitionInfo } from '@/src/editor/transitions';
 import { clampZoom, pxPerSecond, pxToSeconds, rulerLabel, rulerTicks, secondsToPx } from '@/src/editor/timelineScale';
 import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
@@ -79,6 +79,12 @@ export function Timeline(props: TimelineProps) {
   const momentum = useRef(0);
 
   const main = getTrack(doc, 'main').items as VideoItem[];
+  // Clips that overlap for a transition are drawn side by side, meeting in the middle of the overlap.
+  const shownMain = useMemo(() => main.map((item, index) => {
+    const before = index ? overlapBefore(main, index) / 2 : 0;
+    const after = index < main.length - 1 ? overlapBefore(main, index + 1) / 2 : 0;
+    return before || after ? { ...item, start: item.start + before, duration: Math.max(0.05, item.duration - before - after) } : item;
+  }), [main]);
   const overlay = useMemo(() => assignLanes(getTrack(doc, 'overlay').items as ImageItem[]), [doc]);
   const text = useMemo(() => assignLanes(getTrack(doc, 'text').items as TextItem[]), [doc]);
   const audioItems = getTrack(doc, 'audio').items as AudioItem[];
@@ -229,7 +235,7 @@ export function Timeline(props: TimelineProps) {
         </View>
 
         <Lane top={top.main} height={MAIN} kind="main" onTap={props.onLaneTap} width={contentWidth} />
-        {main.map((item, index) => (
+        {shownMain.map((item, index) => (
           <ItemBlock
             key={item.id} item={item} pps={pps} top={top.main} height={MAIN} selected={item.id === selectedId}
             held={held?.id === item.id ? held : null} onSelect={props.onSelect} onHold={() => startHold(item, 'reorder')}
@@ -240,14 +246,14 @@ export function Timeline(props: TimelineProps) {
         {main.slice(1).map((item, index) => {
           // Hidden beside the selected clip, where its trim handles sit.
           if (selectedId && (selectedId === item.id || selectedId === main[index].id)) return null;
-          const transition = isTransition(item.transitionIn) ? item.transitionIn : null;
+          const transition = normalizeTransition(item.transitionIn);
           const active = props.activeJoint === item.id;
           return (
             <Pressable
               key={`joint-${item.id}`} hitSlop={8}
-              style={[styles.joint, { left: secondsToPx(item.start, pps) - JOINT / 2, top: top.main + (MAIN - JOINT) / 2 }, (transition || active) && styles.jointOn]}
+              style={[styles.joint, { left: secondsToPx(shownMain[index + 1].start, pps) - JOINT / 2, top: top.main + (MAIN - JOINT) / 2 }, (transition || active) && styles.jointOn]}
               onPress={() => props.onJoint(item.id)} accessibilityRole="button"
-              accessibilityLabel={`Transition between clip ${index + 1} and clip ${index + 2}: ${transition ? transition.type : 'cut'}`}
+              accessibilityLabel={`Transition between clip ${index + 1} and clip ${index + 2}: ${transition ? transitionInfo(transition.type)?.label ?? 'transition' : 'cut'}`}
             >
               <Ionicons name={transition ? 'git-compare' : 'remove'} size={transition ? 12 : 14} color={transition || active ? theme.color.onBrand : theme.color.onSurfaceInverse} />
             </Pressable>

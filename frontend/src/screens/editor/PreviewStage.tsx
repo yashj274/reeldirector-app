@@ -4,11 +4,10 @@ import { VideoView, type VideoPlayer } from 'expo-video';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { activeAt, getTrack, mainItems, TEXT_PLACEHOLDER } from '@/src/editor/editDoc';
+import { activeAt, getTrack, TEXT_PLACEHOLDER } from '@/src/editor/editDoc';
 import { expoFontFamily } from '@/src/editor/fonts';
 import { presetCss } from '@/src/editor/looks';
 import { animationSpans, textFrameAt } from '@/src/editor/textAnim';
-import { transitionKeyframes, WHIP_BLUR } from '@/src/editor/transitions';
 import type { EditProject, ImageItem, TextItem, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { ReelText } from './ReelText';
@@ -23,7 +22,9 @@ type Props = {
   doc: EditProject;
   width: number; // space available
   height: number;
-  player: VideoPlayer;
+  player: VideoPlayer | null;
+  /** Web: the playback engine draws its own layered <video> elements into this container. */
+  attachStage?: (node: any) => void;
   activeItem: VideoItem | null;
   clipFor: (item: VideoItem) => { video_url?: string | null; frame_url?: string | null } | undefined;
   time: number;
@@ -69,26 +70,6 @@ export function PreviewStage(props: Props) {
   const tint = clipTint(activeItem, doc);
   const [guides, setGuides] = useState({ x: false, y: false });
 
-  // Transitions: the clip layer moves, scales, fades and blurs with the playhead, frame by frame.
-  const main = mainItems(doc);
-  const transitionKey = main.map((item) => `${item.start}|${item.duration}|${item.transitionIn?.type}|${(item.transitionIn as any)?.duration}`).join(';');
-  const motion = useMemo(() => {
-    const frames = transitionKeyframes(main);
-    if (!frames) return null;
-    const along = (output: number[]) => position.interpolate({ inputRange: frames.input, outputRange: output, extrapolate: 'clamp' });
-    const blurs = frames.blur.some((value) => value > 0);
-    return {
-      opacity: along(frames.opacity),
-      translateX: along(frames.dx.map((value) => value * mediaWidth)),
-      scale: along(frames.scale),
-      // Web only: CSS blur is a gaussian with this standard deviation, like the export's gblur.
-      filter: IS_WEB && blurs ? along(frames.blur.map((value) => value / WHIP_BLUR)).interpolate({
-        inputRange: [0, 1], outputRange: ['blur(0px)', `blur(${(WHIP_BLUR * mediaWidth).toFixed(2)}px)`],
-      }) : undefined,
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transitionKey, position, mediaWidth]);
-
   // Text animations need the exact time while they run; `time` only updates ten times a second.
   const texts = getTrack(doc, 'text').items as TextItem[];
   const [fineTime, setFineTime] = useState<number | null>(null);
@@ -117,35 +98,33 @@ export function PreviewStage(props: Props) {
   return (
     <View style={[styles.stage, { width, height }]}>
       <Pressable onPress={props.onTogglePlay} style={[styles.media, { width: mediaWidth, height: mediaHeight }]} accessibilityLabel={playing ? 'Pause preview' : 'Play preview'}>
-        <Animated.View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, motion ? {
-            opacity: motion.opacity, transform: [{ translateX: motion.translateX }, { scale: motion.scale }],
-            ...(motion.filter ? { filter: motion.filter } as any : null),
-          } : null]}
-        >
-          {clip?.frame_url ? <Image source={{ uri: clip.frame_url }} style={[StyleSheet.absoluteFill, IS_WEB && webFilter ? ({ filter: webFilter } as any) : null]} contentFit={doc.meta?.fitMode === 'fit' ? 'contain' : 'cover'} /> : null}
-          {clip?.video_url ? (
+        {clip?.frame_url ? <Image source={{ uri: clip.frame_url }} style={[StyleSheet.absoluteFill, IS_WEB && webFilter ? ({ filter: webFilter } as any) : null]} contentFit={doc.meta?.fitMode === 'fit' ? 'contain' : 'cover'} /> : null}
+        {props.attachStage ? (
+          // Web: every clip (two during a transition) is drawn here by the playback engine.
+          <View ref={props.attachStage as any} pointerEvents="none" style={[StyleSheet.absoluteFill, styles.layers]} />
+        ) : clip?.video_url && player ? (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             <VideoView
               player={player}
-              style={[styles.video, IS_WEB && webFilter ? ({ filter: webFilter } as any) : null]}
+              style={styles.video}
               contentFit={doc.meta?.fitMode === 'fit' ? 'contain' : 'cover'}
               nativeControls={false}
               playsInline
               fullscreenOptions={{ enable: false }}
               pointerEvents="none"
             />
-          ) : (
-            <View style={styles.empty}>
-              <Ionicons name="videocam-outline" size={36} color={theme.color.onSurface3} />
-              <Text style={styles.emptyText}>{activeItem ? 'This clip is not available' : 'Add a clip to start your reel'}</Text>
-            </View>
-          )}
-          {!IS_WEB && tint.color ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint.color, opacity: tint.opacity }]} /> : null}
-          {!IS_WEB && brightness ? (
-            <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: brightness > 0 ? theme.color.white : theme.color.black, opacity: Math.min(0.5, Math.abs(brightness)) }]} />
-          ) : null}
-        </Animated.View>
+            {tint.color ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint.color, opacity: tint.opacity }]} /> : null}
+            {brightness ? (
+              <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: brightness > 0 ? theme.color.white : theme.color.black, opacity: Math.min(0.5, Math.abs(brightness)) }]} />
+            ) : null}
+          </View>
+        ) : null}
+        {!clip?.video_url ? (
+          <View style={[StyleSheet.absoluteFill, styles.empty]}>
+            <Ionicons name="videocam-outline" size={36} color={theme.color.onSurface3} />
+            <Text style={styles.emptyText}>{activeItem ? 'This clip is not available' : 'Add a clip to start your reel'}</Text>
+          </View>
+        ) : null}
         {broll.map((item) => item.signed_url ? (
           <Image key={item.id} source={{ uri: item.signed_url }} contentFit="cover" pointerEvents="none" style={{
             position: 'absolute',
@@ -270,6 +249,7 @@ const styles = StyleSheet.create({
   // On web the style goes straight onto <video>, a replaced element: left/right/top/bottom alone leave it at its
   // natural size (a 1080x1920 clip overflowed the stage and looked zoomed in), so give it an explicit size.
   video: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
+  layers: { overflow: 'hidden' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: theme.space.md, padding: theme.space.lg },
   emptyText: { ...type.label, textAlign: 'center' },
   textBox: { position: 'absolute', padding: 2, borderRadius: theme.radius.sm, borderWidth: 1, borderColor: theme.color.transparent },

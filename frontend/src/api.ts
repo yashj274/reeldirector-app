@@ -599,6 +599,12 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
   return data;
 }
 
+/** Every stored file of a take: its poster frame and each version of the video. */
+function clipFiles(clip: any): string[] {
+  return [...new Set([clip?.frame_storage_path, clip?.video_storage_path, clip?.original_storage_path, clip?.stabilized_storage_path]
+    .filter((path): path is string => typeof path === 'string' && !!path))];
+}
+
 async function readProject(id: string) {
   const user = await currentUser();
   const cached = await readCachedProject(user.id, id);
@@ -967,7 +973,7 @@ export const api = {
     const project = data.data;
     const projectPrefix = `${user.id}/${id}/`;
     const paths: string[] = [
-      ...(project.clips || []).flatMap((clip: any) => [clip.frame_storage_path, clip.video_storage_path]),
+      ...(project.clips || []).flatMap((clip: any) => clipFiles(clip)),
       project.soundtrack?.storage_path,
       project.voiceover?.storage_path,
       project.export?.storage_path,
@@ -1106,7 +1112,7 @@ export const api = {
       const savedProject = { ...project, clips, storyboard, status: 'shooting' };
       await updateProjectData(savedProject);
       logBeta('upload', 'completed');
-      void deleteStoredFrames(replacedClips.flatMap((item: any) => [item.frame_storage_path, item.video_storage_path]).filter(Boolean));
+      void deleteStoredFrames(replacedClips.flatMap((item: any) => clipFiles(item)).filter(Boolean));
       return { clip_id: stamp, project: savedProject, frame_storage_path, video_storage_path };
     } catch (error) {
       logBeta('upload', 'failed');
@@ -1145,6 +1151,54 @@ export const api = {
     }
     await updateProjectData(latest);
     return latest;
+  },
+  /**
+   * Stabilize a take on the server (the web camera cannot use the phone's own stabilizer),
+   * then switch the clip to the steady copy. The original is kept so it can be switched back.
+   * Returns the updated project, or null when the take changed in the meantime.
+   */
+  stabilizeClip: async (project_id: string, clip_id: string): Promise<any> => {
+    const project = await readProject(project_id);
+    const clip = (project.clips || []).find((item: any) => item.clip_id === clip_id);
+    if (!clip) return null;
+    if (clip.stabilized_storage_path) return api.setClipStabilized(project_id, clip_id, true);
+    const original = clip.original_storage_path || clip.video_storage_path;
+    const result = await request('/clips/stabilize', {
+      method: 'POST', body: JSON.stringify({ project_id, video_storage_path: original }),
+    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const latest = await readProject(project_id);
+      const current = (latest.clips || []).find((item: any) => item.clip_id === clip_id);
+      if (!current) {
+        // Retaken while it was being stabilized: the steady copy is no longer needed.
+        void deleteStoredFrames([result.storage_path]);
+        return null;
+      }
+      Object.assign(current, {
+        original_storage_path: original, stabilized_storage_path: result.storage_path,
+        video_storage_path: result.storage_path, video_url: result.url || null, stabilized: true,
+      });
+      try {
+        await updateProjectData(latest);
+        return latest;
+      } catch (error) {
+        if (attempt) throw error; // another save won the race: read again and retry once
+      }
+    }
+    return null;
+  },
+  /** Switch a take between its steady copy and the original recording. */
+  setClipStabilized: async (project_id: string, clip_id: string, on: boolean): Promise<any> => {
+    const project = await readProject(project_id);
+    const clip = (project.clips || []).find((item: any) => item.clip_id === clip_id);
+    if (!clip) return null;
+    const path = on ? clip.stabilized_storage_path : clip.original_storage_path;
+    if (!path) return on ? api.stabilizeClip(project_id, clip_id) : project;
+    if (clip.video_storage_path === path) return project;
+    const signed = await signMediaPaths([path]);
+    Object.assign(clip, { video_storage_path: path, video_url: signed.get(path) || null, stabilized: on });
+    await updateProjectData(project);
+    return project;
   },
   saveSoundtrack: async (project_id: string, file: { uri: string; name: string; mimeType?: string; file?: Blob }) =>
     saveAudioTrack(project_id, 'soundtrack', file),
@@ -1218,9 +1272,7 @@ export const api = {
     const storyboard = project.storyboard || [];
     if (storyboard[shot_index]) storyboard[shot_index].status = 'pending';
     await updateProjectData({ ...project, clips, storyboard, updated_at: new Date().toISOString() });
-    await deleteStoredFrames(removed.flatMap((clip: any) => [
-      clip.frame_storage_path, clip.video_storage_path,
-    ]).filter(Boolean));
+    await deleteStoredFrames(removed.flatMap((clip: any) => clipFiles(clip)).filter(Boolean));
     return { ok: true, shot_index };
   },
   /** The user accepted the take for this shot (Keep): mark it captured, whatever the AI rated it. */

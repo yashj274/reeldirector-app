@@ -25,6 +25,7 @@ import imageio_ffmpeg
 import render_jobs
 import render_text
 import render_filters
+import render_stabilize
 import render_transitions
 import reference_library as reflib
 from supabase import AsyncClient, create_async_client
@@ -121,6 +122,11 @@ class DirectorInstructionIn(BaseModel):
     shot_index: int
     image_base64: Optional[str] = None
     language: Optional[str] = None
+
+class StabilizeIn(BaseModel):
+    project_id: str
+    video_storage_path: str
+
 
 class ClipQualityIn(BaseModel):
     project_id: str
@@ -357,6 +363,7 @@ AI_RATE_LIMITS: Dict[str, Tuple[int, int]] = {
     "director": (_limit_from_env("AI_LIMIT_DIRECTOR_PER_10MIN", 60), 600),
     "clip_quality": (_limit_from_env("AI_LIMIT_CLIP_QUALITY_PER_10MIN", 60), 600),
     "auto_edit": (_limit_from_env("AI_LIMIT_AUTO_EDIT_PER_10MIN", 10), 600),
+    "stabilize": (_limit_from_env("LIMIT_STABILIZE_PER_10MIN", 40), 600),
 }
 AI_DAILY_LIMIT = _limit_from_env("AI_LIMIT_DAILY_PER_USER", 400)
 # In-process sliding windows. The API runs as one uvicorn process; move this to a
@@ -611,6 +618,33 @@ def _has_audio_stream(concat_file: Path, ffmpeg: str) -> bool:
     return any(re.search(r"Stream #\d+:\d+.*Audio:", line) for line in probe.stderr.decode(errors="replace").splitlines())
 
 
+def _concat_duration(concat_file: Path, ffmpeg: str) -> Optional[float]:
+    """Total length of the files a concat list names, or None if any length is unknown."""
+    total = 0.0
+    for line in concat_file.read_text().splitlines():
+        match = re.match(r"\s*file\s+'(.+)'\s*$", line)
+        if not match:
+            continue
+        probe = subprocess.run([ffmpeg, "-hide_banner", "-i", match.group(1)], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE, timeout=20, cwd=concat_file.parent)
+        found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", probe.stderr.decode(errors="replace"))
+        if not found:
+            return None
+        total += int(found.group(1)) * 3600 + int(found.group(2)) * 60 + float(found.group(3))
+    return total or None
+
+
+# Clips are prepared with these settings; transition pieces use the same ones so they join without re-encoding.
+INTERMEDIATE_ENCODE = ("-c:v", "libx264", "-preset", "ultrafast", "-threads:v", "1", "-crf", "23", "-pix_fmt", "yuv420p")
+
+
+def _final_encode(short_side: int) -> List[str]:
+    """The finished reel: a proper encode with a bitrate cap, so files stay small and quick to download."""
+    cap = 8 if short_side >= 1000 else 5
+    return ["-c:v", "libx264", "-preset", "veryfast", "-threads:v", "2", "-crf", "22",
+            "-maxrate", f"{cap}M", "-bufsize", f"{cap * 2}M", "-pix_fmt", "yuv420p", "-profile:v", "high"]
+
+
 def _ffmpeg_executable() -> str:
     return shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -693,7 +727,10 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
         if has_source_audio:
             graph.append(f"[0:a]volume={original_volume:.3f}[original]")
         else:
-            command.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+            # Finite silence (a little longer than the reel): an endless input can keep -shortest
+            # waiting forever behind the encoder's look-ahead.
+            length = _concat_duration(concat_file, ffmpeg)
+            command.extend(["-f", "lavfi", "-t", f"{(length or 599) + 1:.3f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
             graph.append(f"[{next_input}:a]anull[original]")
             next_input += 1
         audio_labels = ["[original]"]
@@ -715,7 +752,7 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
     command.extend(["-filter_complex", ";".join(graph), "-map", "[vout]"])
     if audio_label:
         command.extend(["-map", audio_label])
-    command.extend(["-c:v", "libx264", "-preset", "ultrafast", "-threads:v", "1", "-crf", "23",
+    command.extend([*_final_encode(min(width, height)),
                     "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(output_file)])
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                    timeout=600, cwd=concat_file.parent)
@@ -754,7 +791,7 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           caption_size: str = "medium", caption_font: str = "sans",
                           playback_rate: float = 1.0, editing_style: Optional[str] = None,
                           audio_volume: float = 1.0, *, filter_intensity: float = 1.0,
-                          look_intensity: float = 1.0, transition: Optional[Dict[str, Any]] = None) -> None:
+                          look_intensity: float = 1.0, keyframes: Optional[List[float]] = None) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
@@ -806,15 +843,12 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
             f"enable='between(t,{max(0.0, caption_start_seconds):.3f},{caption_duration:.3f})'"
         )
         video_filter = video_filter.replace(",format=yuv420p", f",{caption_filter},format=yuv420p")
-    if transition and trim_end_seconds is not None:
-        effects = render_transitions.video_filter(
-            transition, (trim_end_seconds - trim_start_seconds) / rate, width, height, fps)
-        if effects:
-            video_filter = video_filter.replace(",format=yuv420p", f",{effects},format=yuv420p")
     command.extend([
         "-map", "0:v:0", "-map", audio_map, "-vf", video_filter,
-        "-af", f"asetpts=PTS-STARTPTS,atempo={rate:.3f},apad,volume={max(0.0, min(1.0, audio_volume)):.3f}", "-c:v", "libx264", "-preset", "ultrafast", "-threads:v", "1", "-crf", "23",
-        "-pix_fmt", "yuv420p", "-r", str(fps), "-c:a", "aac", "-ar", "48000",
+        "-af", f"asetpts=PTS-STARTPTS,atempo={rate:.3f},apad,volume={max(0.0, min(1.0, audio_volume)):.3f}", *INTERMEDIATE_ENCODE, "-r", str(fps),
+        # Keyframes where transitions begin and end, so the plain part can be cut out exactly.
+        *(["-force_key_frames", ",".join(f"{max(0.0, value - 0.25 / fps):.4f}" for value in [0.0, *keyframes])] if keyframes else []),
+        "-c:a", "aac", "-ar", "48000",
         "-ac", "2", "-b:a", "128k", "-shortest", "-movflags", "+faststart",
         *(["-t", f"{(trim_end_seconds - trim_start_seconds) / rate:.3f}"] if trim_end_seconds is not None else []),
         str(output_file),
@@ -2908,6 +2942,44 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
     return data
 
 
+# One stabilization at a time: it shares the server with live guidance.
+_stabilize_slot = asyncio.Semaphore(1)
+
+
+@api.post("/clips/stabilize")
+async def stabilize_clip(body: StabilizeIn, user=Depends(ai_rate_limit("stabilize"))):
+    """Make a stabilized copy of a recorded take. The app swaps the clip to it (and can swap back)."""
+    prefix = f"{user['id']}/{body.project_id}/"
+    if not is_project_media_path(body.video_storage_path, prefix):
+        raise HTTPException(400, "Media storage path must belong to this project")
+    doc = await fetch_project(body.project_id, user["id"])
+    if not doc:
+        raise HTTPException(404, "Project not found")
+    if not any(clip.get("video_storage_path") == body.video_storage_path or clip.get("original_storage_path") == body.video_storage_path
+               for clip in doc.get("clips") or []):
+        raise HTTPException(404, "This clip is no longer in the project")
+    stem = Path(body.video_storage_path).stem
+    output_path = f"{prefix}{stem}-steady-{uuid.uuid4().hex[:8]}.mp4"
+    async with _stabilize_slot:
+        with tempfile.TemporaryDirectory(prefix="reel-stabilize-") as folder:
+            work = Path(folder)
+            source = work / f"source{Path(body.video_storage_path).suffix.lower() or '.mp4'}"
+            output = work / "steady.mp4"
+            try:
+                await download_media_file(body.video_storage_path, source, 400 * 1024 ** 2)
+                measured = await asyncio.to_thread(render_stabilize.stabilize, _ffmpeg_executable(), source, output, work)
+            except ValueError as error:
+                raise HTTPException(400, str(error))
+            except Exception:
+                log.exception("stabilize failed for project %s", body.project_id)
+                raise HTTPException(502, "This clip could not be stabilized. The original is unchanged.")
+            with output.open("rb") as handle:
+                await get_supabase().storage.from_("project-media").upload(
+                    output_path, handle, {"content-type": "video/mp4", "upsert": "false"})
+    log.info("stabilized clip for project %s (%.1fs)", body.project_id, measured.get("duration") or 0)
+    return {"storage_path": output_path, "url": await signed_media_url(output_path, 7200)}
+
+
 # ---------------- Export ----------------
 async def signed_media_url(storage_path: str, expires_seconds: int = 7200) -> str:
     signed = await get_supabase().storage.from_("project-media").create_signed_url(storage_path, expires_seconds)
@@ -2980,19 +3052,10 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         if abs(plan["brightness"]) >= 0.01:
             video["color_overlay"] = (f"rgba({'255,255,255' if plan['brightness'] > 0 else '0,0,0'},"
                                       f"{min(0.45, abs(plan['brightness'])):.3f})")
-        # Creatomate approximates the built-in transitions: a zoom arrives as a scale-in,
-        # every other side as a fade through black.
-        transition = plan.get("transition") or {}
-        animations = []
-        if transition.get("in"):
-            side = transition["in"]
-            animations.append({"time": 0, "duration": side["half"], **(
-                {"type": "scale", "start_scale": f"{100 + render_transitions.ZOOM_AMOUNT * 100:.0f}%"}
-                if side["type"] == "zoom" else {"type": "fade"})})
-        if transition.get("out"):
-            animations.append({"time": "end", "duration": transition["out"]["half"], "type": "fade", "reversed": True})
-        if animations:
-            video["animations"] = animations
+        # Creatomate overlaps the clips the same way; every style arrives as a crossfade there.
+        joint = plan.get("joint")
+        if joint:
+            video["animations"] = [{"time": 0, "duration": round(joint["overlap"], 3), "type": "fade", "transition": True}]
         elements.append(video)
         shot_text = str(storyboard[shot].get("on_screen_text") or "").strip() if 0 <= shot < len(storyboard) else ""
         caption = plan.get("caption")
@@ -3689,15 +3752,9 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 raise HTTPException(400, f"{label} has an invalid filter strength.")
             transition_in = None
             if segment.transition_in and number > 1:
-                kind = segment.transition_in.get("type")
-                try:
-                    length = float(segment.transition_in.get("duration"))
-                except (TypeError, ValueError):
-                    length = float("nan")
-                if kind not in render_transitions.TYPES or not math.isfinite(length) \
-                        or not render_transitions.MIN_SECONDS <= length <= render_transitions.MAX_SECONDS:
+                transition_in = render_transitions.normalize(segment.transition_in)
+                if not transition_in:
                     raise HTTPException(400, f"{label} has an unsupported transition.")
-                transition_in = {"type": kind, "duration": length}
             segment_plan.append({
                 "clip": clip, "shot_index": segment.shot_index,
                 "trim_start_seconds": start, "trim_end_seconds": end,
@@ -3749,17 +3806,17 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     "caption_offset": (segment_start - edit.get("trim_start_seconds", 0)) / edit.get("playback_rate", 1),
                     "caption": normalized_captions.get(shot_index, {}),
                 })
-    reel_duration = sum(
+    segment_durations = [
         (plan["trim_end_seconds"] - plan["trim_start_seconds"]) / plan["playback_rate"] for plan in segment_plan
-    )
+    ]
+    # Transitions overlap neighbouring clips (as in CapCut and Edits), so the reel is shorter by each overlap.
+    joints = render_transitions.plan_joints(segment_durations, [plan.get("transition_in") for plan in segment_plan], body.fps)
+    for plan, joint in zip(segment_plan, joints):
+        plan["joint"] = joint
+    reel_duration = render_transitions.reel_length(segment_durations, joints)
     look_intensity = float(body.look_intensity)
     if not math.isfinite(look_intensity) or not 0 <= look_intensity <= 1:
         raise HTTPException(400, "The look strength must be between 0 and 100 percent.")
-    # Each segment draws its own half of the transitions at its joints.
-    for plan, transition in zip(segment_plan, render_transitions.clip_transitions(
-            [(plan["trim_end_seconds"] - plan["trim_start_seconds"]) / plan["playback_rate"] for plan in segment_plan],
-            [plan.get("transition_in") for plan in segment_plan])):
-        plan["transition"] = transition
 
     text_plan: Optional[List[Dict[str, Any]]] = None
     if use_text_items:
@@ -3957,7 +4014,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     requested_style,
                     plan["volume"] * (body.original_volume if remux_after_normalizing else 1.0),
                     filter_intensity=plan.get("filter_intensity", 1.0), look_intensity=look_intensity,
-                    transition=plan.get("transition"),
+                    keyframes=render_transitions.keyframe_times(index, segment_durations[index], joints, body.fps),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")
@@ -3965,6 +4022,13 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 await progress(5 + round(65 * (index + 1) / len(segment_plan)),
                                f"Preparing clip {index + 1} of {len(segment_plan)}")
 
+            if any(joints):
+                await progress(71, "Adding transitions")
+                joined = await asyncio.to_thread(
+                    render_transitions.join_clips, _ffmpeg_executable(), local_clips, segment_durations, joints,
+                    width, height, body.fps, temp, INTERMEDIATE_ENCODE,
+                )
+                local_clips = [joined]
             concat_file = temp / "clips.txt"
             concat_file.write_text("".join(f"file '{path.name}'\n" for path in local_clips))
             output_file = temp / "render.mp4"

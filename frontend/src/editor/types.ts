@@ -121,8 +121,14 @@ export interface FilterRef {
 
 // A transition plays the last half of the outgoing clip and the first half of the
 // incoming one; clips do not overlap, so the reel's length and timing never change.
-export type TransitionType = 'fade' | 'slide' | 'zoom' | 'whip';
-export type Transition = { type: 'none' } | { type: TransitionType; duration: number };
+export type TransitionType =
+  | 'dissolve' | 'black' | 'white' | 'flash' | 'blur'
+  | 'pull_in' | 'pull_out' | 'spin' | 'whip_left' | 'whip_right' | 'shake'
+  | 'push_left' | 'push_right' | 'push_up' | 'push_down' | 'wipe_left' | 'wipe_right'
+  | 'circle' | 'stretch_v' | 'stretch_h';
+/** Names used by older projects; read as the closest current transition. */
+export type LegacyTransitionType = 'fade' | 'slide' | 'zoom' | 'whip';
+export type Transition = { type: 'none' } | { type: TransitionType | LegacyTransitionType; duration: number };
 
 export type TextAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'slide-down' | 'typewriter' | 'word-by-word';
 export type TextEffect = 'none' | 'outline' | 'shadow' | 'box' | 'soft';

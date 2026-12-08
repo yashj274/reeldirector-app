@@ -1,68 +1,79 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  clipStateAt, clipTransitions, jointHalf, sideState, transitionKeyframes, transitionPayload,
+  ease, jointOverlap, layerCss, maskCss, normalizeTransition, TRANSITION_LIBRARY, transitionFrame, transitionPayload,
 } from '../src/editor/transitions.ts';
 import { animationSpans, textFrameAt } from '../src/editor/textAnim.ts';
 import { effectMetrics, textEffect } from '../src/editor/textEffects.ts';
 import { presetCss, scaleCss } from '../src/editor/looks.ts';
 import { beatMarks, fadeSpans, gainAt } from '../src/editor/audioMix.ts';
 import { etaLabel, formatRemaining, initialEstimate, nextEta, rawRemainingSeconds } from '../src/editor/exportEstimate.ts';
-import { reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
+import { docDuration, overlapBefore, reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
 
 const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-6, `${message}: ${actual} ≠ ${expected}`);
 
 // ---------------------------------------------------------------- transitions
 
-test('a joint shares one half between both clips, limited by the shorter clip', () => {
-  assert.equal(jointHalf(1, 2, 0.6), 0.3);
-  const plan = clipTransitions([
-    { duration: 2 }, { duration: 0.6, transitionIn: { type: 'fade', duration: 1 } },
-    { duration: 3, transitionIn: { type: 'slide', duration: 0.5 } }, { duration: 1, transitionIn: { type: 'none' } },
-  ]);
-  assert.deepEqual(plan, [
-    { in: null, out: { type: 'fade', half: 0.3 } },
-    { in: { type: 'fade', half: 0.3 }, out: { type: 'slide', half: 0.25 } },
-    { in: { type: 'slide', half: 0.25 }, out: null },
-    { in: null, out: null },
-  ]);
+const clipA = { id: 'a', type: 'video', src: 'a', inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2 };
+const clipB = { id: 'b', type: 'video', src: 'b', inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2 };
+
+test('a transition overlaps the clips and shortens the reel, like CapCut and Edits', () => {
+  const items = reflowMain([clipA, { ...clipB, transitionIn: { type: 'dissolve', duration: 0.6 } }, { ...clipA, id: 'c' }]);
+  assert.deepEqual(items.map((item) => item.start), [0, 1.4, 3.4]);
+  assert.equal(overlapBefore(items, 1), 0.6);
+  assert.equal(overlapBefore(items, 2), 0);
+  close(docDuration({ tracks: [{ kind: 'main', items }] }), 5.4, 'two seconds a clip, minus the overlap');
+  // Never more than half of either clip.
+  assert.equal(jointOverlap(1.5, 2, 0.8), 0.4);
+  const short = reflowMain([clipA, { ...clipB, outPoint: 0.8, transitionIn: { type: 'push_left', duration: 1.5 } }]);
+  assert.equal(short[1].start, 1.6);
 });
 
-test('transition curves match the export formulas', () => {
-  // backend/render_transitions.py: fade linear, slide (1-p)^2 / -p^2 of the width, zoom 1 + 0.4 p^2.
-  close(sideState('fade', 'in', 0.25).opacity, 0.25, 'fade in');
-  close(sideState('fade', 'out', 0.25).opacity, 0.75, 'fade out');
-  close(sideState('slide', 'in', 0.5).dx, 0.25, 'slide in');
-  close(sideState('slide', 'out', 0.5).dx, -0.25, 'slide out');
-  close(sideState('zoom', 'out', 0.5).scale, 1.1, 'zoom out');
-  close(sideState('zoom', 'in', 0).scale, 1.4, 'zoom in starts at 1.4');
-  assert.equal(sideState('whip', 'in', 0.5).blur, 0.012);
-  assert.equal(sideState('slide', 'in', 0.5).blur, 0);
+test('old transition names open as the closest new one', () => {
+  assert.deepEqual(normalizeTransition({ type: 'fade', duration: 0.5 }), { type: 'dissolve', duration: 0.5 });
+  assert.equal(normalizeTransition({ type: 'whip', duration: 0.3 }).type, 'whip_left');
+  assert.equal(normalizeTransition({ type: 'none' }), null);
+  assert.equal(normalizeTransition({ type: 'slide-left', duration: 0.5 }), null);
+  assert.equal(normalizeTransition({ type: 'zoom', duration: 9 }).duration, 1.5, 'clamped to the longest length');
 });
 
-test('a clip is untouched outside its transition windows', () => {
-  const items = [{ duration: 2 }, { duration: 2, transitionIn: { type: 'fade', duration: 1 } }];
-  const plan = clipTransitions(items);
-  assert.deepEqual(clipStateAt(plan, [2, 2], 0, 1), { opacity: 1, dx: 0, scale: 1, blur: 0 });
-  close(clipStateAt(plan, [2, 2], 0, 1.75).opacity, 0.5, 'out half way');
-  close(clipStateAt(plan, [2, 2], 1, 0.25).opacity, 0.5, 'in half way');
+test('every transition starts on clip A and ends on clip B', () => {
+  assert.equal(TRANSITION_LIBRARY.length, 20);
+  for (const { id } of TRANSITION_LIBRARY) {
+    const start = transitionFrame(id, 0);
+    const end = transitionFrame(id, 1);
+    // At p = 0 the picture is clip A, unchanged.
+    const aShows = start.a.opacity === 1 && start.a.x === 0 && start.a.y === 0 && start.a.sx === 1 && start.a.sy === 1 && start.a.rot === 0;
+    const bHidden = start.b.opacity === 0 || Math.abs(start.b.x) >= 1 || Math.abs(start.b.y) >= 1
+      || (start.mask.kind !== 'none' && start.mask.amount === 0) || (start.b.sx >= 1.4 && start.b.opacity === 0);
+    assert.ok(aShows, `${id}: clip A is untouched at the start`);
+    assert.ok(bHidden, `${id}: clip B is hidden at the start`);
+    assert.ok(!start.wash || start.wash.alpha === 0, `${id}: no wash at the start`);
+    // At p = 1 the picture is clip B, unchanged.
+    const b = end.b;
+    assert.ok(b.opacity === 1 && b.x === 0 && b.y === 0 && b.sx === 1 && b.sy === 1 && b.rot === 0 && b.blur === 0 && b.bright === 1, `${id}: clip B is untouched at the end`);
+    assert.ok(end.mask.kind === 'none' || end.mask.amount === 1, `${id}: mask fully open at the end`);
+    assert.ok(!end.wash || end.wash.alpha === 0, `${id}: no wash at the end`);
+  }
 });
 
-test('keyframes rise monotonically, cut sharply at the joint and match the curves', () => {
-  const items = reflowMain([
-    { id: 'a', type: 'video', src: 'a', inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2 },
-    { id: 'b', type: 'video', src: 'b', inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2, transitionIn: { type: 'slide', duration: 0.6 } },
-  ]);
-  const frames = transitionKeyframes(items);
-  for (let index = 1; index < frames.input.length; index += 1) assert.ok(frames.input[index] > frames.input[index - 1]);
-  const at = (time) => {
-    const index = frames.input.findIndex((value) => value >= time);
-    return frames.dx[index];
-  };
-  close(at(2), 1, 'incoming clip starts a full width to the right');
-  assert.ok(at(1.9999) < -0.95, 'outgoing clip has left the frame just before the cut');
-  assert.equal(at(1.5), 0);
-  assert.equal(transitionKeyframes([{ start: 0, duration: 2 }]), null);
+test('transition curves', () => {
+  close(ease(0.5), 0.5, 'ease is symmetric');
+  close(transitionFrame('dissolve', 0.5).b.opacity, 0.5, 'dissolve half way');
+  close(transitionFrame('push_left', 0.5).a.x, -0.5, 'push moves A left');
+  close(transitionFrame('push_left', 0.5).b.x, 0.5, 'and B in from the right');
+  assert.equal(transitionFrame('black', 0.5).wash.alpha, 1, 'black at the middle');
+  assert.ok(transitionFrame('whip_right', 0.5).a.blur > 0.03, 'whips blur hard in the middle');
+  assert.deepEqual(transitionFrame('circle', 0.5).mask, { kind: 'circle', amount: 0.5 });
+});
+
+test('transition CSS for the preview', () => {
+  const css = layerCss({ opacity: 0.5, x: 0.5, y: 0, sx: 2, sy: 2, rot: 90, blur: 0.01, bright: 1.5 }, 400, 800, 'saturate(1.2)');
+  assert.equal(css.transform, 'translate(200.00px, 0.00px) rotate(90.00deg) scale(2.0000, 2.0000)');
+  assert.equal(css.filter, 'saturate(1.2) blur(4.00px) brightness(1.500)');
+  assert.equal(css.opacity, '0.5');
+  assert.equal(maskCss({ kind: 'wipe', from: 'left', amount: 0.25 }, 400, 800), 'inset(0 75.00% 0 0)');
+  assert.equal(maskCss({ kind: 'none' }, 400, 800), 'none');
 });
 
 test('setting transitions and the export payload', () => {
@@ -71,15 +82,18 @@ test('setting transitions and the export payload', () => {
     { id: 'b', type: 'video', src: 'u/p/b.mp4', shotIndex: 1, inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2 },
     { id: 'c', type: 'video', src: 'u/p/a.mp4', shotIndex: 0, inPoint: 0, outPoint: 1, speed: 1, volume: 1, sourceDuration: 2 },
   ]) }] };
-  assert.equal(setTransition(doc, 'a', { type: 'fade', duration: 0.5 }), doc, 'the first clip has no joint before it');
+  assert.equal(setTransition(doc, 'a', { type: 'dissolve', duration: 0.5 }), doc, 'the first clip has no joint before it');
   doc = setTransition(doc, 'b', { type: 'whip', duration: 0.3 });
   const payload = toExportPayload(doc, { clips: [] }, {});
-  assert.deepEqual(payload.segments.map((segment) => segment.transition_in), [null, { type: 'whip', duration: 0.3 }, null]);
+  assert.deepEqual(payload.segments.map((segment) => segment.transition_in), [null, { type: 'whip_left', duration: 0.3 }, null]);
+  assert.equal(doc.tracks[0].items[1].start, 1.7, 'the clip moved back by the overlap');
   assert.equal(payload.segments[0].filter_intensity, 0.4);
   assert.equal(payload.look_intensity, 0.5);
-  doc = setAllTransitions(doc, { type: 'zoom', duration: 0.5 });
-  assert.deepEqual(doc.tracks[0].items.map((item) => item.transitionIn?.type), [undefined, 'zoom', 'zoom']);
-  assert.equal(transitionPayload({ type: 'slide-left', duration: 0.5 }), null, 'old, unsupported types are dropped');
+  doc = setAllTransitions(doc, { type: 'spin', duration: 0.5 });
+  assert.deepEqual(doc.tracks[0].items.map((item) => item.transitionIn?.type), [undefined, 'spin', 'spin']);
+  assert.equal(transitionPayload({ type: 'slide-left', duration: 0.5 }), null, 'unknown types are dropped');
+  doc = setTransition(doc, 'b', { type: 'none' });
+  assert.equal(doc.tracks[0].items[1].start, 2, 'removing it puts the clip back');
 });
 
 // ---------------------------------------------------------------- text

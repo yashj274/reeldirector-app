@@ -10,7 +10,7 @@ import { useFonts } from 'expo-font';
 import { api } from '@/src/api';
 import { syncClipEndsToBeats } from '@/src/beatSync';
 import {
-  addItem, appendClip, docDuration, duplicateItem, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem,
+  addItem, appendClip, docDuration, duplicateItem, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
@@ -18,7 +18,7 @@ import { initialEstimate } from '@/src/editor/exportEstimate';
 import { EDITOR_FONT_ASSETS } from '@/src/editor/fontAssets';
 import { ANIMATION_SECONDS } from '@/src/editor/textAnim';
 import { clampZoom } from '@/src/editor/timelineScale';
-import { jointHalf } from '@/src/editor/transitions';
+import { normalizeTransition } from '@/src/editor/transitions';
 import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind, Transition, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
@@ -26,23 +26,41 @@ import { ActionBar, EditorHeader, ToolBar, TransportBar, type ItemAction, type T
 import { ErrorText, Hint } from './editor/controls';
 import { Drawer } from './editor/Drawer';
 import { ExportSheet, type ExportProgress } from './editor/ExportSheet';
-import { PreviewStage } from './editor/PreviewStage';
+import { clipCss, PreviewStage } from './editor/PreviewStage';
 import { Timeline } from './editor/Timeline';
 import {
   AudioTool, BrollTool, CaptionsTool, ClipPicker, FilterTool, FormatTool, LooksTool, SpeedTool, TextAddTool, TextTool,
-  TransitionTool, VoiceTool, VolumeTool, type ProjectClip,
+  StabilizeTool, TransitionTool, VoiceTool, VolumeTool, type ProjectClip,
 } from './editor/tools';
 import { useEditDoc } from './editor/useEditDoc';
 import { useFrameGrab } from './editor/useFrameGrab';
 import { useReelPlayback, type PlayItem } from './editor/useReelPlayback';
+import { useWebReel, type WebPlayItem } from './editor/useWebReel';
 import { useTimelineAudio, type TimelineAudio } from './editor/useTimelineAudio';
 
 const DRAWER_HEIGHT = 300;
 
+// The web preview plays clips back to back with transitions on layered <video> elements;
+// native keeps expo-video. Chosen once per platform, so the hook order never changes.
+const usePreviewPlayback: (items: WebPlayItem[], volume: number, onError: () => void, fit: 'cover' | 'contain') => Omit<ReturnType<typeof useWebReel>, 'player' | 'attachStage'> & { player: import('expo-video').VideoPlayer | null; attachStage?: (node: any) => void } =
+  Platform.OS === 'web'
+    ? useWebReel
+    : (items, volume, onError) => useReelPlayback(useMemo(() => cutAtOverlaps(items), [items]), volume, onError);
+
+/** Native preview has no layered transitions yet: each clip simply cuts where the next one starts. */
+function cutAtOverlaps(items: WebPlayItem[]): PlayItem[] {
+  return items.map((item, index) => {
+    const next = items[index + 1];
+    if (!next || next.start >= item.start + item.duration) return item;
+    const duration = Math.max(0.05, next.start - item.start);
+    return { ...item, duration, outPoint: item.inPoint + duration * (item.speed || 1) };
+  });
+}
+
 const TOOL_TITLES: Record<ToolName, string> = {
   audio: 'Music', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'B-roll', looks: 'Looks & AI cut',
   format: 'Format', addClip: 'Add a clip', speed: 'Speed', volume: 'Volume', filter: 'Filter & adjust', replace: 'Replace', editText: 'Edit text',
-  transition: 'Transition', export: 'Export',
+  transition: 'Transitions', stabilize: 'Stabilize', export: 'Export',
 };
 
 function shotOf(clip: any, fallback: number) {
@@ -87,17 +105,20 @@ export default function EditorScreen() {
 
   const main = useMemo(() => (doc ? mainItems(doc) : []), [doc]);
   const duration = doc ? docDuration(doc) : 0;
-  const playItems: PlayItem[] = useMemo(() => main.map((item) => ({
-    id: item.id, uri: clipFor(item)?.video_url || null, inPoint: item.inPoint, outPoint: item.outPoint,
-    speed: item.speed, volume: item.volume ?? 1, start: item.start, duration: item.duration,
-  })), [main, clipFor]);
+  const playItems: WebPlayItem[] = useMemo(() => main.map((item, index): WebPlayItem => {
+    const base: PlayItem = {
+      id: item.id, uri: clipFor(item)?.video_url || null, inPoint: item.inPoint, outPoint: item.outPoint,
+      speed: item.speed, volume: item.volume ?? 1, start: item.start, duration: item.duration,
+    };
+    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '' };
+  }), [main, clipFor, doc]);
 
   const refreshMedia = useCallback(() => {
     if (Date.now() - lastRefresh.current < 20_000) { setToolError('This clip could not load. Check your connection and try again.'); return; }
     lastRefresh.current = Date.now();
     void editor.refreshProject().catch(() => setToolError('This clip could not load. Check your connection and try again.'));
   }, [editor]);
-  const playback = useReelPlayback(playItems, doc?.meta?.clipVolume ?? 0.8, refreshMedia);
+  const playback = usePreviewPlayback(playItems, doc?.meta?.clipVolume ?? 0.8, refreshMedia, doc?.meta?.fitMode === 'fit' ? 'contain' : 'cover');
   const activeItem = main[playback.activeIndex] || null;
   const selected = doc ? findItem(doc, selectedId)?.item || null : null;
 
@@ -155,12 +176,21 @@ export default function EditorScreen() {
 
   const select = useCallback((itemId: string | null) => {
     setSelectedId(itemId);
-    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition'].includes(current) ? null : current));
+    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize'].includes(current) ? null : current));
     if (itemId) Haptics.selectionAsync().catch(() => {});
   }, []);
 
   const openTool = (name: ToolName) => { setToolError(''); setTool(name); };
   const closeTool = () => { setTool(null); setToolError(''); };
+  /** The Transitions button: open the cut nearest the playhead (Tap a cut on the timeline to pick another). */
+  const openTransitions = () => {
+    const now = playback.getTime();
+    const nearest = main.slice(1).reduce<VideoItem | null>((best, item) =>
+      (!best || Math.abs(item.start - now) < Math.abs(best.start - now) ? item : best), null);
+    if (nearest) { setJointId(nearest.id); playback.seek(Math.max(0, nearest.start - 0.05)); }
+    select(null);
+    openTool('transition');
+  };
 
   const saveBeforeLeaving = async () => { await editor.save(); };
 
@@ -447,6 +477,19 @@ export default function EditorScreen() {
     const music = audio.find((item) => item.role === 'music') || null;
     const voice = audio.find((item) => item.role === 'voiceover') || null;
     switch (tool) {
+      case 'stabilize': {
+        const clip: any = selected?.type === 'video' ? clipFor(selected) : null;
+        if (!clip?.clip_id) return <Hint>Select a clip on the timeline to stabilize it.</Hint>;
+        return (
+          <StabilizeTool on={!!clip.stabilized} busy={busy === 'stabilize'} error={toolError}
+            onChange={(on) => void run('stabilize', async () => {
+              playback.pause();
+              await api.setClipStabilized(id!, clip.clip_id, on);
+              await editor.refreshProject();
+              setNotice(on ? 'Clip stabilized.' : 'Showing the original take.');
+            })} />
+        );
+      }
       case 'speed': return selected?.type === 'video' ? <SpeedTool item={selected} onSpeed={(speed) => edit(setSpeed(doc, selected.id, speed))} /> : null;
       case 'volume': return selected && (selected.type === 'video' || selected.type === 'audio') ? (
         <VolumeTool item={selected} onStart={checkpoint} onVolume={(volume) => commit(setVolume(doc, selected.id, volume), false)}
@@ -502,10 +545,11 @@ export default function EditorScreen() {
         const change = (value: Transition, history = true) => commit(setTransition(doc, after.id, value), history);
         return (
           <TransitionTool
-            value={after.transitionIn} maxDuration={jointHalf(99, before.duration, after.duration)} jointLabel={`Between clip ${index} and clip ${index + 1}`}
+            value={after.transitionIn} maxDuration={Math.min(before.duration, after.duration) / 2} jointLabel={`Between clip ${index} and clip ${index + 1}`}
+            fromFrame={clipFor(before)?.frame_url} toFrame={clipFor(after)?.frame_url}
             onStart={checkpoint} onChange={(value, history) => { playback.pause(); change(value, history); }}
             onApplyAll={() => { if (after.transitionIn) { edit(setAllTransitions(doc, after.transitionIn)); setNotice('The same transition now plays at every cut.'); } }}
-            onPreview={() => playRange(after.start - 1.2, after.start + 1.2)}
+            onPreview={() => playRange(after.start - 0.9, after.start + overlapBefore(main, index) + 0.9)}
           />
         );
       }
@@ -547,7 +591,7 @@ export default function EditorScreen() {
         }}>
           {doc && stageSize.height > 0 ? (
             <PreviewStage
-              doc={doc} width={stageSize.width} height={stageSize.height} player={playback.player} activeItem={activeItem}
+              doc={doc} width={stageSize.width} height={stageSize.height} player={playback.player} attachStage={playback.attachStage} activeItem={activeItem}
               clipFor={clipFor} time={playback.time} position={playback.position} playing={playback.playing} waiting={playback.waiting}
               fontsLoaded={fontsLoaded} selectedId={selectedId}
               onSelect={(itemId) => { select(itemId); setTool('editText'); }}
@@ -592,7 +636,7 @@ export default function EditorScreen() {
               {selected ? (
                 <ActionBar item={selected} hint={selectionHint} onAction={onAction} onClose={() => select(null)} />
               ) : (
-                <ToolBar onOpen={(name) => (name === 'text' ? addText() : openTool(name))} />
+                <ToolBar onOpen={(name) => (name === 'text' ? addText() : name === 'transition' ? openTransitions() : openTool(name))} />
               )}
             </>
           )}

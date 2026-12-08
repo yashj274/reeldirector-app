@@ -1,129 +1,199 @@
 // Transitions between clips on the main track. No React imports: tests run this in Node.
 //
-// A transition with duration d at the joint between clips A and B plays over the
-// last d/2 of A and the first d/2 of B. Clips never overlap, so adding one does not
-// change the reel's length or move text, B-roll or music. The export renderer
-// (backend/render_transitions.py) applies the same curves to each clip, so keep the
-// constants and formulas in this file and that one identical.
+// Like CapCut and Instagram Edits, a transition OVERLAPS the two clips: the next clip
+// starts `d` seconds before the previous one ends, both are on screen while the
+// transition plays, and the reel gets `d` seconds shorter.
+//
+// Each transition is a pure function of progress p (0 → 1 across the overlap) that
+// says how to draw the outgoing layer A (underneath) and the incoming layer B (on
+// top), plus an optional colour wash over both. The preview applies these values
+// with CSS; the export (backend/render_transitions.py) draws exactly the same maths
+// with OpenCV. Keep the two files identical: a test compares them value by value.
+
 import type { Transition, TransitionType } from './types';
 
-export const TRANSITIONS: [TransitionType | 'none', string][] = [
-  ['none', 'Cut'], ['fade', 'Fade'], ['slide', 'Slide'], ['zoom', 'Zoom'], ['whip', 'Whip'],
+/** How one layer is drawn. Positions are fractions of the frame (x of the width, y of the height). */
+export type LayerFx = {
+  opacity: number;
+  x: number; y: number;
+  sx: number; sy: number;
+  rot: number;       // degrees, clockwise
+  blur: number;      // gaussian standard deviation as a fraction of the frame width
+  bright: number;    // brightness multiplier (1 = unchanged)
+};
+export type Mask =
+  | { kind: 'none' }
+  | { kind: 'wipe'; from: 'left' | 'right' | 'up' | 'down'; amount: number } // share of the frame B covers
+  | { kind: 'circle'; amount: number };                                       // radius as a share of half the diagonal
+export type TransitionFrame = { a: LayerFx; b: LayerFx; mask: Mask; wash: { color: 'black' | 'white'; alpha: number } | null };
+
+export type TransitionInfo = { id: TransitionType; label: string; category: TransitionCategory; seconds: number; icon: string };
+export type TransitionCategory = 'Basic' | 'Camera' | 'Slide' | 'Shape' | 'Stretch';
+
+export const TRANSITION_LIBRARY: TransitionInfo[] = [
+  { id: 'dissolve', label: 'Dissolve', category: 'Basic', seconds: 0.6, icon: 'contrast-outline' },
+  { id: 'black', label: 'Black fade', category: 'Basic', seconds: 0.7, icon: 'moon-outline' },
+  { id: 'white', label: 'White fade', category: 'Basic', seconds: 0.6, icon: 'sunny-outline' },
+  { id: 'flash', label: 'Flash', category: 'Basic', seconds: 0.4, icon: 'flash-outline' },
+  { id: 'blur', label: 'Blur', category: 'Basic', seconds: 0.6, icon: 'water-outline' },
+  { id: 'pull_in', label: 'Pull in', category: 'Camera', seconds: 0.5, icon: 'enter-outline' },
+  { id: 'pull_out', label: 'Pull out', category: 'Camera', seconds: 0.5, icon: 'exit-outline' },
+  { id: 'spin', label: 'Spin', category: 'Camera', seconds: 0.5, icon: 'sync-outline' },
+  { id: 'whip_left', label: 'Whip left', category: 'Camera', seconds: 0.35, icon: 'play-back-outline' },
+  { id: 'whip_right', label: 'Whip right', category: 'Camera', seconds: 0.35, icon: 'play-forward-outline' },
+  { id: 'shake', label: 'Shake', category: 'Camera', seconds: 0.5, icon: 'pulse-outline' },
+  { id: 'push_left', label: 'Push left', category: 'Slide', seconds: 0.45, icon: 'arrow-back-outline' },
+  { id: 'push_right', label: 'Push right', category: 'Slide', seconds: 0.45, icon: 'arrow-forward-outline' },
+  { id: 'push_up', label: 'Push up', category: 'Slide', seconds: 0.45, icon: 'arrow-up-outline' },
+  { id: 'push_down', label: 'Push down', category: 'Slide', seconds: 0.45, icon: 'arrow-down-outline' },
+  { id: 'wipe_left', label: 'Wipe left', category: 'Slide', seconds: 0.5, icon: 'chevron-back-outline' },
+  { id: 'wipe_right', label: 'Wipe right', category: 'Slide', seconds: 0.5, icon: 'chevron-forward-outline' },
+  { id: 'circle', label: 'Circle', category: 'Shape', seconds: 0.6, icon: 'radio-button-on-outline' },
+  { id: 'stretch_v', label: 'Vertical stretch', category: 'Stretch', seconds: 0.45, icon: 'resize-outline' },
+  { id: 'stretch_h', label: 'Horizontal stretch', category: 'Stretch', seconds: 0.45, icon: 'swap-horizontal-outline' },
 ];
-export const TRANSITION_TYPES: TransitionType[] = ['fade', 'slide', 'zoom', 'whip'];
-export const DEFAULT_TRANSITION_SECONDS: Record<TransitionType, number> = { fade: 0.6, slide: 0.5, zoom: 0.5, whip: 0.3 };
+export const TRANSITION_CATEGORIES: TransitionCategory[] = ['Basic', 'Camera', 'Slide', 'Shape', 'Stretch'];
+export const TRANSITION_TYPES: TransitionType[] = TRANSITION_LIBRARY.map((item) => item.id);
 export const MIN_TRANSITION = 0.2;
-export const MAX_TRANSITION = 1.2;
-/** Zoom: the frame is scaled up by this much at the cut. */
-export const ZOOM_AMOUNT = 0.4;
-/** Whip: gaussian blur (standard deviation) while the transition runs, as a fraction of the frame width. */
-export const WHIP_BLUR = 0.012;
+export const MAX_TRANSITION = 1.5;
 
-export type Side = { type: TransitionType; half: number };
-export type ClipTransition = { in: Side | null; out: Side | null };
-export type FrameState = { opacity: number; dx: number; scale: number; blur: number };
-export const IDENTITY: FrameState = { opacity: 1, dx: 0, scale: 1, blur: 0 };
+/** Older projects used these names; they open as the closest new transition. */
+const LEGACY: Record<string, TransitionType> = { fade: 'dissolve', slide: 'push_left', zoom: 'pull_in', whip: 'whip_left' };
 
-const round = (value: number) => Math.round(value * 1000) / 1000;
+export function transitionInfo(type: string | undefined): TransitionInfo | undefined {
+  const id = (type && LEGACY[type]) || type;
+  return TRANSITION_LIBRARY.find((item) => item.id === id);
+}
+
+const round = (value: number) => Math.round(value * 10000) / 10000;
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
+/** A usable transition (new or legacy name, positive length), normalised to the new names. */
+export function normalizeTransition(value: Transition | undefined | null): { type: TransitionType; duration: number } | null {
+  if (!value || value.type === 'none') return null;
+  const info = transitionInfo(value.type);
+  const duration = Number((value as any).duration);
+  if (!info || !Number.isFinite(duration) || duration <= 0) return null;
+  return { type: info.id, duration: Math.min(MAX_TRANSITION, Math.max(MIN_TRANSITION, duration)) };
+}
 export function isTransition(value: Transition | undefined): value is { type: TransitionType; duration: number } {
-  return !!value && value.type !== 'none' && TRANSITION_TYPES.includes(value.type as TransitionType)
-    && Number.isFinite((value as any).duration) && (value as any).duration > 0;
-}
-
-/** Half of a joint's transition, limited so it never takes more than half of either clip. */
-export function jointHalf(duration: number, before: number, after: number) {
-  return round(Math.max(0, Math.min(duration / 2, before / 2, after / 2)));
-}
-
-/** For each clip: the transition it starts with and the one it ends with. */
-export function clipTransitions(items: { duration: number; transitionIn?: Transition }[]): ClipTransition[] {
-  const result: ClipTransition[] = items.map(() => ({ in: null, out: null }));
-  items.forEach((item, index) => {
-    const joint = item.transitionIn;
-    if (!index || !isTransition(joint)) return;
-    const half = jointHalf(joint.duration, items[index - 1].duration, item.duration);
-    if (half < 0.02) return;
-    result[index].in = { type: joint.type, half };
-    result[index - 1].out = { type: joint.type, half };
-  });
-  return result;
+  return normalizeTransition(value) !== null;
 }
 
 /**
- * How a clip looks part-way through one side of a transition. `progress` runs
- * 0 → 1: for 'in' from the clip's first frame to the end of the transition, for
- * 'out' from the start of the transition to the clip's last frame.
- * dx is a fraction of the frame width (content moves left as dx goes negative).
+ * The overlap actually used at a joint: the requested length, but never more than
+ * half of either clip, so a clip with transitions at both ends still shows itself.
  */
-export function sideState(type: TransitionType, side: 'in' | 'out', progress: number): FrameState {
+export function jointOverlap(duration: number, before: number, after: number) {
+  return round(Math.max(0, Math.min(duration, before / 2, after / 2)));
+}
+
+// ------------------------------------------------------------------ easing
+
+/** easeInOutCubic: slow start, fast middle, slow end. */
+export function ease(p: number) {
+  const t = clamp01(p);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+/** 0 → 1 → 0 bump peaking in the middle. */
+function bump(p: number) {
+  return Math.sin(Math.PI * clamp01(p));
+}
+/** 0 before `from`, 1 after `to`, eased in between. */
+function window01(p: number, from: number, to: number) {
+  return ease((clamp01(p) - from) / (to - from));
+}
+
+export const NONE: LayerFx = { opacity: 1, x: 0, y: 0, sx: 1, sy: 1, rot: 0, blur: 0, bright: 1 };
+const fx = (patch: Partial<LayerFx>): LayerFx => ({ ...NONE, ...patch });
+const frame = (a: Partial<LayerFx>, b: Partial<LayerFx>, extra: Partial<TransitionFrame> = {}): TransitionFrame => ({
+  a: fx(a), b: fx(b), mask: { kind: 'none' }, wash: null, ...extra,
+});
+
+/** How the two layers look at progress p (0 → 1) through a transition. */
+export function transitionFrame(type: TransitionType, progress: number): TransitionFrame {
   const p = clamp01(progress);
-  if (type === 'fade') return { ...IDENTITY, opacity: side === 'in' ? p : 1 - p };
-  if (type === 'zoom') return { ...IDENTITY, scale: 1 + ZOOM_AMOUNT * (side === 'in' ? (1 - p) ** 2 : p ** 2) };
-  // slide and whip: the outgoing clip accelerates off to the left, the incoming one decelerates in from the right.
-  const dx = side === 'in' ? (1 - p) ** 2 : -(p ** 2);
-  return { ...IDENTITY, dx, blur: type === 'whip' ? WHIP_BLUR : 0 };
-}
-
-/** The state of clip `index` at `local` seconds into it. */
-export function clipStateAt(transitions: ClipTransition[], durations: number[], index: number, local: number): FrameState {
-  const own = transitions[index];
-  const duration = durations[index];
-  if (!own) return IDENTITY;
-  if (own.in && local < own.in.half) return sideState(own.in.type, 'in', local / own.in.half);
-  if (own.out && local >= duration - own.out.half) return sideState(own.out.type, 'out', (local - (duration - own.out.half)) / own.out.half);
-  return IDENTITY;
-}
-
-/**
- * Keyframes over the whole timeline, for driving the preview from the playhead
- * position with linear interpolation. Every transition window is sampled finely
- * enough that the eased curves look smooth.
- */
-export function transitionKeyframes(items: { start: number; duration: number; transitionIn?: Transition }[], samples = 10) {
-  const transitions = clipTransitions(items);
-  const durations = items.map((item) => item.duration);
-  const frames: { t: number; state: FrameState }[] = [];
-  const EPS = 1e-4;
-  const add = (t: number, state: FrameState) => {
-    const last = frames[frames.length - 1];
-    if (last && t <= last.t) t = last.t + EPS / 10;
-    frames.push({ t, state });
-  };
-  items.forEach((item, index) => {
-    const own = transitions[index];
-    if (own.in) {
-      add(item.start, sideState(own.in.type, 'in', 0));
-      for (let step = 1; step <= samples; step += 1) {
-        const local = own.in.half * step / samples;
-        add(item.start + local, clipStateAt(transitions, durations, index, Math.min(local, own.in.half - EPS / 2)));
-      }
-      add(item.start + own.in.half, IDENTITY);
+  const e = ease(p);
+  const late = p >= 0.5; // hard switch at the middle for effects that hide the cut
+  switch (type) {
+    case 'dissolve':
+      return frame({}, { opacity: e });
+    case 'black':
+    case 'white':
+      return frame({}, { opacity: late ? 1 : 0 }, { wash: { color: type, alpha: round(ease(1 - Math.abs(2 * p - 1))) } });
+    case 'flash': {
+      const glow = Math.pow(1 - Math.abs(2 * p - 1), 1.6);
+      return frame({ bright: round(1 + 1.4 * glow) }, { opacity: late ? 1 : 0, bright: round(1 + 1.4 * glow) },
+        { wash: { color: 'white', alpha: round(0.85 * glow) } });
     }
-    if (own.out) {
-      const from = item.duration - own.out.half;
-      add(item.start + from, IDENTITY);
-      add(item.start + from + EPS, sideState(own.out.type, 'out', EPS / own.out.half));
-      for (let step = 1; step <= samples; step += 1) {
-        const local = from + own.out.half * step / samples - (step === samples ? EPS : 0);
-        add(item.start + local, sideState(own.out.type, 'out', (local - from) / own.out.half));
-      }
+    case 'blur':
+      return frame({ blur: round(0.035 * window01(p, 0, 0.6)) }, { opacity: window01(p, 0.25, 0.75), blur: round(0.035 * (1 - window01(p, 0.4, 1))) });
+    case 'pull_in':
+      return frame({ sx: round(1 + 0.6 * e), sy: round(1 + 0.6 * e), blur: round(0.03 * bump(p)) },
+        { opacity: window01(p, 0.3, 0.7), sx: round(1.6 - 0.6 * e), sy: round(1.6 - 0.6 * e), blur: round(0.03 * bump(p)) });
+    case 'pull_out':
+      return frame({ sx: round(1 - 0.3 * e), sy: round(1 - 0.3 * e), blur: round(0.02 * bump(p)) },
+        { opacity: window01(p, 0.3, 0.7), sx: round(1.45 - 0.45 * e), sy: round(1.45 - 0.45 * e), blur: round(0.02 * bump(p)) });
+    case 'spin': {
+      const zoom = round(1 + 0.35 * bump(p));
+      return frame({ rot: round(180 * e), sx: zoom, sy: zoom, blur: round(0.025 * bump(p)) },
+        { opacity: late ? 1 : 0, rot: round(-180 * (1 - e)), sx: zoom, sy: zoom, blur: round(0.025 * bump(p)) });
     }
-  });
-  if (!frames.length) return null;
-  if (frames[0].t > 0) frames.unshift({ t: 0, state: IDENTITY });
-  frames.push({ t: frames[frames.length - 1].t + 1, state: IDENTITY });
-  return {
-    input: frames.map((frame) => frame.t),
-    opacity: frames.map((frame) => frame.state.opacity),
-    dx: frames.map((frame) => frame.state.dx),
-    scale: frames.map((frame) => frame.state.scale),
-    blur: frames.map((frame) => frame.state.blur),
-  };
+    case 'whip_left':
+    case 'whip_right': {
+      const dir = type === 'whip_left' ? -1 : 1;
+      return frame({ x: round(dir * e), blur: round(0.04 * bump(p)) }, { x: round(-dir * (1 - e)), blur: round(0.04 * bump(p)) });
+    }
+    case 'shake': {
+      const amount = bump(p);
+      const zoom = round(1 + 0.12 * amount);
+      const jx = round(0.045 * amount * Math.sin(2 * Math.PI * 6 * p));
+      const jy = round(0.03 * amount * Math.cos(2 * Math.PI * 4.5 * p));
+      return frame({ x: jx, y: jy, sx: zoom, sy: zoom, blur: round(0.01 * amount) },
+        { opacity: late ? 1 : 0, x: jx, y: jy, sx: zoom, sy: zoom, blur: round(0.01 * amount) });
+    }
+    case 'push_left': return frame({ x: round(-e) }, { x: round(1 - e) });
+    case 'push_right': return frame({ x: round(e) }, { x: round(e - 1) });
+    case 'push_up': return frame({ y: round(-e) }, { y: round(1 - e) });
+    case 'push_down': return frame({ y: round(e) }, { y: round(e - 1) });
+    case 'wipe_left': return frame({}, {}, { mask: { kind: 'wipe', from: 'right', amount: round(e) } });
+    case 'wipe_right': return frame({}, {}, { mask: { kind: 'wipe', from: 'left', amount: round(e) } });
+    case 'circle': return frame({}, {}, { mask: { kind: 'circle', amount: round(e) } });
+    case 'stretch_v':
+      return frame({ sy: round(1 + 2 * e), blur: round(0.015 * bump(p)) },
+        { opacity: window01(p, 0.3, 0.7), sy: round(3 - 2 * e), blur: round(0.015 * bump(p)) });
+    case 'stretch_h':
+      return frame({ sx: round(1 + 2 * e), blur: round(0.015 * bump(p)) },
+        { opacity: window01(p, 0.3, 0.7), sx: round(3 - 2 * e), blur: round(0.015 * bump(p)) });
+    default:
+      return frame({}, { opacity: e });
+  }
 }
 
-/** The export request's description of a clip's incoming transition. */
+/** The export request's description of a clip's incoming transition (new names only). */
 export function transitionPayload(value: Transition | undefined) {
-  return isTransition(value) ? { type: value.type, duration: round(value.duration) } : null;
+  const clean = normalizeTransition(value);
+  return clean ? { type: clean.type, duration: round(clean.duration) } : null;
+}
+
+// ------------------------------------------------------------------ CSS (web preview)
+
+/** CSS for one layer. `look` is the clip's colour filter, applied before the transition's blur. */
+export function layerCss(layer: LayerFx, width: number, height: number, look = '') {
+  const transform = `translate(${(layer.x * width).toFixed(2)}px, ${(layer.y * height).toFixed(2)}px) rotate(${layer.rot.toFixed(2)}deg) scale(${layer.sx.toFixed(4)}, ${layer.sy.toFixed(4)})`;
+  const filters = [look, layer.blur > 0 ? `blur(${(layer.blur * width).toFixed(2)}px)` : '', layer.bright !== 1 ? `brightness(${layer.bright.toFixed(3)})` : '']
+    .filter(Boolean).join(' ');
+  return { transform, filter: filters || 'none', opacity: String(Math.max(0, Math.min(1, layer.opacity))) };
+}
+
+export function maskCss(mask: Mask, width: number, height: number) {
+  if (mask.kind === 'wipe') {
+    const hidden = `${((1 - mask.amount) * 100).toFixed(2)}%`;
+    if (mask.from === 'left') return `inset(0 ${hidden} 0 0)`;
+    if (mask.from === 'right') return `inset(0 0 0 ${hidden})`;
+    if (mask.from === 'up') return `inset(0 0 ${hidden} 0)`;
+    return `inset(${hidden} 0 0 0)`;
+  }
+  if (mask.kind === 'circle') return `circle(${(mask.amount * Math.hypot(width, height) / 2).toFixed(2)}px at 50% 50%)`;
+  return 'none';
 }

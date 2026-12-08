@@ -965,6 +965,13 @@ export default function DirectorCamera() {
           updateReview(take.token, { saving: false });
         }
         storeTakeQuality(take);
+        // The browser camera cannot use the phone's own stabilizer, so steady the take on
+        // the server in the background. The original is kept; the editor can switch back.
+        if (Platform.OS === 'web') {
+          void api.stabilizeClip(id, saved.clip_id)
+            .then((updated) => { if (updated && reviewTake.current === take) setProject(updated); })
+            .catch((error) => console.warn('Could not stabilize the clip:', error));
+        }
         return saved;
       })
       .catch((error: any): null => {
