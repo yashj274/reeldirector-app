@@ -464,6 +464,30 @@ async function currentUser() {
   return session.user;
 }
 
+/** The storage path of a project's cover frame: the first kept clip, in shot order. */
+export function coverFramePath(project: any): string | null {
+  const clips = (project?.clips || []).filter((clip: any) => clip?.frame_storage_path);
+  if (!clips.length) return null;
+  clips.sort((a: any, b: any) => (Number(a.shot_index) || 0) - (Number(b.shot_index) || 0));
+  return clips[0].frame_storage_path;
+}
+
+/**
+ * Give each project a thumbnail from its own footage. Older exports stored a stock template
+ * photo as the thumbnail, which looked like someone else's reel, so those are never shown.
+ */
+async function attachCoverFrames(projects: any[]) {
+  const paths = projects.map(coverFramePath).filter((path): path is string => !!path);
+  let urls = new Map<string, string>();
+  if (paths.length) {
+    try { urls = await signMediaPaths(paths); } catch { /* fall back to the placeholder icon */ }
+  }
+  return projects.map((project) => {
+    const path = coverFramePath(project);
+    return { ...project, thumbnail_url: (path && urls.get(path)) || null };
+  });
+}
+
 async function signMediaPaths(paths: string[]) {
   const now = Date.now();
   const urls = new Map<string, string>();
@@ -874,10 +898,10 @@ export const api = {
       }
       void AsyncStorage.setItem(`${PROJECT_LIST_PREFIX}${user.id}`,
         JSON.stringify(projects.slice(0, MAX_CACHED_PROJECTS).map((project: any) => project.id))).catch(() => {});
-      return projects;
+      return attachCoverFrames(projects);
     } catch (error) {
       const local = await cachedProjects(user.id);
-      if (local.length) return local.slice(0, Math.max(1, Math.min(200, Math.floor(limit))));
+      if (local.length) return local.slice(0, Math.max(1, Math.min(200, Math.floor(limit)))).map((project: any) => ({ ...project, thumbnail_url: null }));
       throw friendlyServiceError(error);
     }
   },
@@ -887,7 +911,8 @@ export const api = {
       const user = await currentUser();
       const ids = JSON.parse(await AsyncStorage.getItem(`${PROJECT_LIST_PREFIX}${user.id}`) || '[]') as string[];
       const entries = await Promise.all(ids.slice(0, limit).map((id) => readCachedProject(user.id, id)));
-      return entries.flatMap((entry) => entry ? [entry.project] : []);
+      // Instant first paint from this device: no network, so show placeholders, never a stock photo.
+      return entries.flatMap((entry) => entry ? [{ ...entry.project, thumbnail_url: null }] : []);
     } catch {
       return [];
     }
