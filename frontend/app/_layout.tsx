@@ -2,16 +2,18 @@ import { Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { LogBox, Platform, StatusBar, View } from 'react-native';
 
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { api } from '@/src/api';
+import { useAppFonts } from '@/src/appFonts';
+import { ServerWakeBanner } from '@/src/ServerWakeBanner';
+import { AuthGateCover, useAuthGate } from '@/src/AuthGate';
+import { theme } from '@/src/theme';
+
 // Bumped when a deploy must force browsers onto a new entry bundle. Expo can keep
 // the entry file's name while its contents change (e.g. new lazy-chunk names), so
 // changing this value guarantees a new entry filename after cache-policy fixes.
 const WEB_BUILD_TAG = '2026-12-07-entry-cache-fix';
 if (typeof globalThis !== 'undefined') (globalThis as any).__REELDIRECTOR_BUILD__ = WEB_BUILD_TAG;
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { api } from '@/src/api';
-import { useAppFonts } from '@/src/appFonts';
-import { ServerWakeBanner } from '@/src/ServerWakeBanner';
-import { theme } from '@/src/theme';
 
 LogBox.ignoreAllLogs(true);
 
@@ -22,6 +24,7 @@ export default function RootLayout() {
   // Native text does not restyle itself when a font arrives later, so hold the
   // first paint briefly (bounded by a timeout) until the UI fonts are ready.
   const fontsReady = useAppFonts();
+  const { blocking } = useAuthGate();
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.color.surface }}>
@@ -38,6 +41,7 @@ export default function RootLayout() {
             }}
           />
         ) : null}
+        {blocking && <AuthGateCover />}
         </View>
         <ServerWakeBanner />
       </SafeAreaProvider>

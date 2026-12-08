@@ -2033,6 +2033,8 @@ UI_TRANSLATION_SOURCE = {
     "example_product_text": "A 15-second launch reel for our new product: close-up details, how it works, and a clear call to buy.",
     "example_gym": "Gym hype",
     "example_gym_text": "A fast, high-energy gym reel of my workout: heavy lifts, sweat, and a strong finish.",
+    "continue_with_google": "Continue with Google", "continue_with_apple": "Continue with Apple", "or_use_email": "or use email",
+    "social_sign_in_failed": "Sign-in did not finish. Please try again.",
 }
 UI_TRANSLATION_CACHE: Dict[str, Dict[str, str]] = {"en": dict(UI_TRANSLATION_SOURCE)}
 

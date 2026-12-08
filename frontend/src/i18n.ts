@@ -108,6 +108,8 @@ const STRINGS: Record<string, Record<string, string>> = {
     example_wedding: 'Wedding highlights', example_wedding_text: 'Highlight reel of my sister\'s wedding: getting ready in the morning, the first dance and the emotional goodbye at night.',
     example_product: 'Product launch', example_product_text: 'A 15-second launch reel for our new product: close-up details, how it works, and a clear call to buy.',
     example_gym: 'Gym hype', example_gym_text: 'A fast, high-energy gym reel of my workout: heavy lifts, sweat, and a strong finish.',
+    continue_with_google: 'Continue with Google', continue_with_apple: 'Continue with Apple', or_use_email: 'or use email',
+    social_sign_in_failed: 'Sign-in did not finish. Please try again.',
     share_now: 'Share now', preparing_video: 'Preparing…', share_ready_title: 'Your video is ready to share',
     share_ready_body: 'Tap Share once more to post it to Instagram, TikTok, WhatsApp or anywhere else.',
     share_unsupported_title: 'Video saved', share_unsupported_body: 'This browser cannot share video files, so the reel was downloaded instead. Upload it from your device, or open the app on your phone to share it directly.',
@@ -311,7 +313,7 @@ const notify = () => listeners.forEach((listener) => listener());
 const fallbackBackend = (Constants.expoConfig?.extra?.backendUrl || '').replace(/\/+$/, '');
 const translationRequests = new Map<string, Promise<void>>();
 const translationAttempts = new Set<string>();
-const TRANSLATION_CACHE_VERSION = 8;
+const TRANSLATION_CACHE_VERSION = 9;
 /** Whether the chosen language's labels are being fetched (first use can take a little while). */
 export type TranslationStatus = 'ready' | 'loading' | 'failed';
 let translationStatus: TranslationStatus = 'ready';
