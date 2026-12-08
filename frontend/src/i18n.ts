@@ -110,6 +110,7 @@ const STRINGS: Record<string, Record<string, string>> = {
     make_first_reel: 'Make your first reel', no_projects_title: 'No reels yet', no_projects_sub: 'Describe an idea and the AI director plans every shot for you.',
     film_this_shot: 'Film this shot', preview_edit_clip: 'Preview and edit this clip', rescan_location: 'Rescan location',
     continue_shooting_n: 'Continue: film shot {n}', edit_with_n_clips: 'Edit with {n} clips', show_more: 'Show more', show_less: 'Show less', edit_shots: 'Edit shots',
+    allow_microphone: 'Allow the microphone in your browser to record with sound',
     countdown_3s: '3s timer', countdown_hint: 'Get ready… tap the button to cancel', start_recording: 'Start recording', stop_recording: 'Stop recording', cancel_countdown: 'Cancel countdown',
     continue_your_reel: 'Continue your reel', continue_next_plan: 'Next: plan your shots', continue_next_edit: 'All shots done. Next: edit and export',
     continue_next_shoot: '{done} of {total} shots filmed. Keep going!',
