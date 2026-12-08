@@ -4,6 +4,25 @@ import { Platform } from 'react-native';
 import { BrandLoader } from '@/src/BrandLoader';
 
 const RELOAD_KEY = 'reeldirector-chunk-reload-at';
+const loaders: (() => Promise<unknown>)[] = [];
+
+/**
+ * After the app has opened, download every screen's code in the background (one at a
+ * time, when the browser is idle), so opening New Reel, the camera or the editor later
+ * shows the screen at once instead of a loader.
+ */
+export function prefetchScreens() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  const idle = (callback: () => void) => ((window as any).requestIdleCallback
+    ? (window as any).requestIdleCallback(callback, { timeout: 3000 }) : setTimeout(callback, 300));
+  const queue = [...loaders];
+  const next = () => {
+    const load = queue.shift();
+    if (!load) return;
+    load().catch(() => { /* fetched again on demand */ }).finally(() => idle(next));
+  };
+  setTimeout(() => idle(next), 1200);
+}
 
 /**
  * Load a screen chunk, retrying once. If it still fails on web, the app was
@@ -36,7 +55,10 @@ async function loadWithRecovery(load: () => Promise<{ default: ComponentType<any
  * chunk, downloaded only when the user opens that screen.
  */
 export function lazyScreen(load: () => Promise<{ default: ComponentType<any> }>) {
-  const Screen = lazy(() => loadWithRecovery(load));
+  let pending: Promise<{ default: ComponentType<any> }> | null = null;
+  const once = () => (pending ??= loadWithRecovery(load).catch((error) => { pending = null; throw error; }));
+  loaders.push(once);
+  const Screen = lazy(once);
   function LazyScreen(props: any) {
     return (
       <Suspense fallback={<BrandLoader testID="screen-loading" />}>

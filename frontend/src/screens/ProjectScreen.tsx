@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 import { showAlert } from '@/src/dialog';
+import { DirectorProgress } from '@/src/DirectorProgress';
 import { SkeletonScreen } from '@/src/Skeleton';
 import { labelFor, useT } from '@/src/i18n';
 import { shotProgress } from '@/src/shotFlow';
@@ -169,6 +170,7 @@ export default function ProjectDetail() {
   const cardWidth = deckWidth ? Math.round(Math.min(deckWidth - 36, 420)) : 0;
   return (
     <View style={styles.root} testID="project-detail-screen">
+      <DirectorProgress visible={generating || startingShooting} />
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
           <Pressable onPress={goBack} testID="project-back" accessibilityRole="button" accessibilityLabel="Go back">
