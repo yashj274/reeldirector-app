@@ -132,6 +132,15 @@ export default function EditorScreen() {
   const togglePlay = useCallback(() => { timelineAudio.unlock(); playback.toggle(); }, [playback, timelineAudio]);
   const playRange = useCallback((from: number, to: number) => { timelineAudio.unlock(); playback.playRange(Math.max(0, from), Math.min(duration, to)); }, [duration, playback, timelineAudio]);
 
+  // Preview a transition once the timeline has moved the clips together (choosing one changes the overlap).
+  const [previewJoint, setPreviewJoint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!previewJoint) return;
+    setPreviewJoint(null);
+    const index = main.findIndex((item) => item.id === previewJoint);
+    if (index > 0) playRange(main[index].start - 0.9, main[index].start + overlapBefore(main, index) + 0.9);
+  }, [previewJoint, main, playRange]);
+
   // Swatches show the frame under the playhead (the selected clip's first frame if the playhead is elsewhere).
   const swatchClip = tool === 'filter' && selected?.type === 'video' ? selected : tool === 'looks' ? activeItem : null;
   const swatchTime = swatchClip && doc ? (() => {
@@ -549,7 +558,7 @@ export default function EditorScreen() {
             fromFrame={clipFor(before)?.frame_url} toFrame={clipFor(after)?.frame_url}
             onStart={checkpoint} onChange={(value, history) => { playback.pause(); change(value, history); }}
             onApplyAll={() => { if (after.transitionIn) { edit(setAllTransitions(doc, after.transitionIn)); setNotice('The same transition now plays at every cut.'); } }}
-            onPreview={() => playRange(after.start - 0.9, after.start + overlapBefore(main, index) + 0.9)}
+            onPreview={() => setPreviewJoint(after.id)}
           />
         );
       }
