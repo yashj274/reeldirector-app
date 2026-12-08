@@ -377,6 +377,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
   const toggle = useCallback(() => (playingRef.current ? pause() : play()), [pause, play]);
 
   const seek = useCallback((value: number) => {
+    if (!Number.isFinite(value)) return; // never let a bad number stop the clock
     const t = clamp(value, 0, total());
     timeRef.current = t;
     anchor.current = { wall: performance.now(), t };

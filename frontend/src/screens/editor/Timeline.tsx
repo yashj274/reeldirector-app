@@ -79,6 +79,7 @@ export function Timeline(props: TimelineProps) {
   live.current = { props, pps, width };
   const drag = useRef<Drag>(null);
   const handleActive = useRef(false);
+  const rootRef = useRef<View>(null);
   const momentum = useRef(0);
 
   const main = getTrack(doc, 'main').items as VideoItem[];
@@ -271,15 +272,20 @@ export function Timeline(props: TimelineProps) {
   const ruler = useMemo(() => rulerTicks(duration, pps), [duration, pps]);
 
   return (
-    <View style={[styles.root, { height }, WEB_NO_BROWSER_GESTURES]} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} {...responder.panHandlers}>
+    <View ref={rootRef} style={[styles.root, { height }, WEB_NO_BROWSER_GESTURES]} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} {...responder.panHandlers}>
       <Animated.View style={[styles.content, { width: contentWidth, height, transform: [{ translateX }] }]}>
         <Pressable
           style={[styles.ruler, { width: contentWidth }]} accessibilityRole="adjustable" accessibilityLabel="Time ruler. Tap to jump the playhead here."
           onPress={(event) => {
-            const p = live.current.props;
-            const time = Math.max(0, Math.min(p.duration, pxToSeconds(event.nativeEvent.locationX, live.current.pps)));
-            p.onScrubStart();
-            p.onScrubEnd(time);
+            // The tap's distance from the white line, in seconds (locationX is unreliable on the web).
+            const pageX = Number(event.nativeEvent.pageX);
+            rootRef.current?.measureInWindow((x: number) => {
+              const { props: p, pps: scale, width: full } = live.current;
+              const time = p.getTime() + pxToSeconds(pageX - x - full / 2, scale);
+              if (!Number.isFinite(time)) return;
+              p.onScrubStart();
+              p.onScrubEnd(Math.max(0, Math.min(p.duration, time)));
+            });
           }}
         >
           {ruler.ticks.map((tick) => <View key={tick.time} style={[styles.tick, { left: tick.x }, tick.major ? styles.tickMajor : null]} />)}
