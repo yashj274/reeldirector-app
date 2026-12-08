@@ -406,3 +406,13 @@ class AccountDeletionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"deleted": True, "files_removed": 3})
         self.assertEqual(sorted(removed), sorted([f"{uid}/note.txt", f"{uid}/p1/a.mp4", f"{uid}/p1/clips/b.jpg"]))
         self.assertEqual(calls, ["delete:projects", f"user:{uid}"])
+
+
+class PlanSourceTests(unittest.TestCase):
+    def test_plan_comes_only_from_app_metadata(self):
+        import server
+        tampered = SimpleNamespace(app_metadata={}, user_metadata={"plan": "pro"})
+        self.assertEqual(server.account_plan(tampered), "free")
+        granted = SimpleNamespace(app_metadata={"plan": "Pro"}, user_metadata={})
+        self.assertEqual(server.account_plan(granted), "pro")
+        self.assertEqual(server.account_plan(SimpleNamespace(app_metadata={"plan": "unlimited"})), "free")

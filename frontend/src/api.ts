@@ -249,7 +249,8 @@ function profile(user: any) {
     name: metadata.name || metadata.full_name || 'Director',
     /** First name to greet by, or null: never a piece of the email address. */
     first_name: displayFirstName(user),
-    plan: metadata.plan || 'free',
+    // Server-controlled (app_metadata): users cannot change their own plan.
+    plan: user?.app_metadata?.plan || 'free',
     creator_skill_level: isCreatorSkillLevel(metadata.creator_skill_level) ? metadata.creator_skill_level : 'beginner',
   };
 }
@@ -808,7 +809,7 @@ export const api = {
       email,
       password,
       options: {
-        data: { name, full_name: name, plan: 'free', creator_skill_level: isCreatorSkillLevel(creatorSkillLevel) ? creatorSkillLevel : 'beginner' },
+        data: { name, full_name: name, creator_skill_level: isCreatorSkillLevel(creatorSkillLevel) ? creatorSkillLevel : 'beginner' },
         emailRedirectTo,
       },
     });
