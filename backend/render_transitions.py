@@ -24,7 +24,11 @@ TYPES = (
     "pull_in", "pull_out", "spin", "whip_left", "whip_right", "shake",
     "push_left", "push_right", "push_up", "push_down", "wipe_left", "wipe_right",
     "circle", "stretch_v", "stretch_h",
+    # Pro, drawn per pixel (render_fx.py)
+    "zoom_blur", "whip_blur", "spin_blur", "cube", "flip", "light_leak", "film_burn", "flare",
+    "rgb_split", "glitch", "vhs", "ripple", "swirl", "wave", "fisheye", "split", "feather", "clock", "diamond",
 )
+PRO_TYPES = TYPES[20:]
 LEGACY = {"fade": "dissolve", "slide": "push_left", "zoom": "pull_in", "whip": "whip_left"}
 MIN_SECONDS, MAX_SECONDS = 0.2, 1.5
 
@@ -206,6 +210,10 @@ def _mask(mask: Dict[str, Any], width: int, height: int):
 def composite(a_rgb, b_rgb, kind: str, progress: float, width: int, height: int):
     """The output frame (uint8 RGB) at progress p between frame a_rgb (clip A) and b_rgb (clip B)."""
     import numpy as np
+
+    if kind in PRO_TYPES:
+        import render_fx
+        return render_fx.composite(kind, a_rgb, b_rgb, progress)
 
     state = transition_frame(kind, progress)
     a_picture, a_cover = _draw_layer(a_rgb, state["a"], width, height)

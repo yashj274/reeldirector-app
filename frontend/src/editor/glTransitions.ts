@@ -1,0 +1,219 @@
+// Pro transitions drawn per pixel (zoom blur, glitch, 3D cube, light leaks, …).
+// No React imports: tests run this in Node.
+//
+// The preview runs these as WebGL fragment shaders (glRenderer.ts). The export runs the
+// same maths with NumPy/OpenCV (backend/render_fx.py). Coordinates: uv in [0, 1], origin
+// top-left, y down; `asp` is the frame's width / height. A(uv) and B(uv) read the outgoing
+// and incoming clips (black outside the frame).
+
+export type GlTransitionType =
+  | 'zoom_blur' | 'whip_blur' | 'spin_blur'
+  | 'cube' | 'flip'
+  | 'light_leak' | 'film_burn' | 'flare'
+  | 'rgb_split' | 'glitch' | 'vhs'
+  | 'ripple' | 'swirl' | 'wave' | 'fisheye'
+  | 'split' | 'feather' | 'clock' | 'diamond';
+
+export const GLITCH_BANDS = 20;
+export const GLITCH_STEPS = 14;
+
+/** mulberry32: a tiny seeded generator, identical in Python, so glitches match the export. */
+export function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Per-band offsets and which bands already show clip B, for the glitch at progress p. */
+export function glitchBands(p: number) {
+  const step = Math.min(GLITCH_STEPS - 1, Math.floor(Math.max(0, Math.min(1, p)) * GLITCH_STEPS));
+  const jumpy = seeded(1000 + step * 7919);
+  const order = seeded(42);
+  const bump = Math.sin(Math.PI * Math.max(0, Math.min(1, p)));
+  const offsets: number[] = [];
+  const showB: number[] = [];
+  for (let band = 0; band < GLITCH_BANDS; band += 1) {
+    const r1 = jumpy();
+    const r2 = jumpy();
+    offsets.push(r1 > 0.5 ? (r2 - 0.5) * 0.32 * bump : 0);
+    showB.push(order() < p ? 1 : 0);
+  }
+  return { offsets, showB };
+}
+
+const COMMON = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uA;
+uniform sampler2D uB;
+uniform vec2 uFitA;
+uniform vec2 uFitB;
+uniform float p;
+uniform float asp;
+uniform float H;
+uniform float uOff[${GLITCH_BANDS}];
+uniform float uShow[${GLITCH_BANDS}];
+const float PI = 3.14159265358979;
+float ease(float t) { t = clamp(t, 0.0, 1.0); return t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0; }
+float bump(float t) { return sin(PI * clamp(t, 0.0, 1.0)); }
+float inside(vec2 uv) { return step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0); }
+vec3 A(vec2 uv) { vec2 f = (uv - 0.5) * uFitA + 0.5; return texture2D(uA, clamp(f, 0.0, 1.0)).rgb * inside(uv) * inside(f); }
+vec3 B(vec2 uv) { vec2 f = (uv - 0.5) * uFitB + 0.5; return texture2D(uB, clamp(f, 0.0, 1.0)).rgb * inside(uv) * inside(f); }
+vec2 mirror(vec2 uv) { return 1.0 - abs(1.0 - mod(uv, 2.0)); }
+vec3 AM(vec2 uv) { return A(mirror(uv)); }
+vec3 BM(vec2 uv) { return B(mirror(uv)); }
+vec3 screen(vec3 base, vec3 light) { return 1.0 - (1.0 - base) * (1.0 - clamp(light, 0.0, 1.0)); }
+`;
+
+/** One body per transition: computes `vec3 col` from vUv. */
+const BODIES: Record<GlTransitionType, string> = {
+  zoom_blur: `
+    float e = ease(p); float k = 0.3 * bump(p); float m = smoothstep(0.35, 0.65, p);
+    vec2 c = vec2(0.5); vec3 a = vec3(0.0); vec3 b = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float s = 1.0 - k * float(i) / 8.0;
+      a += A(c + (vUv - c) / (1.0 + 0.6 * e) * s);
+      b += B(c + (vUv - c) / (1.6 - 0.6 * e) * s);
+    }
+    col = mix(a / 8.0, b / 8.0, m);`,
+  whip_blur: `
+    float e = ease(p); float L = 0.22 * bump(p); vec3 sum = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float s = vUv.x + e + L * (float(i) / 7.0 - 0.5);
+      sum += s < 1.0 ? A(vec2(s, vUv.y)) : B(vec2(s - 1.0, vUv.y));
+    }
+    col = sum / 8.0;`,
+  spin_blur: `
+    float e = ease(p); float k = 0.5 * bump(p); float z = 1.0 + 1.0 * bump(p); float m = smoothstep(0.45, 0.55, p);
+    vec2 q = (vUv - 0.5) * vec2(asp, 1.0) / z; vec3 a = vec3(0.0); vec3 b = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float d = k * float(i) / 8.0;
+      float ta = -(e * PI - d); float tb = -((e - 1.0) * PI - d);
+      vec2 ra = vec2(q.x * cos(ta) - q.y * sin(ta), q.x * sin(ta) + q.y * cos(ta));
+      vec2 rb = vec2(q.x * cos(tb) - q.y * sin(tb), q.x * sin(tb) + q.y * cos(tb));
+      a += AM(0.5 + ra / vec2(asp, 1.0)); b += BM(0.5 + rb / vec2(asp, 1.0));
+    }
+    col = mix(a / 8.0, b / 8.0, m);`,
+  cube: `
+    float phi = ease(p) * PI / 2.0; float z = 1.0 + 0.15 * bump(p); float d = 3.0;
+    vec3 C = vec3(0.0, 0.0, 1.0 + d); vec3 dir = vec3((vUv.x * 2.0 - 1.0) * z, (vUv.y * 2.0 - 1.0) * z, -d);
+    col = vec3(0.0); float best = 1e9;
+    for (int face = 0; face < 2; face++) {
+      float al = face == 0 ? -phi : PI / 2.0 - phi;
+      vec3 n = vec3(sin(al), 0.0, cos(al)); vec3 u = vec3(cos(al), 0.0, -sin(al));
+      float nd = dot(n, dir);
+      if (nd < 0.0) {
+        float t = (1.0 - dot(n, C)) / nd; vec3 P = C + t * dir;
+        float x = dot(P, u); float y = P.y;
+        if (t > 0.0 && t < best && abs(x) <= 1.0 && abs(y) <= 1.0) {
+          best = t; vec2 st = vec2(x, y) * 0.5 + 0.5; float shade = 0.6 + 0.4 * cos(al);
+          col = (face == 0 ? A(st) : B(st)) * shade;
+        }
+      }
+    }`,
+  flip: `
+    float th = ease(p) * PI; float z = 1.0 + 0.25 * bump(p); float d = 3.0;
+    float X = (vUv.x * 2.0 - 1.0) * z; float Y = (vUv.y * 2.0 - 1.0) * z;
+    float a = th < PI / 2.0 ? th : th - PI;
+    float den = d * cos(a) - X * sin(a);
+    col = vec3(0.0);
+    if (den > 0.0) {
+      float x = X * d / den; float f = d / (d + x * sin(a)); float y = Y / f;
+      if (abs(x) <= 1.0 && abs(y) <= 1.0) {
+        vec2 st = vec2(x, y) * 0.5 + 0.5; float shade = 0.65 + 0.35 * abs(cos(a));
+        col = (th < PI / 2.0 ? A(st) : B(st)) * shade;
+      }
+    }`,
+  light_leak: `
+    float e = ease(p); vec3 base = mix(A(vUv), B(vUv), smoothstep(0.3, 0.7, p));
+    vec2 g = (vUv - vec2(-0.2 + 1.4 * e, 0.35)) * vec2(asp, 1.0);
+    float glow = bump(p) * (exp(-dot(g, g) / (2.0 * 0.35 * 0.35)) + 0.25);
+    col = screen(base, vec3(1.0, 0.55, 0.25) * glow * 1.2);`,
+  film_burn: `
+    float b = bump(p); vec3 base = mix(A(vUv), B(vUv), smoothstep(0.45, 0.55, p));
+    float r = length((vUv - vec2(0.0, 1.0)) * vec2(asp, 1.0)); float R = 2.2 * b;
+    float g = pow(b, 0.7) * smoothstep(R, R - 0.6, r);
+    vec3 burn = mix(vec3(1.0, 0.45, 0.1), vec3(1.0), g * g);
+    col = screen(base, burn * g);`,
+  flare: `
+    float e = ease(p); vec3 base = mix(A(vUv), B(vUv), smoothstep(0.35, 0.65, p));
+    float fx = -0.1 + 1.2 * e; float dy = (vUv.y - 0.45) / 0.01; float dx = (vUv.x - fx) * asp / 0.6;
+    vec2 h = (vUv - vec2(fx, 0.45)) * vec2(asp, 1.0);
+    float light = (1.5 * exp(-dy * dy) * exp(-dx * dx) + exp(-dot(h, h) / (2.0 * 0.12 * 0.12))) * bump(p);
+    col = screen(base, vec3(0.85, 0.9, 1.0) * light);`,
+  rgb_split: `
+    float k = 0.05 * bump(p); vec2 uv = 0.5 + (vUv - 0.5) / (1.0 + 0.06 * bump(p)); float m = smoothstep(0.45, 0.55, p);
+    vec3 a = vec3(A(uv + vec2(k, 0.0)).r, A(uv).g, A(uv - vec2(k, 0.0)).b);
+    vec3 b = vec3(B(uv + vec2(k, 0.0)).r, B(uv).g, B(uv - vec2(k, 0.0)).b);
+    col = mix(a, b, m);`,
+  glitch: `
+    float band = floor(clamp(vUv.y, 0.0, 0.9999) * ${GLITCH_BANDS}.0); float off = 0.0; float show = 0.0;
+    for (int i = 0; i < ${GLITCH_BANDS}; i++) { if (float(i) == band) { off = uOff[i]; show = uShow[i]; } }
+    float k = 0.02 * bump(p); vec2 uv = vec2(vUv.x + off, vUv.y);
+    vec3 a = vec3(A(uv + vec2(k, 0.0)).r, A(uv).g, A(uv - vec2(k, 0.0)).b);
+    vec3 b = vec3(B(uv + vec2(k, 0.0)).r, B(uv).g, B(uv - vec2(k, 0.0)).b);
+    col = show > 0.5 ? b : a;`,
+  vhs: `
+    float b = bump(p); float m = smoothstep(0.45, 0.55, p);
+    float bar = fract(p * 2.0); float inBar = step(bar, vUv.y) * step(vUv.y, bar + 0.08);
+    float jx = 0.012 * b * sin(vUv.y * 180.0 + p * 40.0) + 0.05 * b * inBar;
+    vec2 uv = vec2(vUv.x + jx, vUv.y); float k = 0.006 * b;
+    vec3 a = vec3(A(uv + vec2(k, 0.0)).r, A(uv).g, A(uv - vec2(k, 0.0)).b);
+    vec3 c2 = vec3(B(uv + vec2(k, 0.0)).r, B(uv).g, B(uv - vec2(k, 0.0)).b);
+    col = mix(a, c2, m) * (1.0 - 0.18 * b * (0.5 + 0.5 * sin(vUv.y * H * PI)));`,
+  ripple: `
+    float b = bump(p); vec2 q = (vUv - 0.5) * vec2(asp, 1.0); float d = max(length(q), 1e-4);
+    vec2 offs = q / d * sin(d * 45.0 - p * 30.0) * 0.03 * b * (1.0 - 0.5 * smoothstep(0.0, 0.9, d));
+    vec2 uv = 0.5 + (q / (1.0 + 0.12 * b) + offs) / vec2(asp, 1.0);
+    col = mix(AM(uv), BM(uv), smoothstep(0.3, 0.7, p));`,
+  swirl: `
+    vec2 q = (vUv - 0.5) * vec2(asp, 1.0) / (1.0 + 0.5 * bump(p)); float d = length(q); float R = 0.9;
+    float ang = d < R ? 3.0 * bump(p) * pow(1.0 - d / R, 2.0) : 0.0;
+    vec2 r = vec2(q.x * cos(ang) - q.y * sin(ang), q.x * sin(ang) + q.y * cos(ang));
+    vec2 uv = 0.5 + r / vec2(asp, 1.0);
+    col = mix(AM(uv), BM(uv), smoothstep(0.4, 0.6, p));`,
+  wave: `
+    float b = bump(p);
+    vec2 uv = vec2(vUv.x + sin(vUv.y * 14.0 + p * 10.0) * 0.06 * b, vUv.y + sin(vUv.x * 10.0 + p * 7.0) * 0.02 * b);
+    col = mix(AM(uv), BM(uv), smoothstep(0.35, 0.65, p));`,
+  fisheye: `
+    vec2 q = (vUv - 0.5) * vec2(asp, 1.0); float d = min(length(q), 1.0);
+    vec2 uv = 0.5 + q / (1.0 + 1.2 * bump(p) * 0.5 * (1.0 - d * d)) / vec2(asp, 1.0);
+    col = mix(AM(uv), BM(uv), smoothstep(0.4, 0.6, p));`,
+  split: `
+    float i = floor(clamp(vUv.x, 0.0, 0.9999) * 3.0); float t = ease(clamp((p - i * 0.12) / 0.76, 0.0, 1.0));
+    bool down = mod(i, 2.0) < 0.5;
+    if (down) col = vUv.y < t ? B(vec2(vUv.x, vUv.y + 1.0 - t)) : A(vUv);
+    else col = vUv.y > 1.0 - t ? B(vec2(vUv.x, vUv.y - (1.0 - t))) : A(vUv);`,
+  feather: `
+    float edge = -0.15 + 1.3 * ease(p); float s = (vUv.x + vUv.y) / 2.0;
+    col = mix(A(vUv), B(vUv), 1.0 - smoothstep(edge - 0.12, edge + 0.12, s));`,
+  clock: `
+    float a = atan(vUv.x - 0.5, -(vUv.y - 0.5) / asp); a = a < 0.0 ? a + 2.0 * PI : a; float t = a / (2.0 * PI);
+    float edge = ease(p) * 1.04 - 0.02;
+    col = mix(A(vUv), B(vUv), 1.0 - smoothstep(edge - 0.01, edge + 0.01, t));`,
+  diamond: `
+    float dd = (abs(vUv.x - 0.5) * asp + abs(vUv.y - 0.5)) / (0.5 * asp + 0.5); float r = ease(p) * 1.05;
+    col = mix(A(vUv), B(vUv), 1.0 - smoothstep(r - 0.02, r + 0.02, dd));`,
+};
+
+export const GL_TYPES = Object.keys(BODIES) as GlTransitionType[];
+
+export function isGlType(type: string | null | undefined): type is GlTransitionType {
+  return !!type && type in BODIES;
+}
+
+export const VERTEX_SHADER = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() { vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+export function fragmentShader(type: GlTransitionType) {
+  return `${COMMON}\nvoid main() {\n  vec3 col = vec3(0.0);\n${BODIES[type]}\n  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n}\n`;
+}

@@ -27,15 +27,19 @@ export type Mask =
   | { kind: 'circle'; amount: number };                                       // radius as a share of half the diagonal
 export type TransitionFrame = { a: LayerFx; b: LayerFx; mask: Mask; wash: { color: 'black' | 'white'; alpha: number } | null };
 
-export type TransitionInfo = { id: TransitionType; label: string; category: TransitionCategory; seconds: number; icon: string };
-export type TransitionCategory = 'Basic' | 'Camera' | 'Slide' | 'Shape' | 'Stretch';
+export type TransitionInfo = {
+  id: TransitionType; label: string; category: TransitionCategory; seconds: number; icon: string;
+  /** 'gl': drawn per pixel (WebGL preview, OpenCV export); otherwise moved layers (CSS preview). */
+  engine?: 'gl';
+};
+export type TransitionCategory = 'Basic' | 'Camera' | 'Blur' | 'Light' | 'Glitch' | 'Distort' | '3D' | 'Slide' | 'Shape';
 
 export const TRANSITION_LIBRARY: TransitionInfo[] = [
   { id: 'dissolve', label: 'Dissolve', category: 'Basic', seconds: 0.6, icon: 'contrast-outline' },
   { id: 'black', label: 'Black fade', category: 'Basic', seconds: 0.7, icon: 'moon-outline' },
   { id: 'white', label: 'White fade', category: 'Basic', seconds: 0.6, icon: 'sunny-outline' },
-  { id: 'flash', label: 'Flash', category: 'Basic', seconds: 0.4, icon: 'flash-outline' },
-  { id: 'blur', label: 'Blur', category: 'Basic', seconds: 0.6, icon: 'water-outline' },
+  { id: 'flash', label: 'Flash', category: 'Light', seconds: 0.4, icon: 'flash-outline' },
+  { id: 'blur', label: 'Blur', category: 'Blur', seconds: 0.6, icon: 'water-outline' },
   { id: 'pull_in', label: 'Pull in', category: 'Camera', seconds: 0.5, icon: 'enter-outline' },
   { id: 'pull_out', label: 'Pull out', category: 'Camera', seconds: 0.5, icon: 'exit-outline' },
   { id: 'spin', label: 'Spin', category: 'Camera', seconds: 0.5, icon: 'sync-outline' },
@@ -49,10 +53,32 @@ export const TRANSITION_LIBRARY: TransitionInfo[] = [
   { id: 'wipe_left', label: 'Wipe left', category: 'Slide', seconds: 0.5, icon: 'chevron-back-outline' },
   { id: 'wipe_right', label: 'Wipe right', category: 'Slide', seconds: 0.5, icon: 'chevron-forward-outline' },
   { id: 'circle', label: 'Circle', category: 'Shape', seconds: 0.6, icon: 'radio-button-on-outline' },
-  { id: 'stretch_v', label: 'Vertical stretch', category: 'Stretch', seconds: 0.45, icon: 'resize-outline' },
-  { id: 'stretch_h', label: 'Horizontal stretch', category: 'Stretch', seconds: 0.45, icon: 'swap-horizontal-outline' },
+  { id: 'stretch_v', label: 'Vertical stretch', category: 'Distort', seconds: 0.45, icon: 'resize-outline' },
+  { id: 'stretch_h', label: 'Horizontal stretch', category: 'Distort', seconds: 0.45, icon: 'swap-horizontal-outline' },
+  // Pro: drawn per pixel.
+  { id: 'zoom_blur', label: 'Zoom blur', category: 'Camera', seconds: 0.5, icon: 'scan-outline', engine: 'gl' },
+  { id: 'whip_blur', label: 'Whip pan', category: 'Camera', seconds: 0.4, icon: 'arrow-forward-circle-outline', engine: 'gl' },
+  { id: 'spin_blur', label: 'Spin blur', category: 'Blur', seconds: 0.5, icon: 'refresh-outline', engine: 'gl' },
+  { id: 'cube', label: 'Cube', category: '3D', seconds: 0.7, icon: 'cube-outline', engine: 'gl' },
+  { id: 'flip', label: 'Flip', category: '3D', seconds: 0.6, icon: 'swap-vertical-outline', engine: 'gl' },
+  { id: 'light_leak', label: 'Light leak', category: 'Light', seconds: 0.9, icon: 'sunny', engine: 'gl' },
+  { id: 'film_burn', label: 'Film burn', category: 'Light', seconds: 0.9, icon: 'flame-outline', engine: 'gl' },
+  { id: 'flare', label: 'Lens flare', category: 'Light', seconds: 0.7, icon: 'star-outline', engine: 'gl' },
+  { id: 'rgb_split', label: 'RGB split', category: 'Glitch', seconds: 0.4, icon: 'color-filter-outline', engine: 'gl' },
+  { id: 'glitch', label: 'Glitch', category: 'Glitch', seconds: 0.5, icon: 'barcode-outline', engine: 'gl' },
+  { id: 'vhs', label: 'VHS', category: 'Glitch', seconds: 0.6, icon: 'tv-outline', engine: 'gl' },
+  { id: 'ripple', label: 'Zoom ripple', category: 'Distort', seconds: 0.8, icon: 'radio-outline', engine: 'gl' },
+  { id: 'swirl', label: 'Swirl', category: 'Distort', seconds: 0.8, icon: 'hourglass-outline', engine: 'gl' },
+  { id: 'wave', label: 'Wave', category: 'Distort', seconds: 0.7, icon: 'pulse', engine: 'gl' },
+  { id: 'fisheye', label: 'Fisheye', category: 'Distort', seconds: 0.6, icon: 'aperture-outline', engine: 'gl' },
+  { id: 'split', label: 'Split', category: 'Slide', seconds: 0.7, icon: 'albums-outline', engine: 'gl' },
+  { id: 'feather', label: 'Soft wipe', category: 'Shape', seconds: 0.7, icon: 'git-commit-outline', engine: 'gl' },
+  { id: 'clock', label: 'Clock', category: 'Shape', seconds: 0.7, icon: 'time-outline', engine: 'gl' },
+  { id: 'diamond', label: 'Diamond', category: 'Shape', seconds: 0.6, icon: 'diamond-outline', engine: 'gl' },
 ];
-export const TRANSITION_CATEGORIES: TransitionCategory[] = ['Basic', 'Camera', 'Slide', 'Shape', 'Stretch'];
+export const TRANSITION_CATEGORIES: TransitionCategory[] = ['Basic', 'Camera', 'Blur', 'Light', 'Glitch', 'Distort', '3D', 'Slide', 'Shape'];
+/** The first tab: the ones creators reach for most. */
+export const TRENDING: TransitionType[] = ['zoom_blur', 'whip_blur', 'light_leak', 'glitch', 'cube', 'ripple', 'rgb_split', 'spin_blur', 'film_burn', 'flash', 'pull_in', 'dissolve'];
 export const TRANSITION_TYPES: TransitionType[] = TRANSITION_LIBRARY.map((item) => item.id);
 export const MIN_TRANSITION = 0.2;
 export const MAX_TRANSITION = 1.5;
@@ -166,6 +192,7 @@ export function transitionFrame(type: TransitionType, progress: number): Transit
       return frame({ sx: round(1 + 2 * e), blur: round(0.015 * bump(p)) },
         { opacity: window01(p, 0.3, 0.7), sx: round(3 - 2 * e), blur: round(0.015 * bump(p)) });
     default:
+      // Pro transitions are drawn per pixel; where that is unavailable (native) they cross-fade.
       return frame({}, { opacity: e });
   }
 }

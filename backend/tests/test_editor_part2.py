@@ -101,7 +101,7 @@ class TransitionPlanTests(unittest.TestCase):
     def test_old_names_still_export(self):
         self.assertEqual(render_transitions.normalize({'type': 'fade', 'duration': 0.5}), {'type': 'dissolve', 'duration': 0.5})
         self.assertEqual(render_transitions.normalize({'type': 'zoom', 'duration': 9})['duration'], 1.5)
-        self.assertIsNone(render_transitions.normalize({'type': 'swirl', 'duration': 0.5}))
+        self.assertIsNone(render_transitions.normalize({'type': 'tornado', 'duration': 0.5}))
         self.assertIsNone(render_transitions.normalize({'type': 'none'}))
 
     def test_segments_carry_keyframes_and_the_reel_gets_shorter(self):
@@ -127,7 +127,7 @@ class TransitionPlanTests(unittest.TestCase):
         self.assertEqual(run.result['duration_seconds'], 3.2)
 
     def test_bad_transitions_and_strengths_are_refused(self):
-        for segment in ({'transition_in': {'type': 'swirl', 'duration': 0.5}},
+        for segment in ({'transition_in': {'type': 'tornado', 'duration': 0.5}},
                         {'transition_in': {'type': 'dissolve', 'duration': 'long'}},
                         {'filter_intensity': 1.5}):
             body = server.ExportIn(segments=[

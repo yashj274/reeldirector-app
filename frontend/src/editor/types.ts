@@ -125,7 +125,8 @@ export type TransitionType =
   | 'dissolve' | 'black' | 'white' | 'flash' | 'blur'
   | 'pull_in' | 'pull_out' | 'spin' | 'whip_left' | 'whip_right' | 'shake'
   | 'push_left' | 'push_right' | 'push_up' | 'push_down' | 'wipe_left' | 'wipe_right'
-  | 'circle' | 'stretch_v' | 'stretch_h';
+  | 'circle' | 'stretch_v' | 'stretch_h'
+  | import('./glTransitions').GlTransitionType;
 /** Names used by older projects; read as the closest current transition. */
 export type LegacyTransitionType = 'fade' | 'slide' | 'zoom' | 'whip';
 export type Transition = { type: 'none' } | { type: TransitionType | LegacyTransitionType; duration: number };

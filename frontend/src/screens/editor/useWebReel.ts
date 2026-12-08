@@ -12,7 +12,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated } from 'react-native';
 
-import { layerCss, maskCss, NONE, transitionFrame } from '@/src/editor/transitions';
+import { GlCompositor } from '@/src/editor/glRenderer';
+import { layerCss, maskCss, NONE, transitionFrame, transitionInfo } from '@/src/editor/transitions';
 import type { TransitionType } from '@/src/editor/types';
 import type { PlayItem } from './useReelPlayback';
 
@@ -95,6 +96,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
   const slots = useRef<Slot[]>([]);
   const stage = useRef<HTMLElement | null>(null);
   const wash = useRef<HTMLDivElement | null>(null);
+  const gpu = useRef<GlCompositor | null>(null);
   const size = useRef({ width: 1, height: 1 });
 
   const total = () => {
@@ -149,6 +151,13 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
       });
     }
     slots.current.forEach((slot) => element.appendChild(slot.el));
+    // Pro transitions are drawn here (WebGL), over the two playing clips.
+    if (!gpu.current) {
+      const canvas = document.createElement('canvas');
+      Object.assign(canvas.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', display: 'none', zIndex: '4', pointerEvents: 'none' });
+      gpu.current = new GlCompositor(canvas);
+    }
+    element.appendChild(gpu.current.canvas);
     const overlay = document.createElement('div');
     Object.assign(overlay.style, { position: 'absolute', inset: '0', opacity: '0', pointerEvents: 'none', zIndex: '5' });
     element.appendChild(overlay);
@@ -251,6 +260,19 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
     const bItem = bIndex >= 0 ? list[bIndex] : null;
     const progress = bItem && bItem.overlap > 0 ? clamp((t - bItem.start) / bItem.overlap, 0, 1) : 1;
     const effect = bItem && bItem.transition ? transitionFrame(bItem.transition, progress) : null;
+    // Pro (per-pixel) transitions: draw both clips through the shader; fall back to a cross-fade.
+    let drewGpu = false;
+    if (bItem?.transition && transitionInfo(bItem.transition)?.engine === 'gl' && gpu.current?.ready) {
+      const aSlot = slots.current.find((slot) => slot.index === aIndex);
+      const bSlot = slots.current.find((slot) => slot.index === bIndex);
+      const scale = Math.min(2, window.devicePixelRatio || 1);
+      const { width: stageWidth, height: stageHeight } = size.current;
+      if (aSlot && bSlot && aSlot.el.readyState >= 2 && bSlot.el.readyState >= 2) {
+        drewGpu = gpu.current.draw(bItem.transition, progress, aSlot.el, bSlot.el, stageWidth * scale, stageHeight * scale, fitRef.current);
+      }
+      if (drewGpu) gpu.current.canvas.style.filter = (progress < 0.5 ? list[aIndex].look : bItem.look) || 'none';
+    }
+    if (gpu.current) gpu.current.canvas.style.display = drewGpu ? 'block' : 'none';
     const nowActive = bIndex >= 0 && progress >= 0.5 ? bIndex : aIndex;
     if (activeRef.current !== nowActive) { activeRef.current = nowActive; setActiveIndex(nowActive); }
 
