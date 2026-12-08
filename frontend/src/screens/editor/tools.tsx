@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -10,7 +11,10 @@ import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
 import { TEXT_STYLES } from '@/src/editor/textStyles';
 import { timecode } from '@/src/editor/timelineScale';
-import { DEFAULT_TRANSITION_SECONDS, MAX_TRANSITION, MIN_TRANSITION, TRANSITIONS, isTransition } from '@/src/editor/transitions';
+import {
+  layerCss, maskCss, MAX_TRANSITION, MIN_TRANSITION, normalizeTransition, TRANSITION_CATEGORIES, TRANSITION_LIBRARY, transitionFrame, transitionInfo,
+  type LayerFx, type TransitionCategory,
+} from '@/src/editor/transitions';
 import type { AudioItem, EditMeta, EditProject, ImageItem, TextItem, Transition, TransitionType, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { ActionButton, ChoiceRow, ErrorText, Hint, LevelSlider, SectionLabel, Swatch } from './controls';
@@ -352,45 +356,117 @@ export function LooksTool({ meta, frame, onLook, onIntensity, onStart, onPacing,
   );
 }
 
-const TRANSITION_ICONS: Record<string, string> = { none: 'remove-outline', fade: 'contrast-outline', slide: 'arrow-back-outline', zoom: 'expand-outline', whip: 'flash-outline' };
+const PREVIEW_LOOP = 1.6; // seconds: hold A, transition, hold B
 
-export function TransitionTool({ value, maxDuration, onChange, onStart, onApplyAll, onPreview, jointLabel }: {
+/** One tile of the gallery: the transition played on the user's own two clips. */
+function TransitionThumb({ type: kind, progress, from, to }: { type: TransitionType; progress: number; from?: string | null; to?: string | null }) {
+  const size = { width: 54, height: 72 };
+  const effect = transitionFrame(kind, progress);
+  const layer = (fx: LayerFx, uri: string | null | undefined, top: boolean) => {
+    const style: any = {
+      ...StyleSheet.absoluteFillObject, opacity: fx.opacity,
+      transform: [{ translateX: fx.x * size.width }, { translateY: fx.y * size.height }, { rotate: `${fx.rot}deg` }, { scaleX: fx.sx }, { scaleY: fx.sy }],
+    };
+    if (Platform.OS === 'web') {
+      const css = layerCss(fx, size.width, size.height);
+      style.filter = css.filter;
+      if (top) style.clipPath = maskCss(effect.mask, size.width, size.height);
+    }
+    return (
+      <View style={style}>
+        {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: top ? theme.color.brand : theme.color.surface3 }]} />}
+      </View>
+    );
+  };
+  const maskedNative = Platform.OS !== 'web' && effect.mask.kind !== 'none';
+  return (
+    <View style={[styles.transitionThumb, size]}>
+      {layer(effect.a, from, false)}
+      {maskedNative ? <View style={[StyleSheet.absoluteFill, { opacity: effect.mask.kind === 'none' ? 1 : (effect.mask as any).amount }]}>{layer(effect.b, to, true)}</View> : layer(effect.b, to, true)}
+      {effect.wash ? <View style={[StyleSheet.absoluteFill, { backgroundColor: effect.wash.color === 'white' ? theme.color.white : theme.color.black, opacity: effect.wash.alpha }]} /> : null}
+    </View>
+  );
+}
+
+/** Loops 0 → 1 with a pause on each clip, for the gallery's live tiles. */
+function useLoopProgress() {
+  const [progress, setProgress] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const t = ((Date.now() - started) / 1000) % (PREVIEW_LOOP + 0.9);
+      setProgress(Math.max(0, Math.min(1, (t - 0.45) / PREVIEW_LOOP)));
+    }, 50);
+    return () => clearInterval(timer);
+  }, []);
+  return progress;
+}
+
+export function TransitionTool({ value, maxDuration, onChange, onStart, onApplyAll, onPreview, jointLabel, fromFrame, toFrame }: {
   value: Transition | undefined; maxDuration: number; onChange: (value: Transition, history?: boolean) => void; onStart: () => void;
-  onApplyAll: () => void; onPreview: () => void; jointLabel: string;
+  onApplyAll: () => void; onPreview: () => void; jointLabel: string; fromFrame?: string | null; toFrame?: string | null;
 }) {
-  const current = isTransition(value) ? value : null;
+  const current = normalizeTransition(value);
+  const currentInfo = current ? transitionInfo(current.type) : undefined;
+  const [category, setCategory] = useState<TransitionCategory>(currentInfo?.category ?? 'Basic');
+  const progress = useLoopProgress();
   const span = MAX_TRANSITION - MIN_TRANSITION;
+  const shown = TRANSITION_LIBRARY.filter((item) => item.category === category);
   return (
     <>
       <Hint>{jointLabel}</Hint>
-      <View style={styles.transitionRow}>
-        {TRANSITIONS.map(([id, label]) => {
-          const active = (current?.type || 'none') === id;
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
+        {TRANSITION_CATEGORIES.map((name) => {
+          const on = name === category;
           return (
-            <Pressable key={id} style={[styles.transitionTile, active && styles.tileOn]} accessibilityRole="button" accessibilityLabel={`Transition: ${label}`}
-              accessibilityState={{ selected: active }}
-              onPress={() => {
-                onChange(id === 'none' ? { type: 'none' } : { type: id, duration: current?.duration ?? DEFAULT_TRANSITION_SECONDS[id as TransitionType] });
-                if (id !== 'none') onPreview();
-              }}>
-              <Ionicons name={TRANSITION_ICONS[id] as any} size={20} color={active ? theme.color.onBrandTint : theme.color.onSurface} />
-              <Text style={[styles.fontName, active && { color: theme.color.onBrandTint }]}>{label}</Text>
+            <Pressable key={name} onPress={() => setCategory(name)} style={[styles.categoryChip, on && styles.categoryChipOn]}
+              accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={`${name} transitions`}>
+              <Text style={[styles.categoryText, on && styles.categoryTextOn]}>{name}</Text>
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.transitionRow}>
+        <Pressable style={[styles.transitionTile, !current && styles.tileOn]} accessibilityRole="button" accessibilityLabel="No transition, a straight cut"
+          accessibilityState={{ selected: !current }} onPress={() => onChange({ type: 'none' })}>
+          <View style={[styles.transitionThumb, styles.noneThumb]}><Ionicons name="cut-outline" size={22} color={theme.color.onSurface2} /></View>
+          <Text style={[styles.fontName, !current && { color: theme.color.onBrandTint }]}>Cut</Text>
+        </Pressable>
+        {shown.map((item) => {
+          const active = current?.type === item.id;
+          return (
+            <Pressable key={item.id} style={[styles.transitionTile, active && styles.tileOn]} accessibilityRole="button" accessibilityLabel={`Transition: ${item.label}`}
+              accessibilityState={{ selected: active }}
+              onPress={() => { onChange({ type: item.id, duration: active && current ? current.duration : item.seconds }); onPreview(); }}>
+              <TransitionThumb type={item.id} progress={progress} from={fromFrame} to={toFrame} />
+              <Text numberOfLines={1} style={[styles.fontName, active && { color: theme.color.onBrandTint }]}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
       {current ? (
         <>
-          <SectionLabel>Length</SectionLabel>
+          <SectionLabel>{`Duration · ${currentInfo?.label ?? ''}`}</SectionLabel>
           <LevelSlider label="Transition length" value={Math.round((current.duration - MIN_TRANSITION) / span * 100)} step={5}
-            format={(percent) => `${(MIN_TRANSITION + percent / 100 * span).toFixed(2)} s`} onStart={onStart}
+            format={(percent) => `${(MIN_TRANSITION + percent / 100 * span).toFixed(1)} s`} onStart={onStart}
             onChange={(percent) => onChange({ type: current.type, duration: Math.round((MIN_TRANSITION + percent / 100 * span) * 100) / 100 }, false)} />
-          {current.duration / 2 > maxDuration + 0.01 ? <Hint>{`These clips are short, so this transition plays for ${(maxDuration * 2).toFixed(2)} s.`}</Hint> : null}
+          {current.duration > maxDuration + 0.01 ? <Hint>{`These clips are short, so this transition plays for ${maxDuration.toFixed(1)} s.`}</Hint> : null}
           <ActionButton icon="play-outline" label="Play this transition" onPress={onPreview} />
-          <ActionButton icon="git-merge-outline" label="Use at every cut" onPress={onApplyAll} />
-          <Hint>Transitions use the end of one clip and the start of the next, so your reel keeps its length.</Hint>
+          <ActionButton icon="git-merge-outline" label="Apply to all cuts" onPress={onApplyAll} />
+          <Hint>The next clip starts while this one ends, so the reel gets a little shorter, just like in CapCut and Edits.</Hint>
         </>
       ) : null}
+    </>
+  );
+}
+
+export function StabilizeTool({ on, busy, error, onChange }: { on: boolean; busy: boolean; error: string; onChange: (on: boolean) => void }) {
+  return (
+    <>
+      <ChoiceRow options={[['off', 'Original'], ['on', 'Stabilized']]} selected={on ? 'on' : 'off'} onSelect={(value) => { if (!busy) onChange(value === 'on'); }} />
+      {busy ? <Hint>Smoothing out the shake… this takes a few seconds.</Hint> : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      <Hint>Removes hand-shake but keeps your intended movement, like the iPhone camera. It zooms in slightly to hide the edges. Your original take is kept, so you can switch back at any time.</Hint>
     </>
   );
 }
@@ -408,8 +484,6 @@ export function FormatTool({ doc, onChange, onMeta, summary }: {
       <ChoiceRow options={[['1080p', '1080p'], ['720p', '720p']]} selected={doc.resolution} onSelect={(value) => onChange({ resolution: value as EditProject['resolution'] })} />
       <SectionLabel>Frame rate</SectionLabel>
       <ChoiceRow options={[['24', '24 fps'], ['30', '30 fps'], ['60', '60 fps']]} selected={String(doc.fps)} onSelect={(value) => onChange({ fps: Number(value) as EditProject['fps'] })} />
-      <SectionLabel>Renderer</SectionLabel>
-      <ChoiceRow options={[['ffmpeg', 'Built-in'], ['creatomate', 'Creatomate']]} selected={doc.meta?.renderProvider || 'ffmpeg'} onSelect={(value) => onMeta({ renderProvider: value as EditMeta['renderProvider'] })} />
       <Hint>{summary}</Hint>
     </>
   );
@@ -460,9 +534,16 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.pill, backgroundColor: theme.color.surface3,
   },
   setText: { ...type.labelStrong },
-  transitionRow: { flexDirection: 'row', gap: theme.space.sm, flexWrap: 'wrap' },
+  categoryRow: { flexDirection: 'row', gap: theme.space.xs, paddingBottom: theme.space.sm },
+  categoryChip: { paddingHorizontal: theme.space.md, minHeight: 32, justifyContent: 'center', borderRadius: theme.radius.pill, backgroundColor: theme.color.surface3 },
+  categoryChipOn: { backgroundColor: theme.color.onSurface },
+  categoryText: { ...type.labelStrong },
+  categoryTextOn: { color: theme.color.surface },
+  transitionRow: { flexDirection: 'row', gap: theme.space.sm, paddingBottom: theme.space.sm },
   transitionTile: {
-    width: 60, height: 60, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border,
-    backgroundColor: theme.color.surface3, alignItems: 'center', justifyContent: 'center', gap: 2,
+    width: 70, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent,
+    alignItems: 'center', gap: 4, padding: 4,
   },
+  transitionThumb: { borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black },
+  noneThumb: { width: 54, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface3 },
 });

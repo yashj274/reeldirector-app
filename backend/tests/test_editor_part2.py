@@ -4,11 +4,14 @@ The preview draws these in the app (frontend/src/editor/*.ts); these tests check
 export follows the same numbers, and render real frames where the result is visual.
 """
 import asyncio
+import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -33,8 +36,36 @@ class ParityTests(unittest.TestCase):
     """Constants the preview and the export must share."""
 
     def test_transition_constants_match_the_preview(self):
-        self.assertEqual(ts_number('transitions.ts', 'ZOOM_AMOUNT'), render_transitions.ZOOM_AMOUNT)
-        self.assertEqual(ts_number('transitions.ts', 'WHIP_BLUR'), render_transitions.WHIP_BLUR)
+        self.assertEqual(ts_number('transitions.ts', 'MIN_TRANSITION'), render_transitions.MIN_SECONDS)
+        self.assertEqual(ts_number('transitions.ts', 'MAX_TRANSITION'), render_transitions.MAX_SECONDS)
+        ids = re.findall(r"\{ id: '([a-z_]+)', label:", (FRONTEND / 'transitions.ts').read_text())
+        self.assertEqual(tuple(ids), render_transitions.TYPES)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs Node to run the preview code')
+    def test_every_transition_frame_matches_the_preview(self):
+        """Run the app's transitionFrame() and compare it with the export's, value by value."""
+        script = (
+            "import { transitionFrame, TRANSITION_TYPES } from './transitions.ts';"
+            "const out = {}; for (const id of TRANSITION_TYPES) out[id] = Array.from({ length: 21 }, (_, i) => transitionFrame(id, i / 20));"
+            "console.log(JSON.stringify(out));"
+        )
+        result = subprocess.run(['node', '--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script],
+                                cwd=FRONTEND, capture_output=True, text=True, check=True)
+        preview = json.loads(result.stdout)
+        for kind, frames in preview.items():
+            for step, expected in enumerate(frames):
+                actual = render_transitions.transition_frame(kind, step / 20)
+                with self.subTest(kind=kind, p=step / 20):
+                    for layer in ('a', 'b'):
+                        for key, value in expected[layer].items():
+                            self.assertAlmostEqual(actual[layer][key], value, places=4, msg=f'{layer}.{key}')
+                    self.assertEqual(actual['mask'].get('kind'), expected['mask']['kind'])
+                    self.assertAlmostEqual(actual['mask'].get('amount', 0), expected['mask'].get('amount', 0), places=4)
+                    self.assertEqual(actual['mask'].get('from'), expected['mask'].get('from'))
+                    self.assertEqual(bool(actual['wash']), bool(expected['wash']))
+                    if expected['wash']:
+                        self.assertEqual(actual['wash']['color'], expected['wash']['color'])
+                        self.assertAlmostEqual(actual['wash']['alpha'], expected['wash']['alpha'], places=4)
 
     def test_text_constants_match_the_preview(self):
         self.assertEqual(ts_number('textAnim.ts', 'ANIMATION_SECONDS'), render_text.ANIMATION_SECONDS)
@@ -55,29 +86,49 @@ class ParityTests(unittest.TestCase):
 
 
 class TransitionPlanTests(unittest.TestCase):
-    def test_halves_are_shared_by_both_clips_and_limited_by_the_shorter_one(self):
-        plan = render_transitions.clip_transitions(
-            [2.0, 0.6, 3.0], [None, {'type': 'fade', 'duration': 1.0}, {'type': 'slide', 'duration': 0.5}])
-        self.assertEqual(plan[0], {'in': None, 'out': {'type': 'fade', 'half': 0.3}})
-        self.assertEqual(plan[1], {'in': {'type': 'fade', 'half': 0.3}, 'out': {'type': 'slide', 'half': 0.25}})
-        self.assertEqual(plan[2], {'in': {'type': 'slide', 'half': 0.25}, 'out': None})
+    def test_overlaps_are_whole_frames_and_limited_by_the_shorter_clip(self):
+        joints = render_transitions.plan_joints(
+            [2.0, 0.6, 3.0, 1.0], [None, {'type': 'dissolve', 'duration': 1.0}, {'type': 'push_left', 'duration': 0.5}, None], 30)
+        self.assertEqual(joints[0], None)
+        self.assertEqual(joints[1], {'type': 'dissolve', 'frames': 9, 'overlap': 0.3})
+        self.assertEqual(joints[2], {'type': 'push_left', 'frames': 9, 'overlap': 0.3})
+        self.assertEqual(joints[3], None)
+        self.assertAlmostEqual(render_transitions.reel_length([2.0, 0.6, 3.0, 1.0], joints), 6.0)
+        # Keyframes where clip 2's plain part starts and clip 1's ends.
+        self.assertEqual(render_transitions.keyframe_times(1, 0.6, joints, 30), [0.3, 0.3])
+        self.assertEqual(render_transitions.keyframe_times(3, 1.0, joints, 30), [])
 
-    def test_segments_carry_transitions_strength_and_look_to_each_clip(self):
+    def test_old_names_still_export(self):
+        self.assertEqual(render_transitions.normalize({'type': 'fade', 'duration': 0.5}), {'type': 'dissolve', 'duration': 0.5})
+        self.assertEqual(render_transitions.normalize({'type': 'zoom', 'duration': 9})['duration'], 1.5)
+        self.assertIsNone(render_transitions.normalize({'type': 'swirl', 'duration': 0.5}))
+        self.assertIsNone(render_transitions.normalize({'type': 'none'}))
+
+    def test_segments_carry_keyframes_and_the_reel_gets_shorter(self):
         body = server.ExportIn(look_intensity=0.4, editing_style='warm', segments=[
             {'shot_index': 0, 'trim_start_seconds': 0, 'trim_end_seconds': 2, 'filter_preset': 'mono', 'filter_intensity': 0.5},
             {'shot_index': 1, 'trim_start_seconds': 0, 'trim_end_seconds': 4, 'playback_rate': 2,
-             'transition_in': {'type': 'zoom', 'duration': 0.8}},
+             'transition_in': {'type': 'spin', 'duration': 0.8}},
         ])
-        run = asyncio.run(run_mocked_export(body, project()))
+        joined = []
+        def join(ffmpeg, clips, durations, joints, *rest):
+            joined.append(joints)
+            output = Path(rest[-2]) / 'joined.mp4'
+            output.write_bytes(b'mp4')
+            return output
+        with unittest.mock.patch.object(server.render_transitions, 'join_clips', side_effect=join):
+            run = asyncio.run(run_mocked_export(body, project()))
         first, second = (call.kwargs for call in run.normalize.call_args_list)
         self.assertEqual(first['filter_intensity'], 0.5)
         self.assertEqual(first['look_intensity'], 0.4)
-        self.assertEqual(first['transition'], {'in': None, 'out': {'type': 'zoom', 'half': 0.4}})
-        self.assertEqual(second['transition'], {'in': {'type': 'zoom', 'half': 0.4}, 'out': None})
+        self.assertEqual(first['keyframes'], [1.2])
+        self.assertEqual(second['keyframes'], [0.8])
+        self.assertEqual(joined[0][1], {'type': 'spin', 'frames': 24, 'overlap': 0.8})
+        self.assertEqual(run.result['duration_seconds'], 3.2)
 
     def test_bad_transitions_and_strengths_are_refused(self):
-        for segment in ({'transition_in': {'type': 'spin', 'duration': 0.5}},
-                        {'transition_in': {'type': 'fade', 'duration': 9}},
+        for segment in ({'transition_in': {'type': 'swirl', 'duration': 0.5}},
+                        {'transition_in': {'type': 'dissolve', 'duration': 'long'}},
                         {'filter_intensity': 1.5}):
             body = server.ExportIn(segments=[
                 {'shot_index': 0, 'trim_start_seconds': 0, 'trim_end_seconds': 2},
@@ -85,14 +136,6 @@ class TransitionPlanTests(unittest.TestCase):
             with self.subTest(segment=segment), self.assertRaises(HTTPException) as raised:
                 asyncio.run(run_mocked_export(body, project()))
             self.assertEqual(raised.exception.status_code, 400)
-
-    def test_filter_strings(self):
-        both = {'in': {'type': 'whip', 'half': 0.15}, 'out': {'type': 'fade', 'half': 0.3}}
-        graph = render_transitions.video_filter(both, 2.0, 720, 1280, 30)
-        self.assertIn("pad=2160:1280:720:0:black,crop=720:1280:x='720-720*(pow(1-clip(t/0.1500,0,1),2))'", graph)
-        self.assertIn("gblur=sigma=8.64:enable='lt(t,0.1500)'", graph)
-        self.assertIn('fade=t=out:st=1.7000:d=0.3000', graph)
-        self.assertEqual(render_transitions.video_filter({'in': None, 'out': None}, 2.0, 720, 1280, 30), '')
 
 
 def mean_luma(ffmpeg, video, at, crop=None):
@@ -103,66 +146,87 @@ def mean_luma(ffmpeg, video, at, crop=None):
     return raw[0]
 
 
+def frame_count(ffmpeg, video):
+    probe = subprocess.run([ffmpeg, '-i', str(video), '-map', '0:v:0', '-f', 'null', '-'],
+                           capture_output=True, text=True)
+    frames = re.findall(r'frame=\s*(\d+)', probe.stderr)
+    return int(frames[-1]) if frames else None
+
+
 class RealTransitionRenderTests(unittest.TestCase):
-    """Render with FFmpeg and compare frames with the preview's formulas."""
+    """Join real clips with FFmpeg and compare the frames with the preview's maths."""
 
     @classmethod
     def setUpClass(cls):
         cls.ffmpeg = server._ffmpeg_executable()
         cls.folder = tempfile.TemporaryDirectory()
-        cls.source = Path(cls.folder.name) / 'grey.mp4'
-        # Flat grey with a white right half, so the slide's position is measurable.
-        subprocess.run([cls.ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=gray:s=360x640:r=30:d=3',
-                        '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-filter_complex',
-                        '[0:v]drawbox=x=180:y=0:w=180:h=640:color=white:t=fill[v]', '-map', '[v]', '-map', '1:a',
-                        '-t', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(cls.source)], check=True)
+        folder = Path(cls.folder.name)
+        cls.dark = folder / 'dark.mp4'
+        cls.light = folder / 'light.mp4'
+        for path, colour, tone in ((cls.dark, 'black', 440), (cls.light, 'white', 880)):
+            subprocess.run([cls.ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c={colour}:s=360x640:r=30:d=3',
+                            '-f', 'lavfi', '-i', f'sine=frequency={tone}:sample_rate=48000', '-t', '3',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(path)], check=True)
 
     @classmethod
     def tearDownClass(cls):
         cls.folder.cleanup()
 
-    def render(self, transition, name):
-        output = Path(self.folder.name) / name
-        server._normalize_video_clip(self.source, output, 360, 640, 30, 0, 2, transition=transition)
-        return output
+    def join(self, kind, name, overlap=0.6):
+        work = Path(self.folder.name) / name
+        work.mkdir()
+        joints = render_transitions.plan_joints([2.0, 2.0], [None, {'type': kind, 'duration': overlap}], 30)
+        clips = []
+        for index, source in enumerate((self.dark, self.light)):
+            clip = work / f'clip-{index}.mp4'
+            server._normalize_video_clip(source, clip, 360, 640, 30, 0, 2,
+                                         keyframes=render_transitions.keyframe_times(index, 2.0, joints, 30))
+            clips.append(clip)
+        return render_transitions.join_clips(self.ffmpeg, clips, [2.0, 2.0], joints, 360, 640, 30, work, server.INTERMEDIATE_ENCODE)
 
-    def test_fade_follows_the_preview_curve(self):
-        video = self.render({'in': {'type': 'fade', 'half': 0.5}, 'out': {'type': 'fade', 'half': 0.5}}, 'fade.mp4')
-        full = mean_luma(self.ffmpeg, video, 1.0)
-        self.assertLess(mean_luma(self.ffmpeg, video, 0.0), 8)
-        # Preview opacity at 0.25 s into a 0.5 s fade-in is 0.5 (linear).
-        self.assertAlmostEqual(mean_luma(self.ffmpeg, video, 0.25) / full, 0.5, delta=0.1)
-        self.assertAlmostEqual(mean_luma(self.ffmpeg, video, 1.75) / full, 0.5, delta=0.1)
+    def test_dissolve_overlaps_and_follows_the_preview_curve(self):
+        video = self.join('dissolve', 'dissolve')
+        # 2 s + 2 s with a 0.6 s overlap: 3.4 s, 102 frames.
+        self.assertEqual(frame_count(self.ffmpeg, video), 102)
+        self.assertLess(mean_luma(self.ffmpeg, video, 1.0), 25)
+        self.assertGreater(mean_luma(self.ffmpeg, video, 2.5), 230)
+        # Middle of the overlap (1.4 s → 2.0 s): about half way between black and white.
+        middle = mean_luma(self.ffmpeg, video, 1.7)
+        self.assertGreater(middle, 90)
+        self.assertLess(middle, 170)
 
-    def test_slide_moves_the_frame_as_the_preview_does(self):
-        video = self.render({'in': {'type': 'slide', 'half': 0.5}, 'out': None}, 'slide.mp4')
-        # Preview: dx = (1 - p)^2 of the width. At p = 0.5 the clip's left edge is 25% in,
-        # so the left quarter of the frame is black and the next quarter shows the grey half.
-        frame_time = 0.5 * 0.5
-        self.assertLess(mean_luma(self.ffmpeg, video, frame_time, '80:640:0:0'), 10)
-        self.assertGreater(mean_luma(self.ffmpeg, video, frame_time, '60:640:100:0'), 90)
-        self.assertGreater(mean_luma(self.ffmpeg, video, 1.0, '80:640:0:0'), 90)
+    def test_push_moves_both_clips_as_the_preview_does(self):
+        video = self.join('push_left', 'push')
+        # Half way, A has moved half a frame left and B fills the right half.
+        self.assertLess(mean_luma(self.ffmpeg, video, 1.7, '120:640:20:0'), 40)
+        self.assertGreater(mean_luma(self.ffmpeg, video, 1.7, '120:640:220:0'), 215)
 
-    def test_zoom_scales_about_the_centre_as_the_preview_does(self):
-        source = Path(self.folder.name) / 'left.mp4'
-        subprocess.run([self.ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=gray:s=360x640:r=30:d=3',
-                        '-vf', 'drawbox=x=0:y=0:w=90:h=640:color=white:t=fill', '-t', '3', '-c:v', 'libx264',
-                        '-pix_fmt', 'yuv420p', str(source)], check=True)
-        output = Path(self.folder.name) / 'zoom.mp4'
-        server._normalize_video_clip(source, output, 360, 640, 30, 0, 2,
-                                     transition={'in': None, 'out': {'type': 'zoom', 'half': 0.5}})
-        # Preview scale at the last frame (t = 59/30): 1 + 0.4 * p^2 with p = 0.93, about 1.35, so
-        # the white quarter's edge (x = 90) moves to 180 - 90 * 1.35 = 59 px: column 64-76 turns grey.
-        self.assertGreater(mean_luma(self.ffmpeg, output, 1.0, '12:640:64:0'), 200)
-        self.assertLess(mean_luma(self.ffmpeg, output, 1.95, '12:640:64:0'), 160)
-        self.assertGreater(mean_luma(self.ffmpeg, output, 1.95, '12:640:40:0'), 200)
+    def test_wipe_circle_and_black_fade(self):
+        wipe = self.join('wipe_right', 'wipe')
+        self.assertGreater(mean_luma(self.ffmpeg, wipe, 1.7, '100:640:20:0'), 215)  # B comes in from the left
+        self.assertLess(mean_luma(self.ffmpeg, wipe, 1.7, '100:640:240:0'), 40)
+        circle = self.join('circle', 'circle')
+        self.assertGreater(mean_luma(self.ffmpeg, circle, 1.7, '40:40:160:300'), 215)  # centre first
+        self.assertLess(mean_luma(self.ffmpeg, circle, 1.7, '30:30:0:0'), 40)  # corners last
+        black = self.join('white', 'white')
+        self.assertGreater(mean_luma(self.ffmpeg, black, 1.69), 235)
 
-    def test_whip_blurs_while_it_slides(self):
-        whip = self.render({'in': {'type': 'whip', 'half': 0.3}, 'out': None}, 'whip.mp4')
-        # The hard grey/white edge is smeared during the whip and sharp afterwards.
-        sharp = mean_luma(self.ffmpeg, whip, 1.0, '4:640:176:0')
-        self.assertLess(abs(sharp - 128), 40)
-        self.assertGreater(whip.stat().st_size, 0)
+    def test_sound_crossfades_and_lasts_as_long_as_the_picture(self):
+        video = self.join('dissolve', 'sound')
+        probe = subprocess.run([self.ffmpeg, '-v', 'error', '-i', str(video), '-map', '0:a:0', '-f', 'null', '-'],
+                               capture_output=True, text=True)
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        stats = subprocess.run([self.ffmpeg, '-i', str(video), '-map', '0:a:0', '-af', 'astats', '-f', 'null', '-'],
+                               capture_output=True, text=True).stderr
+        duration = re.findall(r'time=(\d+):(\d+):([\d.]+)', stats)[-1]
+        seconds = int(duration[0]) * 3600 + int(duration[1]) * 60 + float(duration[2])
+        self.assertAlmostEqual(seconds, 3.4, delta=0.06)
+
+    def test_every_transition_renders(self):
+        for kind in render_transitions.TYPES:
+            with self.subTest(kind=kind):
+                video = self.join(kind, f'all-{kind}', overlap=0.3)
+                self.assertEqual(frame_count(self.ffmpeg, video), 111)
 
 
 class TextStyleTests(unittest.TestCase):

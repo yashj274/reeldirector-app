@@ -5,3 +5,5 @@ supabase>=2.0,<3.0
 requests>=2.31.0
 anthropic>=2.17,<3
 imageio-ffmpeg>=0.6.0
+numpy>=1.26
+opencv-python-headless>=4.9

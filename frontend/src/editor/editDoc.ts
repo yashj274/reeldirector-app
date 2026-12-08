@@ -2,7 +2,7 @@
 // No React or React Native imports here: tests run this file directly in Node.
 import { animationIn, animationOut } from './textAnim.ts';
 import { textEffect } from './textEffects.ts';
-import { transitionPayload } from './transitions.ts';
+import { jointOverlap, normalizeTransition, transitionPayload } from './transitions.ts';
 import type {
   AudioItem, EditMeta, EditProject, ImageItem, TextItem, Track, TrackItem, TrackKind, Transition, VideoItem,
 } from './types';
@@ -83,16 +83,33 @@ function withItems(doc: EditProject, kind: TrackKind, items: TrackItem[]): EditP
   return { ...doc, tracks };
 }
 
-/** The main track has no gaps: each clip starts where the previous one ends. */
+/**
+ * The main track has no gaps: each clip starts where the previous one ends, or, when
+ * a transition joins them, that many seconds earlier, so the two clips overlap while
+ * the transition plays (as in CapCut and Instagram Edits).
+ */
 export function reflowMain(items: VideoItem[]): VideoItem[] {
-  let cursor = 0;
-  return items.map((item) => {
+  const durations = items.map((item) => {
     const speed = SPEEDS.includes(item.speed as any) ? item.speed : 1;
-    const duration = round(Math.max(0.05, (item.outPoint - item.inPoint) / speed));
-    const next = { ...item, speed, start: round(cursor), duration };
-    cursor += duration;
+    return round(Math.max(0.05, (item.outPoint - item.inPoint) / speed));
+  });
+  let cursor = 0;
+  return items.map((item, index) => {
+    const speed = SPEEDS.includes(item.speed as any) ? item.speed : 1;
+    const transition = index ? normalizeTransition(item.transitionIn) : null;
+    const overlap = transition ? jointOverlap(transition.duration, durations[index - 1], durations[index]) : 0;
+    const start = round(Math.max(0, cursor - overlap));
+    const next: VideoItem = { ...item, speed, start, duration: durations[index], transitionIn: transition ?? undefined };
+    if (!transition) delete (next as any).transitionIn;
+    cursor = start + durations[index];
     return next;
   });
+}
+
+/** The overlap (seconds) between clip `index` and the clip before it; 0 for a plain cut. */
+export function overlapBefore(items: VideoItem[], index: number) {
+  if (index < 1 || !items[index] || !items[index - 1]) return 0;
+  return round(Math.max(0, items[index - 1].start + items[index - 1].duration - items[index].start));
 }
 
 function setMain(doc: EditProject, items: VideoItem[]) {
@@ -253,13 +270,14 @@ export function setTransition(doc: EditProject, id: string, transition: Transiti
   const items = mainItems(doc);
   const index = items.findIndex((item) => item.id === id);
   if (index < 1) return doc;
-  return updateItem(doc, id, { transitionIn: transition.type === 'none' ? undefined : transition } as Partial<VideoItem>);
+  const next = normalizeTransition(transition) ?? undefined;
+  return setMain(doc, items.map((item) => (item.id === id ? { ...item, transitionIn: next } : item)));
 }
 
 /** Use one transition at every joint. */
 export function setAllTransitions(doc: EditProject, transition: Transition): EditProject {
   const items = mainItems(doc).map((item, index) => ({
-    ...item, transitionIn: index && transition.type !== 'none' ? transition : undefined,
+    ...item, transitionIn: index ? normalizeTransition(transition) ?? undefined : undefined,
   }));
   return setMain(doc, items);
 }
@@ -288,12 +306,16 @@ export function mainFromShotEdits(doc: EditProject, order: number[], edits: { sh
 
 // ---------------------------------------------------------------- migration and reconciliation
 
-type ClipInfo = { shotIndex: number; src: string; sourceDuration: number };
+/** `versions`: every file of the same take (original and stabilized), so switching keeps the trims. */
+type ClipInfo = { shotIndex: number; src: string; sourceDuration: number; versions: string[] };
 
 function projectClips(project: any): ClipInfo[] {
   return (Array.isArray(project?.clips) ? project.clips : []).flatMap((clip: any, index: number) => {
     const shot = Number.isInteger(Number(clip?.shot_index)) ? Number(clip.shot_index) : index;
-    return clip?.video_storage_path ? [{ shotIndex: shot, src: String(clip.video_storage_path), sourceDuration: Math.max(MIN_ITEM, finite(clip.duration_seconds, 5)) }] : [];
+    if (!clip?.video_storage_path) return [];
+    const src = String(clip.video_storage_path);
+    const versions = [src, clip.original_storage_path, clip.stabilized_storage_path].filter((path): path is string => typeof path === 'string' && !!path);
+    return [{ shotIndex: shot, src, sourceDuration: Math.max(MIN_ITEM, finite(clip.duration_seconds, 5)), versions }];
   });
 }
 
@@ -354,7 +376,7 @@ export function migrateV1(v1: EditProject, settings: Record<string, any>): EditP
 export function reconcile(doc: EditProject, project: any): EditProject {
   const clips = projectClips(project);
   const byShot = new Map(clips.map((clip) => [clip.shotIndex, clip]));
-  const bySrc = new Map(clips.map((clip) => [clip.src, clip]));
+  const bySrc = new Map(clips.flatMap((clip) => clip.versions.map((path) => [path, clip] as const)));
   const meta = { ...DEFAULT_META, ...doc.meta };
   const known = new Set(meta.knownShots || []);
 
@@ -362,12 +384,13 @@ export function reconcile(doc: EditProject, project: any): EditProject {
     const clip = (item.shotIndex !== undefined ? byShot.get(item.shotIndex) : undefined) || bySrc.get(item.src);
     if (!clip) return [];
     known.add(clip.shotIndex);
-    if (clip.src !== item.src) {
+    if (clip.src !== item.src && !clip.versions.includes(item.src)) {
       // A retake replaced the recording: the old in/out points no longer apply.
       return [{ ...item, src: clip.src, shotIndex: clip.shotIndex, sourceDuration: clip.sourceDuration, inPoint: 0, outPoint: clip.sourceDuration }];
     }
     const outPoint = Math.min(item.outPoint, Math.max(clip.sourceDuration, item.inPoint + MIN_ITEM));
-    return [{ ...item, shotIndex: clip.shotIndex, sourceDuration: clip.sourceDuration, outPoint }];
+    // Same take (perhaps switched to or from its stabilized copy): keep the trims, follow the file.
+    return [{ ...item, src: clip.src, shotIndex: clip.shotIndex, sourceDuration: clip.sourceDuration, outPoint }];
   });
   for (const clip of clips) {
     if (known.has(clip.shotIndex)) continue;

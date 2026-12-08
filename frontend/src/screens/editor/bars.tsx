@@ -92,9 +92,10 @@ function ZoomSlider({ zoom, onZoom }: { zoom: number; onZoom: (zoom: number) => 
 }
 
 export type ToolName = 'audio' | 'text' | 'voice' | 'captions' | 'broll' | 'looks' | 'format' | 'addClip'
-  | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'export';
+  | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'stabilize' | 'export';
 
 const TOOLS: { name: ToolName; icon: string; label: string }[] = [
+  { name: 'transition', icon: 'git-compare-outline', label: 'Transitions' },
   { name: 'audio', icon: 'musical-notes-outline', label: 'Audio' },
   { name: 'text', icon: 'text-outline', label: 'Text' },
   { name: 'captions', icon: 'chatbox-ellipses-outline', label: 'Captions' },
@@ -112,7 +113,7 @@ export function ToolBar({ onOpen }: { onOpen: (tool: ToolName) => void }) {
   );
 }
 
-export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'duplicate' | 'replace' | 'delete' | 'editText';
+export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'stabilize' | 'duplicate' | 'replace' | 'delete' | 'editText';
 
 const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; label: string }[]> = {
   video: [
@@ -120,6 +121,7 @@ const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; lab
     { action: 'speed', icon: 'speedometer-outline', label: 'Speed' },
     { action: 'volume', icon: 'volume-high-outline', label: 'Volume' },
     { action: 'filter', icon: 'color-wand-outline', label: 'Filter' },
+    { action: 'stabilize', icon: 'hand-left-outline', label: 'Stabilize' },
     { action: 'duplicate', icon: 'copy-outline', label: 'Duplicate' },
     { action: 'replace', icon: 'swap-horizontal-outline', label: 'Replace' },
     { action: 'delete', icon: 'trash-outline', label: 'Delete' },
