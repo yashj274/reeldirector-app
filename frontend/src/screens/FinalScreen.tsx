@@ -196,7 +196,7 @@ export default function FinalPlayer() {
             {url ? (
               <VideoView
                 player={player}
-                style={StyleSheet.absoluteFill}
+                style={styles.videoFill}
                 contentFit="contain"
                 nativeControls
                 testID="final-video-view"
@@ -288,7 +288,7 @@ export default function FinalPlayer() {
 
       <Modal visible={fs} animationType="fade" onRequestClose={() => setFs(false)}>
         <View style={{ flex: 1, backgroundColor: theme.color.black }}>
-          <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls />
+          <VideoView player={player} style={styles.videoFill} contentFit="contain" nativeControls />
           <SafeAreaView style={{ position: 'absolute', top: 0, left: 0 }}>
             <Pressable style={styles.fsClose} onPress={() => setFs(false)} testID="final-fullscreen-close">
               <Ionicons name="close" size={26} color={theme.color.white} />
@@ -365,6 +365,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 12 },
   title: { fontFamily: theme.font.textBold, flex: 1, color: theme.color.onSurface, fontSize: theme.size.lg },
+  // On the web a <video> ignores top/left/right/bottom and keeps its native size (1080×1920),
+  // so it needs an explicit width and height to fit the frame.
+  videoFill: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
   playerWrap: { alignSelf: 'center', borderRadius: theme.radius.lg, overflow: 'hidden', backgroundColor: theme.color.black },
   playerTopBar: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
   playerBadge: { paddingHorizontal: 10, height: 28, borderRadius: theme.radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
