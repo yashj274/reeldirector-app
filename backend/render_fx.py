@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 GLITCH_BANDS = 20
+STRIP_ROWS = 160
 GLITCH_STEPS = 14
 TYPES = ("zoom_blur", "whip_blur", "spin_blur", "cube", "flip", "light_leak", "film_burn", "flare",
          "rgb_split", "glitch", "vhs", "ripple", "swirl", "wave", "fisheye", "split", "feather", "clock", "diamond")
@@ -60,18 +61,35 @@ def _smoothstep(e0, e1, x):
 
 
 class Sampler:
-    """A(uv) / B(uv): read a frame at normalized coordinates, black outside."""
+    """A(uv) / B(uv): read a frame at normalized coordinates, black outside.
+
+    The frame stays 8-bit and is only turned into floats after sampling, which keeps
+    memory low enough for a small server (a 720p float frame is 11 MB; 8-bit is 2.8 MB).
+    """
 
     def __init__(self, image: np.ndarray):
-        self.image = image.astype(np.float32) / 255.0
+        self.image = np.ascontiguousarray(image)
         self.height, self.width = image.shape[:2]
 
-    def __call__(self, u, v):
+    def _maps(self, u, v):
         mapx = (np.asarray(u, np.float32) * self.width - 0.5).astype(np.float32)
         mapy = (np.asarray(v, np.float32) * self.height - 0.5).astype(np.float32)
+        inside = (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)
+        return mapx, mapy, inside
+
+    def __call__(self, u, v):
+        mapx, mapy, inside = self._maps(u, v)
         out = cv2.remap(self.image, mapx, mapy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
-        inside = ((u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)).astype(np.float32)
-        return out * inside[..., None]
+        out[~inside] = 0
+        return out.astype(np.float32) * (1 / 255.0)
+
+    def channel(self, u, v, index: int):
+        """One colour channel only (for RGB split effects): a third of the memory."""
+        mapx, mapy, inside = self._maps(u, v)
+        out = cv2.remap(np.ascontiguousarray(self.image[..., index]), mapx, mapy, cv2.INTER_LINEAR,
+                        borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        out[~inside] = 0
+        return out.astype(np.float32) * (1 / 255.0)
 
 
 def _mirror(x):
@@ -95,6 +113,8 @@ def _screen(base, light):
 
 
 def _split_rgb(sample, u, v, k):
+    if hasattr(sample, "channel"):
+        return np.stack([sample.channel(u + k, v, 0), sample.channel(u, v, 1), sample.channel(u - k, v, 2)], axis=-1)
     return np.stack([sample(u + k, v)[..., 0], sample(u, v)[..., 1], sample(u - k, v)[..., 2]], axis=-1)
 
 
@@ -113,12 +133,18 @@ def composite(kind: str, a_rgb: np.ndarray, b_rgb: np.ndarray, p: float) -> np.n
         a_img, b_img = a_rgb, b_rgb
     h, w = a_img.shape[:2]
     A, B = Sampler(a_img), Sampler(b_img)
-    u, v = np.meshgrid((np.arange(w, dtype=np.float32) + 0.5) / w, (np.arange(h, dtype=np.float32) + 0.5) / h)
     asp = width / height
     e = float(_ease(p))
     b = _bump(p)
-    col = _draw(kind, A, B, u, v, p, e, b, asp, height)
-    out = np.clip(col * 255 + 0.5, 0, 255).astype(np.uint8)
+    # Every effect is a per-pixel formula, so draw the frame in strips: peak memory is a
+    # fraction of drawing it whole (a small server has 512 MB in all).
+    out = np.empty((h, w, 3), np.uint8)
+    xs = (np.arange(w, dtype=np.float32) + 0.5) / w
+    for top in range(0, h, STRIP_ROWS):
+        rows = np.arange(top, min(h, top + STRIP_ROWS), dtype=np.float32)
+        u, v = np.meshgrid(xs, (rows + 0.5) / h)
+        col = _draw(kind, A, B, u, v, p, e, b, asp, height)
+        out[top:top + len(rows)] = np.clip(col * 255 + 0.5, 0, 255).astype(np.uint8)
     if small:
         out = cv2.resize(out, (width, height), interpolation=cv2.INTER_LINEAR)
     return out

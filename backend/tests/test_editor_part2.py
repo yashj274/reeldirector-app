@@ -424,3 +424,13 @@ class PreviewCopyTests(unittest.TestCase):
                 with self.subTest(body=body), self.assertRaises(HTTPException) as raised:
                     asyncio.run(server.clip_preview(server.ClipPreviewIn(project_id='p', **body), user={'id': 'u'}))
                 self.assertEqual(raised.exception.status_code, 400)
+
+
+class ScanDedupeTests(unittest.TestCase):
+    def test_near_duplicate_scan_items_are_merged(self):
+        key = next(k for k in server.SCAN_LIST_LIMITS if k not in server.SCAN_ITEM_FIELDS)
+        data = {k: [] for k in server.SCAN_LIST_LIMITS}
+        data[key] = ['wall-mounted wooden shelf', 'framed photo and small decor', 'person in brown hoodie',
+                     'person in brown hoodie and glasses', 'wooden wall shelf', 'framed photo', 'laptop']
+        self.assertEqual(server.normalize_scan(data)[key],
+                         ['wall-mounted wooden shelf', 'framed photo and small decor', 'person in brown hoodie', 'laptop'])

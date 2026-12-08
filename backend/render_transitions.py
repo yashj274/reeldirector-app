@@ -279,7 +279,9 @@ def _frames(ffmpeg: str, source: Path, start: float, count: int, width: int, hei
     """Yield `count` RGB frames of `source` from `start` seconds, one at a time."""
     import numpy as np
 
-    command = [ffmpeg, "-v", "error", "-ss", f"{max(0.0, start):.4f}", "-i", str(source), "-frames:v", str(count),
+    # One decoding thread: on a many-core host FFmpeg would otherwise reserve frame
+    # buffers per core, and the small server's memory is shared with everything else.
+    command = [ffmpeg, "-v", "error", "-threads", "1", "-ss", f"{max(0.0, start):.4f}", "-i", str(source), "-frames:v", str(count),
                "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     size = width * height * 3
