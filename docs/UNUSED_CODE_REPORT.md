@@ -1,5 +1,14 @@
 # Unused code report (8 Dec 2026)
 
+> **Outcome (8 Dec 2026, owner's decision "use what helps, remove the rest"):**
+> - **Used instead of removed:** the two translation-status labels in D6. The language screen now shows
+>   "Preparing your language…" and a retry message, and the server translates label batches in parallel.
+> - **Removed:** A1–A7, B1–B8, C1–C4 (plus their helpers `download_remote_media`, `FAL_KEY`, the `ai_video`
+>   rate-limit bucket and an unused `urlparse` import), D1–D5, and the other 65 labels in D6.
+> - **Kept:** D7 (the code is used; only the `export` keyword is extra).
+> - `expo-web-browser` (B5) is re-added by the Google/Apple sign-in work, which needs it.
+
+
 Report only: **nothing has been deleted**. Each item was found with a tool (knip for the app,
 vulture for the server, plus custom checks) and then confirmed by hand. Reply with the
 numbers you want removed, and the removal will go in its own pull request with tests.

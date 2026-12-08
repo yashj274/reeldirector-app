@@ -18,7 +18,6 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
 
 import anthropic
 import requests
@@ -48,8 +47,6 @@ CLAUDE_SMART_MODEL = os.environ.get("CLAUDE_SMART_MODEL", "claude-sonnet-5-5")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 GEMINI_SCAN_MODEL = os.environ.get("GEMINI_SCAN_MODEL", "gemini-3.5-flash-lite")
-FAL_KEY = os.environ.get("FAL_KEY", "")
-FAL_VIDEO_MODEL = "fal-ai/wan/v2.7/text-to-video"
 CREATOMATE_API_KEY = os.environ.get("CREATOMATE_API_KEY", "")
 # AI Studio reference sources (all optional; official APIs only).
 PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "")
@@ -112,26 +109,6 @@ class ProjectRecommendationIn(BaseModel):
     title: str = ""
     purpose: str
     language: str = "en"
-
-class ProjectOut(BaseModel):
-    id: str
-    user_id: str
-    title: str
-    shoot_type: str
-    purpose: str
-    mood: str
-    duration_seconds: int
-    style: str
-    platform: str
-    audience: str
-    status: str  # draft, storyboarded, shooting, editing, exported
-    storyboard: Optional[List[Dict[str, Any]]] = None
-    scene_map: Optional[Dict[str, Any]] = None
-    clips: List[Dict[str, Any]] = []
-    export_url: Optional[str] = None
-    thumbnail_url: Optional[str] = None
-    created_at: str
-    updated_at: str
 
 class SceneScanIn(BaseModel):
     image_base64: Optional[str] = None  # jpeg base64 without header; kept for older clients
@@ -300,23 +277,6 @@ def normalize_auto_edit_result(result: Any, shots: List[Dict[str, Any]], style: 
     }
 
 
-class AiVideoIn(BaseModel):
-    shot_index: int
-    prompt: str
-    duration_seconds: int = 5
-    aspect_ratio: str = "9:16"
-    resolution: str = "720p"
-
-
-class ShotPatch(BaseModel):
-    title: Optional[str] = None
-    description: Optional[str] = None
-    camera_movement: Optional[str] = None
-    shot_size: Optional[str] = None
-    duration_seconds: Optional[float] = None
-    direction: Optional[str] = None
-
-
 class StoryboardPatch(BaseModel):
     shots: List[Dict[str, Any]]
 
@@ -329,10 +289,6 @@ class RegenShotIn(BaseModel):
 
 class StoryboardRequest(BaseModel):
     language: Optional[str] = None
-
-
-class RetakeIn(BaseModel):
-    shot_index: int
 
 
 # ---------------- Supabase Helpers ----------------
@@ -401,7 +357,6 @@ AI_RATE_LIMITS: Dict[str, Tuple[int, int]] = {
     "director": (_limit_from_env("AI_LIMIT_DIRECTOR_PER_10MIN", 60), 600),
     "clip_quality": (_limit_from_env("AI_LIMIT_CLIP_QUALITY_PER_10MIN", 60), 600),
     "auto_edit": (_limit_from_env("AI_LIMIT_AUTO_EDIT_PER_10MIN", 10), 600),
-    "ai_video": (_limit_from_env("AI_LIMIT_AI_VIDEO_PER_HOUR", 5), 3600),
 }
 AI_DAILY_LIMIT = _limit_from_env("AI_LIMIT_DAILY_PER_USER", 400)
 # In-process sliding windows. The API runs as one uvicorn process; move this to a
@@ -1129,17 +1084,7 @@ async def root():
         "claude_configured": bool(ANTHROPIC_API_KEY),
         "claude_models": {"fast": CLAUDE_FAST_MODEL, "smart": CLAUDE_SMART_MODEL},
         "gemini_configured": bool(GEMINI_API_KEY), "gemini_model": GEMINI_MODEL,
-        "video_generation_configured": bool(FAL_KEY),
         "creatomate_configured": bool(CREATOMATE_API_KEY),
-    }
-
-
-@api.get("/capabilities")
-async def capabilities():
-    return {
-        "video_generation": bool(FAL_KEY),
-        "creatomate_rendering": bool(CREATOMATE_API_KEY),
-        "local_rendering": True,
     }
 
 
@@ -1162,42 +1107,6 @@ def _provider_json_sync(method: str, url: str, headers: Dict[str, str], payload:
 
 async def provider_json(method: str, url: str, headers: Dict[str, str], payload: Optional[Dict[str, Any]] = None) -> Any:
     return await asyncio.to_thread(_provider_json_sync, method, url, headers, payload)
-
-
-def _download_remote_media_sync(url: str, allowed_suffixes: tuple[str, ...]) -> bytes:
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname or not any(
-        parsed.hostname == suffix.lstrip(".") or parsed.hostname.endswith(suffix)
-        for suffix in allowed_suffixes
-    ):
-        raise RuntimeError("The video provider returned an untrusted media URL")
-    response = requests.get(url, timeout=(20, 180), stream=True)
-    if not response.ok:
-        raise RuntimeError(f"Could not download the rendered video ({response.status_code})")
-    final_host = urlparse(response.url).hostname or ""
-    if not any(final_host == suffix.lstrip(".") or final_host.endswith(suffix) for suffix in allowed_suffixes):
-        raise RuntimeError("The video provider redirected to an untrusted media host")
-    max_bytes = 200 * 1024 * 1024
-    length = response.headers.get("content-length")
-    if length and int(length) > max_bytes:
-        raise RuntimeError("The generated video is larger than the 200 MB project limit")
-    chunks = []
-    total = 0
-    for chunk in response.iter_content(chunk_size=1024 * 1024):
-        if not chunk:
-            continue
-        total += len(chunk)
-        if total > max_bytes:
-            raise RuntimeError("The generated video is larger than the 200 MB project limit")
-        chunks.append(chunk)
-    data = b"".join(chunks)
-    if not data:
-        raise RuntimeError("The video provider returned an empty file")
-    return data
-
-
-async def download_remote_media(url: str, allowed_suffixes: tuple[str, ...]) -> bytes:
-    return await asyncio.to_thread(_download_remote_media_sync, url, allowed_suffixes)
 
 
 @api.get("/auth/me")
@@ -1238,7 +1147,6 @@ async def admin_overview(_user=Depends(require_admin)):
             "gemini": bool(GEMINI_API_KEY),
             "local_rendering": True,
             "creatomate": bool(CREATOMATE_API_KEY),
-            "ai_video": bool(FAL_KEY),
         },
     }
 
@@ -1644,29 +1552,6 @@ async def studio_chat(body: StudioChatIn, _user=Depends(require_admin)):
 
 
 # ---------------- Templates ----------------
-TEMPLATES = [
-    {"id": "wedding", "name": "Wedding Cinema", "mood": "Emotional • Romantic", "duration": 45, "style": "cinematic",
-     "image": "https://images.pexels.com/photos/33419097/pexels-photo-33419097.jpeg"},
-    {"id": "travel", "name": "Travel Vlog", "mood": "Adventure • Wide", "duration": 30, "style": "cinematic",
-     "image": "https://images.unsplash.com/photo-1534196213718-bd643e406be4"},
-    {"id": "food", "name": "Food Cinematic", "mood": "Warm • Macro", "duration": 20, "style": "cinematic",
-     "image": "https://images.unsplash.com/photo-1623594629187-2a68392cbab9?w=940"},
-    {"id": "fashion", "name": "Fashion Editorial", "mood": "Bold • Editorial", "duration": 25, "style": "editorial",
-     "image": "https://images.unsplash.com/photo-1664076458686-3449062080ac?w=940"},
-    {"id": "gym", "name": "Gym Motivation", "mood": "High Energy", "duration": 20, "style": "action",
-     "image": "https://images.unsplash.com/photo-1550345332-09e3ac987658?w=940"},
-    {"id": "real_estate", "name": "Real Estate", "mood": "Luxury • Spacious", "duration": 40, "style": "luxury",
-     "image": "https://images.pexels.com/photos/33529500/pexels-photo-33529500.jpeg?w=940"},
-    {"id": "product", "name": "Product Showcase", "mood": "Clean • Premium", "duration": 15, "style": "minimal",
-     "image": "https://images.unsplash.com/photo-1761701390293-27a1d3fa9df5?w=940"},
-    {"id": "viral", "name": "Viral Reel", "mood": "Fast • Bold", "duration": 15, "style": "fast_pace",
-     "image": "https://images.pexels.com/photos/13327382/pexels-photo-13327382.jpeg?w=940"},
-]
-
-@api.get("/templates")
-async def list_templates():
-    return TEMPLATES
-
 
 # ---------------- Projects ----------------
 def project_out(doc: Dict[str, Any]) -> Dict[str, Any]:
@@ -1930,42 +1815,25 @@ UI_TRANSLATION_SOURCE = {
     "new_here": "New here?", "create_account": "Create an account", "create_account_title": "Create account",
     "signup_subtitle": "Your first reel is 60 seconds away.", "full_name": "Full name", "have_account": "Have an account?",
     "send_reset_link": "Send reset link", "reset_password": "Reset password", "new_password": "New password",
-    "update_password": "Update password", "give_reel_name": "Give it a name", "new_reel": "New Reel",
+    "update_password": "Update password", "new_reel": "New Reel",
     "type_of_shoot": "Type of shoot", "mood": "Mood", "duration": "Duration", "ai_picks": "AI picks", "platform": "Platform",
     "purpose_label": "What is it for?", "purpose_hint": "Describe what the video should show and why you are making it.",
     "purpose_placeholder": "Describe your project and we'll shape the perfect reel for it…",
     "purpose_required": "Add a little more detail so the AI can plan your story (at least 10 characters).",
-    "target_audience": "Target audience (optional)", "create_project": "Create project",
+    "target_audience": "Target audience (optional)",
     "custom_script": "Your custom script", "scene_scan_label": "AI environment scan", "scene_elements": "Seen in your space",
     "script_and_shots": "Custom script and shots", "storyboard": "Storyboard", "shots_progress": "shots",
     "no_purpose": "No purpose set", "generate_storyboard": "Generate AI storyboard",
-    "directing_your_shoot": "Directing your shoot…", "preview_final_reel": "Preview final reel",
-    "continue_shooting": "Continue shooting", "reshoot": "Reshoot", "edit_video_export": "Edit video & export",
+    "directing_your_shoot": "Directing your shoot…", "preview_final_reel": "Preview final reel", "edit_video_export": "Edit video & export",
     "scan_fallback": "Automatic scan was unavailable; the script uses your description.",
-    "clip_filter": "Clip filter", "overall_look": "Overall look", "title_text": "Title text",
-    "sound_mix": "Sound mix", "export_format": "Export format", "save_edit": "Save edit",
-    "edits_saved": "Edits saved", "render_upload_ready": "Render upload-ready video",
-    "editor_title": "Video editor", "editor_heading": "Shape your final video",
-    "editor_subheading": "Arrange and trim clips, choose a look, add a title, and balance your audio.",
-    "clip_order_trims": "Clip order & trims", "clip_order_help": "Use the arrows to reorder. Trim the in and out points in half-second steps.",
-    "ai_clip": "AI clip", "recorded_clip": "Recorded clip", "preview_opening_title": "Preview · opening title and clip filter",
-    "preview_selected_filter": "Preview · selected clip filter", "included_final": "Included in final video",
-    "skipped_final": "Skipped in final video", "overall_grade": "Apply a finishing grade to the whole video.",
-    "title_overlay_help": "Add a readable title overlay to the opening of your video.",
-    "sound_mix_help": "Adjust the soundtrack against audio captured with your clips.",
-    "export_help": "Choose a format that matches where you’ll upload.",
-    "record_clip_to_edit": "Record or upload at least one clip to start editing.", "type_title": "Type your title",
-    "font": "Font", "placement_size_color": "Placement · size · color", "original_clip_audio": "Original clip audio",
-    "soundtrack": "Soundtrack", "add_soundtrack": "Add a soundtrack", "frame_clips": "Frame the clips",
-    "fill_frame": "Fill frame", "fit_whole_clip": "Fit whole clip", "resolution": "Resolution", "frame_rate": "Frame rate",
-    "clips_in_edit": "Clips in edit", "estimated_length": "Estimated length", "export_size": "Export size",
+    "soundtrack": "Soundtrack", "resolution": "Resolution",
     "rendering_video": "Rendering your video…", "saving": "Saving…",
     "reel_name_example": "Example: Sunset rooftop", "audience_example": "Example: families, students, food lovers",
     "move_static": "Hold still", "move_pan_left": "Pan left", "move_pan_right": "Pan right",
     "move_tilt_up": "Tilt up", "move_tilt_down": "Tilt down", "move_dolly_in": "Move closer",
     "move_dolly_out": "Step back", "move_tracking": "Follow the subject", "move_orbit": "Circle the subject",
     "move_reveal": "Slide aside to reveal", "move_handheld": "Move gently",
-    "custom": "Custom", "title_required_error": "Give your reel a name first.",
+    "custom": "Custom",
     "email_reset_copy": "Enter your account email and we’ll send you a secure reset link.",
     "choose_password_copy": "Choose a new password for your account.",
     "password_reset_expired": "This password reset link has expired. Request a new one.",
@@ -1977,7 +1845,7 @@ UI_TRANSLATION_SOURCE = {
     "dashboard_hello": "Hey {name}", "ready_magic": "Ready to make magic?", "start_new_reel": "Start a new reel",
     "ai_plans_directs_edits": "AI plans, directs, and edits for you.", "cinematic_templates": "Cinematic Templates",
     "recent_projects": "Recent projects", "see_all": "See all", "first_masterpiece": "Your first masterpiece is one tap away.",
-    "try_again": "Try again", "sign_in_again": "Sign in again", "no_projects": "No projects yet. Tap + to create one.",
+    "try_again": "Try again", "sign_in_again": "Sign in again",
     "profile": "Profile", "preferences": "Preferences", "account": "Account", "support": "Support",
     "creator_skill_level": "How much filming experience do you have?",
     "my_creator_style": "My creator style", "creator_style_help": "Your choices and recent reels help personalize new shot plans.",
@@ -2021,13 +1889,11 @@ UI_TRANSLATION_SOURCE = {
     "export_other_format": "Export in another format", "loading_reel": "Loading your reel…",
     "could_not_open_reel": "Could not open this reel", "project_unavailable": "The project is unavailable.",
     "go_back": "Go back", "video_saved": "Video saved", "reel_saved_library": "Your finished reel is in your photo library.",
-    "save_video_failed": "Could not save video", "allow_library_save": "Allow photo-library access to save the video.",
-    "camera_mic_title": "Camera and microphone access needed",
+    "save_video_failed": "Could not save video",
     "camera_https_copy": "This local link cannot open a live camera. Use the button below to record with your phone camera or choose a saved clip.",
-    "camera_permission_copy": "Allow both so the app can show shot guidance and record video with sound.",
     "phone_camera_clip_ready": "Phone camera clip ready", "record_or_choose_video": "Record or choose a video",
-    "open_live_camera": "Open live camera", "live_camera": "Live camera preview", "checking_clip_frame": "Checking a frame from your clip…",
-    "shot_counter": "SHOT {current}/{total}", "video_mode": "Video", "stabilized_mode": "Stabilized",
+    "open_live_camera": "Open live camera", "live_camera": "Live camera preview",
+    "shot_counter": "SHOT {current}/{total}", "stabilized_mode": "Stabilized",
     "grid": "Grid", "flip_camera": "Flip camera",
     "use_your_audio": "Use your own audio", "current_music_mix": "Your music will be mixed with the sound recorded by the camera.",
     "import_audio_mix": "Import an audio file to mix it with your recorded clips.", "pause_preview": "Pause preview",
@@ -2055,31 +1921,27 @@ UI_TRANSLATION_SOURCE = {
     "regen_notes_example": "Example: more dramatic, add golden hour light", "new_shot": "New Shot",
     "describe_shot": "Describe this shot", "hold_camera_steady": "Hold camera steady",
     "shot_size_extreme_wide": "Extreme wide", "shot_size_wide": "Wide", "shot_size_medium": "Medium",
-    "shot_size_close_up": "Close-up", "shot_size_extreme_close_up": "Extreme close-up",
-    "edit_filters_text_trim": "Edit filters, text & trim", "confirm_new_password": "Confirm new password",
+    "shot_size_close_up": "Close-up", "shot_size_extreme_close_up": "Extreme close-up", "confirm_new_password": "Confirm new password",
     "request_another_link": "Request another link", "could_not_update_password": "Could not update your password. Please try again.",
     "environment_scan": "AI environment scan", "scan_explainer": "Scan the place you will film. The AI will use the scene and your description to write a custom shot plan.",
     "camera_access_needed": "Camera access needed", "scan_permission": "Allow camera access to scan the filming environment.",
-    "grant_access": "Grant access", "scan_scene": "Scan scene", "analyzing_scene": "Analyzing scene…",
+    "grant_access": "Grant access", "analyzing_scene": "Analyzing scene…",
     "scan_start": "Start scan", "scan_stop": "Stop scan & analyze", "starting_camera": "Starting camera…",
     "scan_capture_hint": "Pan slowly around the space. The scan keeps 6–8 sharp, different angles.",
     "scan_angles_progress": "{count} of {total} angles", "scan_pan_hint": "Pan slowly to the right",
     "scan_slow_down": "Too blurry. Slow down a little.", "scan_keep_panning": "Same view. Keep panning.",
     "scan_found": "What I found", "scan_best_spots": "Best spots to film", "scan_watch_out": "Watch out for",
     "scan_light": "Light", "scan_backgrounds": "Best backgrounds",
-    "scene_analyzed": "Scene analyzed", "lighting": "Lighting", "composition": "Composition",
-    "suggested_shots": "Suggested shots", "scan_again": "Scan again", "generate_script": "Use scan & write my script",
-    "skip_scan": "Continue without a scan", "start_shooting": "Start shooting", "generating_story": "Writing your custom story…",
+    "scene_analyzed": "Scene analyzed", "scan_again": "Scan again", "generate_script": "Use scan & write my script",
+    "skip_scan": "Continue without a scan", "start_shooting": "Start shooting",
     "move_guide": "Movement guide", "live_director": "Live director", "director_checking": "Finding the best shot in this scene…",
     "director_refresh": "Get another direction",
     "flashlight": "Flashlight", "brightness": "Brightness",
     "zoom": "Zoom", "zoom_unavailable": "This camera cannot change zoom right now.",
-    "brightness_up": "Increase brightness", "brightness_down": "Decrease brightness",
-    "blur": "Blur", "exposure": "Exposure", "framing": "Framing", "stability": "Stability",
+    "brightness_up": "Increase brightness", "brightness_down": "Decrease brightness", "exposure": "Exposure", "framing": "Framing", "stability": "Stability",
     "clip_saved": "Clip saved", "great_shot": "Great shot!", "retake_suggested": "Retake suggested",
-    "retake_required": "Retake required", "your_shot": "Your shot · watch it back", "retake": "Retake",
-    "next_shot": "Next shot", "finish_edit": "Finish & edit", "camera_movement_unavailable": "This browser cannot control the flashlight on this device.",
-    "translation_loading": "Preparing your language…", "translation_failed": "Some labels may remain in English while offline.",
+    "retake_required": "Retake required", "retake": "Retake", "finish_edit": "Finish & edit", "camera_movement_unavailable": "This browser cannot control the flashlight on this device.",
+    "translation_loading": "Preparing your language… the first time takes up to a minute.", "translation_failed": "Your language could not load yet, so some labels are in English.",
     "local_recovery_pending": "Your latest changes are saved on this device and will sync when you are back online.",
     "local_recovery_offline": "Showing the copy saved on this device. Reconnect to refresh your project and clips.",
     "local_recovery_conflict": "This project changed on another device. Your latest changes are safe on this device but need help to sync.",
@@ -2087,10 +1949,6 @@ UI_TRANSLATION_SOURCE = {
     "sync_try_again": "Try again",
     "dashboard": "Home",
     "prepare_scenes": "Preparing all scenes…",
-    "ai_scan": "AI scan environment",
-    "edit_export": "Edit video & export",
-    "render_final": "Render final reel",
-    "share_reel": "Share reel",
     "new_reel_question": "What do you want to make?",
     "new_reel_question_sub": "Describe it in a sentence or two. The AI plans the shots, style and length for you.",
     "give_reel_name_optional": "Name (optional)",
@@ -2110,8 +1968,6 @@ UI_TRANSLATION_SOURCE = {
     "done": "Done",
     "create_reel_plan": "Create my reel plan",
     "ai_setup_thinking": "AI is matching the shoot type, style, and mood to your idea…",
-    "ai_setup_ready": "AI picked a starting direction. You can change any choice below.",
-    "ai_setup_fallback": "AI is unavailable right now; showing a quick best-match suggestion.",
     "rating_pending": "AI is rating this shot…",
     "saving_clip": "Saving your clip…",
     "dashboard_hello_there": "Hey there",
@@ -2150,9 +2006,6 @@ UI_TRANSLATION_SOURCE = {
     "continue_next_plan": "Next: plan your shots",
     "continue_next_edit": "All shots done. Next: edit and export",
     "continue_next_shoot": "{done} of {total} shots filmed. Keep going!",
-    "shot_saved_counter": "Shot {current} of {total} saved",
-    "next_shot_counter": "Next shot · {current} of {total}",
-    "scan_views_captured": "{count} views captured",
     "edit_this_clip": "Edit this clip",
     "keep": "Keep",
     "sharpness": "Sharpness",
@@ -2192,25 +2045,29 @@ async def translate_ui(language_code: str):
         language = LANGUAGE_NAMES[code]
         try:
             source_items = list(UI_TRANSLATION_SOURCE.items())
-            translated_all: Dict[str, str] = {}
-            for offset in range(0, len(source_items), 45):
-                source_chunk = dict(source_items[offset:offset + 45])
+            chunks = [dict(source_items[offset:offset + 45]) for offset in range(0, len(source_items), 45)]
+            # Batches run in parallel (a few at a time) so a new language is ready in seconds, not minutes.
+            limit = asyncio.Semaphore(4)
+
+            async def translate_chunk(source_chunk: Dict[str, str]) -> Dict[str, str]:
                 prompt = (
                     f"Translate each value in this JSON dictionary into natural, concise {language} suitable for a mobile video app. "
                     "Preserve every key and placeholder exactly, return only one JSON object, keep technical labels understandable, "
                     "and do not translate brand names or change numbers. Source dictionary: "
                     + json.dumps(source_chunk, ensure_ascii=False)
                 )
-                translated = extract_json(await chat_once(
-                    "You are a professional mobile-app localization translator. Return valid JSON only.", prompt,
-                    task="translation",
-                ))
+                async with limit:
+                    translated = extract_json(await chat_once(
+                        "You are a professional mobile-app localization translator. Return valid JSON only.", prompt,
+                        task="translation",
+                    ))
                 if not isinstance(translated, dict):
                     raise ValueError("translation response was not an object")
-                translated_all.update({
-                    key: str(translated.get(key) or value)
-                    for key, value in source_chunk.items()
-                })
+                return {key: str(translated.get(key) or value) for key, value in source_chunk.items()}
+
+            translated_all: Dict[str, str] = {}
+            for part in await asyncio.gather(*(translate_chunk(chunk) for chunk in chunks)):
+                translated_all.update(part)
             UI_TRANSLATION_CACHE[code] = translated_all
         except Exception as error:
             log.warning("UI translation unavailable for %s: %s", code, error)
@@ -3047,167 +2904,6 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
                 "reason": "Clip saved. Review this frame manually; automatic review is unavailable."}
 
     return data
-
-
-# ---------------- AI video generation ----------------
-@api.post("/projects/{pid}/ai-video")
-async def start_ai_video(pid: str, body: AiVideoIn, user=Depends(ai_rate_limit("ai_video"))):
-    if not FAL_KEY:
-        raise HTTPException(503, "AI video is not configured yet. Add FAL_KEY to the backend environment.")
-    doc = await fetch_project(pid, user["id"])
-    if not doc:
-        raise HTTPException(404, "Project not found")
-    shots = doc.get("storyboard") or []
-    if body.shot_index < 0 or body.shot_index >= len(shots):
-        raise HTTPException(400, "Choose a valid storyboard shot first.")
-    if not body.prompt.strip() or len(body.prompt) > 1200:
-        raise HTTPException(400, "Describe the video in 1 to 1200 characters.")
-    if body.duration_seconds not in range(2, 16):
-        raise HTTPException(400, "AI video clips must be 2 to 15 seconds long.")
-    if body.aspect_ratio not in {"9:16", "1:1", "16:9", "4:3", "3:4"}:
-        raise HTTPException(400, "Choose a supported aspect ratio.")
-    if body.resolution not in {"720p", "1080p"}:
-        raise HTTPException(400, "Choose 720p or 1080p.")
-
-    jobs = doc.get("ai_video_jobs") or []
-    if any(job.get("status") in {"IN_QUEUE", "IN_PROGRESS"} for job in jobs):
-        raise HTTPException(409, "An AI video is already being generated for this project. Wait for it to finish first.")
-
-    try:
-        submitted = await provider_json(
-            "POST", f"https://queue.fal.run/{FAL_VIDEO_MODEL}",
-            {"Authorization": f"Key {FAL_KEY}", "Content-Type": "application/json"},
-            {"prompt": body.prompt.strip(), "duration": body.duration_seconds,
-             "aspect_ratio": body.aspect_ratio, "resolution": body.resolution,
-             "enable_safety_checker": True},
-        )
-    except Exception as error:
-        log.exception("fal video request could not be submitted")
-        raise HTTPException(502, f"Could not start AI video generation: {error}")
-    request_id = submitted.get("request_id")
-    if not request_id or not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", str(request_id)):
-        raise HTTPException(502, "The video provider returned an invalid job reference.")
-
-    job_id = str(uuid.uuid4())
-    job = {
-        "id": job_id, "provider": "fal.ai", "provider_request_id": request_id,
-        "status": "IN_QUEUE", "shot_index": body.shot_index,
-        "prompt": body.prompt.strip(), "duration_seconds": body.duration_seconds,
-        "aspect_ratio": body.aspect_ratio, "resolution": body.resolution,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    await patch_project(pid, user["id"], lambda current: {
-        "ai_video_jobs": (current.get("ai_video_jobs") or [])[-19:] + [job],
-    })
-    return {"job_id": job_id, "status": job["status"], "shot_index": body.shot_index}
-
-
-def _with_ai_video_job(current: Dict[str, Any], job: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The latest job list with this job's state written over its saved copy."""
-    jobs = list(current.get("ai_video_jobs") or [])
-    for index, item in enumerate(jobs):
-        if item.get("id") == job.get("id"):
-            jobs[index] = job
-            return jobs
-    return jobs + [job]
-
-
-@api.get("/projects/{pid}/ai-video/{job_id}")
-async def get_ai_video_status(pid: str, job_id: str, user=Depends(current_user)):
-    if not FAL_KEY:
-        raise HTTPException(503, "AI video is not configured yet. Add FAL_KEY to the backend environment.")
-    doc = await fetch_project(pid, user["id"])
-    if not doc:
-        raise HTTPException(404, "Project not found")
-    jobs = doc.get("ai_video_jobs") or []
-    job = next((item for item in jobs if item.get("id") == job_id), None)
-    if not job:
-        raise HTTPException(404, "AI video job not found")
-    if job.get("status") in {"COMPLETED", "FAILED"}:
-        return {"job_id": job_id, "status": job["status"], "error": job.get("error"),
-                "shot_index": job.get("shot_index"), "video_storage_path": job.get("video_storage_path")}
-
-    provider_id = str(job.get("provider_request_id") or "")
-    if not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", provider_id):
-        raise HTTPException(502, "The saved video provider job reference is invalid.")
-    auth = {"Authorization": f"Key {FAL_KEY}"}
-    base = f"https://queue.fal.run/{FAL_VIDEO_MODEL}/requests/{provider_id}"
-    try:
-        status_data = await provider_json("GET", f"{base}/status", auth)
-        status = str(status_data.get("status", "IN_PROGRESS")).upper()
-        if status not in {"IN_QUEUE", "IN_PROGRESS", "COMPLETED"}:
-            raise RuntimeError("The video provider returned an unknown job status")
-        if status != "COMPLETED":
-            job["status"] = status
-            await patch_project(pid, user["id"], lambda current: {
-                "ai_video_jobs": _with_ai_video_job(current, job),
-            })
-            return {"job_id": job_id, "status": status, "shot_index": job.get("shot_index"),
-                    "queue_position": status_data.get("queue_position")}
-        if status_data.get("error"):
-            raise RuntimeError(str(status_data["error"])[:500])
-
-        result = await provider_json("GET", base, auth)
-        video_url = ((result.get("video") or {}).get("url") if isinstance(result, dict) else None)
-        if not video_url:
-            raise RuntimeError("The video provider completed without a video file")
-        video_bytes = await download_remote_media(video_url, (".fal.media",))
-        shot_index = int(job["shot_index"])
-        storage_path = f"{user['id']}/{pid}/ai/{job_id}.mp4"
-        await get_supabase().storage.from_("project-media").upload(
-            storage_path, video_bytes, {"content-type": "video/mp4", "upsert": "false"},
-        )
-        new_clip = {
-            "shot_index": shot_index, "duration_seconds": float(job.get("duration_seconds") or 5),
-            "quality": {"review_available": False, "recommendation": "keep",
-                        "reason": "AI-generated clip saved. Review it in the finished reel."},
-            "recorded_at": datetime.now(timezone.utc).isoformat(),
-            "video_storage_path": storage_path, "frame_storage_path": None,
-            "ai_generated": True, "ai_provider": "fal.ai", "generation_job_id": job_id,
-            "generated_prompt": job.get("prompt"),
-        }
-        job.update({"status": "COMPLETED", "video_storage_path": storage_path,
-                    "completed_at": datetime.now(timezone.utc).isoformat()})
-        previous_clips: List[Dict[str, Any]] = []
-
-        def apply_generated_clip(current: Dict[str, Any]) -> Dict[str, Any]:
-            previous_clips[:] = [clip for clip in (current.get("clips") or []) if clip.get("shot_index") == shot_index]
-            clips = [clip for clip in (current.get("clips") or []) if clip.get("shot_index") != shot_index]
-            clips.append(new_clip)
-            clips.sort(key=lambda clip: clip.get("shot_index", 0))
-            storyboard = current.get("storyboard") or []
-            if shot_index < len(storyboard):
-                storyboard[shot_index]["status"] = "captured"
-            return {"clips": clips, "storyboard": storyboard, "status": "shooting",
-                    "ai_video_jobs": _with_ai_video_job(current, job)}
-
-        try:
-            await patch_project(pid, user["id"], apply_generated_clip)
-        except Exception:
-            await get_supabase().storage.from_("project-media").remove([storage_path])
-            raise
-        old_paths = [clip.get("video_storage_path") for clip in previous_clips]
-        old_paths += [clip.get("frame_storage_path") for clip in previous_clips]
-        old_paths = [path for path in old_paths if path and path != storage_path]
-        if old_paths:
-            try:
-                await get_supabase().storage.from_("project-media").remove(old_paths)
-            except Exception:
-                log.warning("unable to remove replaced shot media for %s", pid)
-        return {"job_id": job_id, "status": "COMPLETED", "shot_index": shot_index,
-                "video_storage_path": storage_path}
-    except HTTPException:
-        raise
-    except Exception as error:
-        log.exception("fal video generation failed")
-        job.update({"status": "FAILED", "error": str(error)[:500]})
-        try:
-            await patch_project(pid, user["id"], lambda current: {
-                "ai_video_jobs": _with_ai_video_job(current, job),
-            })
-        except Exception:
-            log.exception("could not persist fal generation failure")
-        raise HTTPException(502, f"AI video generation failed: {error}")
 
 
 # ---------------- Export ----------------
@@ -4442,20 +4138,6 @@ Return one shot object using the storyboard shot fields shotNumber, purpose, sho
 
     await patch_project(pid, user["id"], apply_regenerated_shot)
     return regenerated
-
-
-@api.post("/projects/{pid}/clips/retake")
-async def mark_retake(pid: str, body: RetakeIn, user=Depends(current_user)):
-    """Mark a shot as pending retake and remove the last clip for that shot."""
-    def apply_retake(current: Dict[str, Any]) -> Dict[str, Any]:
-        clips = [c for c in current.get("clips", []) if c.get("shot_index") != body.shot_index]
-        storyboard = current.get("storyboard") or []
-        if 0 <= body.shot_index < len(storyboard):
-            storyboard[body.shot_index]["status"] = "pending"
-        return {"clips": clips, "storyboard": storyboard}
-
-    await patch_project(pid, user["id"], apply_retake)
-    return {"ok": True, "shot_index": body.shot_index}
 
 
 # ---------------- Mount ----------------

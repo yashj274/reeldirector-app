@@ -170,7 +170,7 @@ class AiRateLimitTests(unittest.TestCase):
         limited = {
             "/api/projects/recommendations", "/api/projects/{pid}/storyboard", "/api/scan",
             "/api/director/instruct", "/api/clips/quality", "/api/projects/{pid}/auto-edit",
-            "/api/projects/{pid}/ai-video", "/api/projects/{pid}/storyboard/regenerate",
+            "/api/projects/{pid}/storyboard/regenerate",
         }
         found = set()
         for route in server.app.routes:

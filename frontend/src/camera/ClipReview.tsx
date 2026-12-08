@@ -268,7 +268,6 @@ const styles = StyleSheet.create({
   scoreText: { fontFamily: theme.font.display, color: theme.color.onVideo, fontSize: theme.size.xl },
   badge: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
   badgeEmpty: { backgroundColor: theme.color.glassBorder },
-  badgeText: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg },
   title: { fontFamily: theme.font.textBold, color: theme.color.onVideo, fontSize: theme.size.lg },
   subtitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
   subtitle: { fontFamily: theme.font.text, flex: 1, color: theme.color.onVideoMuted, fontSize: theme.size.sm },

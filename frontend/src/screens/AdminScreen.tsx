@@ -18,7 +18,6 @@ const SERVICE_LABELS: Record<string, string> = {
   gemini: 'Gemini AI (fallback)',
   local_rendering: 'Built-in video renderer',
   creatomate: 'Creatomate rendering',
-  ai_video: 'AI video generation',
 };
 
 export default function AdminScreen() {

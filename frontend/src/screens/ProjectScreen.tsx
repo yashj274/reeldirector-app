@@ -457,7 +457,6 @@ const styles = StyleSheet.create({
   progress: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.base },
   progressTrack: { height: 6, borderRadius: 3, backgroundColor: theme.color.surface3, marginTop: 10, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: theme.color.brand },
-  shot: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, alignItems: 'flex-start' },
   shotNum: { width: 32, height: 32, borderRadius: 16, backgroundColor: theme.color.brandTint, alignItems: 'center', justifyContent: 'center' },
   shotNumText: { fontFamily: theme.font.textBold, color: theme.color.brand },
   shotTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg },
