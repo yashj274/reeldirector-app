@@ -2172,6 +2172,14 @@ UI_TRANSLATION_SOURCE = {
     "tip_flat_light": "The light looks flat. Turn your subject toward the light.",
     "tip_shaky": "Too shaky. Use both hands, elbows in, and move slowly.",
     "tip_slightly_shaky": "A little shaky. Brace your elbows and breathe out as you film.",
+    "example_cafe": "Cafe opening",
+    "example_cafe_text": "A 20-second reel for our cafe opening: latte art, fresh pastries and our first happy customers.",
+    "example_wedding": "Wedding highlights",
+    "example_wedding_text": "Highlight reel of my sister's wedding: getting ready in the morning, the first dance and the emotional goodbye at night.",
+    "example_product": "Product launch",
+    "example_product_text": "A 15-second launch reel for our new product: close-up details, how it works, and a clear call to buy.",
+    "example_gym": "Gym hype",
+    "example_gym_text": "A fast, high-energy gym reel of my workout: heavy lifts, sweat, and a strong finish.",
 }
 UI_TRANSLATION_CACHE: Dict[str, Dict[str, str]] = {"en": dict(UI_TRANSLATION_SOURCE)}
 

@@ -70,10 +70,10 @@ function inferCategoryDefaults(text: string) {
 }
 
 const EXAMPLES = [
-  { id: 'cafe', label: 'Cafe opening', text: 'A 20-second reel for our cafe opening: latte art, fresh pastries and our first happy customers.' },
-  { id: 'wedding', label: 'Wedding highlights', text: "Highlight reel of my sister's wedding: the haldi morning, the baraat dance and the emotional goodbye at night." },
-  { id: 'product', label: 'Product launch', text: 'A 15-second launch reel for our new product: close-up details, how it works, and a clear call to buy.' },
-  { id: 'gym', label: 'Gym hype', text: 'A fast, high-energy gym reel of my workout: heavy lifts, sweat, and a strong finish.' },
+  { id: 'cafe', labelKey: 'example_cafe', textKey: 'example_cafe_text' },
+  { id: 'wedding', labelKey: 'example_wedding', textKey: 'example_wedding_text' },
+  { id: 'product', labelKey: 'example_product', textKey: 'example_product_text' },
+  { id: 'gym', labelKey: 'example_gym', textKey: 'example_gym_text' },
 ];
 
 /** A short project name from the description, used when the name is left empty. */
@@ -340,11 +340,11 @@ export default function NewProject() {
             {purpose.trim().length === 0 && (
               <View style={styles.examples}>
                 {EXAMPLES.map((example) => (
-                  <Pressable key={example.id} onPress={() => onPurposeChange(example.text)} style={styles.exampleChip}
-                    accessibilityRole="button" accessibilityLabel={`${t('use_example')}: ${example.label}`}
+                  <Pressable key={example.id} onPress={() => onPurposeChange(t(example.textKey))} style={styles.exampleChip}
+                    accessibilityRole="button" accessibilityLabel={`${t('use_example')}: ${t(example.labelKey)}`}
                     testID={`new-project-example-${example.id}`}>
                     <Ionicons name="sparkles-outline" size={14} color={theme.color.brand} />
-                    <Text style={styles.exampleText}>{example.label}</Text>
+                    <Text style={styles.exampleText}>{t(example.labelKey)}</Text>
                   </Pressable>
                 ))}
               </View>
