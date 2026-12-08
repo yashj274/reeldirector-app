@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
@@ -113,16 +113,49 @@ export default function EditorScreen() {
   }] : []), [project?.clips, project?.storyboard]);
 
   const main = useMemo(() => (doc ? mainItems(doc) : []), [doc]);
+
+  // Export-only processing shows in the editor too: the server makes a preview copy of a
+  // clip with smooth slow motion and/or voice clean-up, and the editor plays that copy.
+  const previewKeyFor = useCallback((item: VideoItem) => {
+    const smooth = item.smoothSlowMo && (item.speed === 0.5 || item.speed === 0.75) ? item.speed : 1;
+    const clean = !!doc?.meta?.cleanVoice;
+    return smooth === 1 && !clean ? null : `s${smooth}_v${clean ? 1 : 0}`;
+  }, [doc?.meta?.cleanVoice]);
+  const previewUri = useCallback((item: VideoItem): string | null => {
+    const key = previewKeyFor(item);
+    const clip: any = clipFor(item);
+    return key && clip?.preview_urls?.[key] ? clip.preview_urls[key] : null;
+  }, [clipFor, previewKeyFor]);
+  const requestedPreviews = useRef(new Set<string>());
+  const [preparing, setPreparing] = useState(0);
+  useEffect(() => {
+    if (!id) return;
+    for (const item of main) {
+      const key = previewKeyFor(item);
+      const clip: any = clipFor(item);
+      if (!key || !clip?.clip_id || clip.preview_urls?.[key]) continue;
+      const marker = `${clip.video_storage_path}|${key}`;
+      if (requestedPreviews.current.has(marker)) continue;
+      requestedPreviews.current.add(marker);
+      setPreparing((count) => count + 1);
+      const speed = key.startsWith('s1_') ? null : item.speed;
+      void api.clipPreview(id, clip.clip_id, speed, key.endsWith('v1'))
+        .then(() => editor.refreshProject())
+        .catch(() => { requestedPreviews.current.delete(marker); })
+        .finally(() => setPreparing((count) => Math.max(0, count - 1)));
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, main, previewKeyFor, clipFor]);
   const duration = doc ? docDuration(doc) : 0;
   const playItems: WebPlayItem[] = useMemo(() => main.map((item, index): WebPlayItem => {
     const base: PlayItem = {
-      id: item.id, uri: clipFor(item)?.video_url || null, inPoint: item.inPoint, outPoint: item.outPoint,
+      id: item.id, uri: previewUri(item) || clipFor(item)?.video_url || null, inPoint: item.inPoint, outPoint: item.outPoint,
       speed: item.speed, volume: item.volume ?? 1, start: item.start, duration: item.duration,
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
     return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: item.motion };
-  }), [main, clipFor, doc]);
+  }), [main, clipFor, doc, previewUri]);
 
   const refreshMedia = useCallback(() => {
     if (Date.now() - lastRefresh.current < 20_000) { setToolError('This clip could not load. Check your connection and try again.'); return; }
@@ -698,6 +731,12 @@ export default function EditorScreen() {
               onTogglePlay={togglePlay}
             />
           ) : null}
+          {preparing ? (
+            <View pointerEvents="none" style={styles.preparing} accessibilityLiveRegion="polite">
+              <ActivityIndicator size="small" color={theme.color.white} />
+              <Text style={styles.preparingText}>Preparing preview…</Text>
+            </View>
+          ) : null}
           {busy === 'export' && tool !== 'export' && exportProgress ? (
             <View style={styles.stagePill}><Text style={styles.stagePillText}>{`${exportProgress.phase} · ${Math.round(exportProgress.percent ?? 0)}%`}</Text></View>
           ) : null}
@@ -744,6 +783,11 @@ export default function EditorScreen() {
 }
 
 const styles = StyleSheet.create({
+  preparing: {
+    position: 'absolute', top: theme.space.sm, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: theme.space.xs,
+    paddingHorizontal: theme.space.md, paddingVertical: 6, borderRadius: theme.radius.pill, backgroundColor: theme.color.scrim,
+  },
+  preparingText: { ...type.label, color: theme.color.white },
   root: { flex: 1, backgroundColor: theme.color.surface },
   safeTop: { backgroundColor: theme.color.surface },
   flex: { flex: 1 },
