@@ -12,6 +12,9 @@ import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind,
 import { theme, type } from '@/src/theme';
 
 const RULER = 22;
+/** Touch width of the white playhead line, and how close to the edge it may be dragged. */
+const GRAB = 28;
+const EDGE = 24;
 const MAIN = 52;
 const LANE = 26;
 const GAP = 4;
@@ -98,7 +101,50 @@ export function Timeline(props: TimelineProps) {
   const height = top.audio + audioLanes * LANE + GAP;
   const contentWidth = secondsToPx(Math.max(duration, 1), pps) + 120;
 
-  const translateX = useMemo(() => Animated.add(new Animated.Value(center), Animated.multiply(position, -pps)), [center, position, pps]);
+  // The white line normally sits in the middle and the tracks scroll under it. While it is
+  // dragged it follows the finger over still tracks (lineOffset), then glides back to the middle.
+  const lineOffset = useRef(new Animated.Value(0)).current;
+  const translateX = useMemo(
+    () => Animated.add(Animated.add(new Animated.Value(center), lineOffset), Animated.multiply(position, -pps)),
+    [center, lineOffset, position, pps],
+  );
+
+  const lineResponder = useMemo(() => {
+    let startTime = 0;
+    let lastTime = 0;
+    const move = (dx: number) => {
+      const { props: p, pps: scale, width: full } = live.current;
+      const time = Math.max(0, Math.min(p.duration, startTime + pxToSeconds(dx, scale)));
+      lastTime = time;
+      // Near either edge the line stops and the tracks scroll instead, so any time is reachable.
+      const half = full / 2;
+      const offset = Math.max(-half + EDGE, Math.min(half - EDGE, secondsToPx(time - startTime, scale)));
+      lineOffset.setValue(offset);
+      p.onScrub(time);
+    };
+    const end = () => {
+      handleActive.current = false;
+      live.current.props.onScrubEnd(lastTime);
+      Animated.spring(lineOffset, { toValue: 0, useNativeDriver: false, speed: 18, bounciness: 0 }).start();
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        handleActive.current = true;
+        stopMomentum();
+        lineOffset.stopAnimation();
+        lineOffset.setValue(0);
+        startTime = live.current.props.getTime();
+        lastTime = startTime;
+        live.current.props.onScrubStart();
+      },
+      onPanResponderMove: (_event, gesture) => move(gesture.dx),
+      onPanResponderRelease: end,
+      onPanResponderTerminate: end,
+      onPanResponderTerminationRequest: () => false,
+    });
+  }, [lineOffset]);
 
   const stopMomentum = () => { if (momentum.current) cancelAnimationFrame(momentum.current); momentum.current = 0; };
 
@@ -227,12 +273,20 @@ export function Timeline(props: TimelineProps) {
   return (
     <View style={[styles.root, { height }, WEB_NO_BROWSER_GESTURES]} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} {...responder.panHandlers}>
       <Animated.View style={[styles.content, { width: contentWidth, height, transform: [{ translateX }] }]}>
-        <View style={styles.ruler}>
+        <Pressable
+          style={[styles.ruler, { width: contentWidth }]} accessibilityRole="adjustable" accessibilityLabel="Time ruler. Tap to jump the playhead here."
+          onPress={(event) => {
+            const p = live.current.props;
+            const time = Math.max(0, Math.min(p.duration, pxToSeconds(event.nativeEvent.locationX, live.current.pps)));
+            p.onScrubStart();
+            p.onScrubEnd(time);
+          }}
+        >
           {ruler.ticks.map((tick) => <View key={tick.time} style={[styles.tick, { left: tick.x }, tick.major ? styles.tickMajor : null]} />)}
           {ruler.ticks.filter((tick) => tick.major).map((tick) => (
-            <Text key={`label-${tick.time}`} style={[styles.tickLabel, { left: tick.x + 4 }]} numberOfLines={1}>{rulerLabel(tick.time, ruler.step)}</Text>
+            <Text key={`label-${tick.time}`} pointerEvents="none" style={[styles.tickLabel, { left: tick.x + 4 }]} numberOfLines={1}>{rulerLabel(tick.time, ruler.step)}</Text>
           ))}
-        </View>
+        </Pressable>
 
         <Lane top={top.main} height={MAIN} kind="main" onTap={props.onLaneTap} width={contentWidth} />
         {shownMain.map((item, index) => (
@@ -295,9 +349,14 @@ export function Timeline(props: TimelineProps) {
           <View key={icon} style={[styles.trackIcon, { top: y, height: h }]}><Ionicons name={icon} size={14} color={theme.color.onSurface3} /></View>
         ))}
       </View>
-      <View pointerEvents="none" style={[styles.playhead, { left: center - 1, height }]}>
-        <View style={styles.playheadCap} />
-      </View>
+      <Animated.View
+        {...lineResponder.panHandlers}
+        style={[styles.playheadGrab, { left: center - GRAB / 2, height, transform: [{ translateX: lineOffset }] }]}
+        accessibilityRole="adjustable" accessibilityLabel="Playhead. Drag left or right to move through the reel."
+      >
+        <View pointerEvents="none" style={[styles.playhead, { height }]} />
+        <View pointerEvents="none" style={styles.playheadCap} />
+      </Animated.View>
     </View>
   );
 }
@@ -436,6 +495,11 @@ const styles = StyleSheet.create({
   handleStart: { left: 0 },
   handleEnd: { right: 0 },
   grip: { width: 3, height: '45%', borderRadius: 2, backgroundColor: theme.color.onSurfaceInverse },
-  playhead: { position: 'absolute', top: 0, width: 2, backgroundColor: theme.color.white, zIndex: 10 },
-  playheadCap: { position: 'absolute', top: 0, left: -4, width: 10, height: 10, borderRadius: 5, backgroundColor: theme.color.white },
+  playheadGrab: { position: 'absolute', top: 0, width: GRAB, alignItems: 'center', zIndex: 10, ...(Platform.OS === 'web' ? { cursor: 'ew-resize' } as any : null) },
+  playhead: { position: 'absolute', top: 0, left: GRAB / 2 - 1, width: 2, backgroundColor: theme.color.white },
+  // A larger handle on top, so the line is easy to grab with a thumb.
+  playheadCap: {
+    position: 'absolute', top: 0, left: GRAB / 2 - 8, width: 16, height: 20, borderRadius: 5, backgroundColor: theme.color.white,
+    borderWidth: 1, borderColor: theme.color.black,
+  },
 });
