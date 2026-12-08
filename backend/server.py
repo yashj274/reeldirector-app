@@ -344,6 +344,14 @@ def get_supabase() -> AsyncClient:
 def is_admin_email(email: Optional[str]) -> bool:
     return bool(email and email.casefold() in ADMIN_EMAILS)
 
+PLANS = {"free", "pro", "business"}
+
+
+def account_plan(account: Any) -> str:
+    plan = str(((getattr(account, "app_metadata", None) or {}).get("plan")) or "free").lower()
+    return plan if plan in PLANS else "free"
+
+
 async def current_user(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing bearer token")
@@ -361,7 +369,9 @@ async def current_user(authorization: Optional[str] = Header(None)) -> Dict[str,
         "id": str(account.id),
         "email": account.email,
         "name": metadata.get("name") or metadata.get("full_name") or "Director",
-        "plan": metadata.get("plan", "free"),
+        # The plan lives in app_metadata, which only the server (service role) can change.
+        # user_metadata is editable by the user from the browser, so it is never trusted here.
+        "plan": account_plan(account),
         "creator_skill_level": skill_level if skill_level in {"beginner", "creator", "pro"} else "beginner",
         "creator_style_profile": sanitize_creator_style_profile(metadata.get("creator_style_profile")),
         "is_admin": is_admin_email(account.email),
@@ -1276,6 +1286,7 @@ async def admin_users(
             "name": str(metadata.get("name") or metadata.get("full_name") or "Director")[:120],
             "created_at": account.created_at,
             "last_sign_in_at": account.last_sign_in_at,
+            "plan": account_plan(account),
             "is_admin": is_admin_email(account.email),
         })
     return {"items": items, "page": page, "per_page": per_page, "has_more": len(items) == per_page}

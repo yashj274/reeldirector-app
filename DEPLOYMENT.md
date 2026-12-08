@@ -63,3 +63,18 @@ slow live AI guidance for everyone, so before launch run exports on their own wo
 
 Rollback: set `RENDER_WORKER_AUTOSTART` back to `1` on the API and suspend the worker.
 Jobs are claimed with a lease, so running both for a while is safe.
+
+## User plans (free / pro / business)
+
+A user's plan is read only from Supabase `app_metadata`, which users cannot change
+themselves (unlike `user_metadata`). To change someone's plan, run this in Supabase →
+SQL Editor (replace the email and plan):
+
+```sql
+update auth.users
+   set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"plan": "pro"}'::jsonb
+ where email = 'person@example.com';
+```
+
+Allowed values: `free`, `pro`, `business`. Anything else is treated as `free`.
+When paid plans launch, the payment webhook should set this same field server-side.
