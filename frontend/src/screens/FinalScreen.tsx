@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View,
+  ActivityIndicator, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View,
   useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -16,6 +16,7 @@ import { File, Paths } from 'expo-file-system';
 
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
+import { showAlert } from '@/src/dialog';
 import { useT } from '@/src/i18n';
 import { useGoBack } from '@/src/useGoBack';
 import { useContainerSize } from '@/src/useContainerSize';
@@ -112,9 +113,9 @@ export default function FinalPlayer() {
       const permission = await MediaLibrary.requestPermissionsAsync(true, ['video']);
       if (!permission.granted) throw new Error('Allow photo-library access to save the video.');
       await MediaLibrary.saveToLibraryAsync(local.uri);
-      Alert.alert(t('video_saved'), t('reel_saved_library'));
+      showAlert(t('video_saved'), t('reel_saved_library'));
     } catch (e: any) {
-      Alert.alert(t('save_video_failed'), e.message || t('try_again'));
+      showAlert(t('save_video_failed'), e.message || t('try_again'));
     } finally {
       setDownloading(false);
     }
@@ -231,7 +232,7 @@ export default function FinalPlayer() {
 
             <SecActionRow title={t('content')}>
               <SecAction icon="download-outline" label={t('download')} onPress={downloadIt} busy={downloading} testID="final-download" />
-              <SecAction icon="cloud-outline" label={t('saved_to_cloud')} onPress={() => Alert.alert(t('saved_to_cloud'), 'Your reel is securely stored with this project.')} testID="final-cloud" />
+              <SecAction icon="cloud-outline" label={t('saved_to_cloud')} onPress={() => showAlert(t('saved_to_cloud'), 'Your reel is securely stored with this project.')} testID="final-cloud" />
               <SecAction icon="save-outline" label={t('save_project')} onPress={() => router.push('/(tabs)/projects')} testID="final-save-project" />
             </SecActionRow>
 

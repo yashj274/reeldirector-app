@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,6 +12,7 @@ import {
 } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { confirmAction, showAlert } from '@/src/dialog';
 
 export default function Profile() {
   const t = useT();
@@ -26,7 +27,7 @@ export default function Profile() {
   const [styleSaving, setStyleSaving] = useState(false);
   const [styleError, setStyleError] = useState('');
   const [styleY, setStyleY] = useState(0);
-  const [infoTopic, setInfoTopic] = useState<null | 'subscription' | 'downloads' | 'notifications' | 'help' | 'privacy'>(null);
+  const [infoTopic, setInfoTopic] = useState<null | 'subscription' | 'downloads' | 'notifications' | 'help'>(null);
 
   useEffect(() => {
     void Promise.all([getUser(), getCreatorSkillLevel(), getCreatorStyleProfile()]).then(([profile, level, style]) => {
@@ -55,13 +56,31 @@ export default function Profile() {
     finally { setStyleSaving(false); }
   };
 
-  const resetStyle = () => Alert.alert(t('reset_style_profile'), t('reset_style_confirm'), [
-    { text: t('cancel'), style: 'cancel' },
-    { text: t('reset'), style: 'destructive', onPress: () => {
-      void resetCreatorStyleProfile().then(() => getCreatorStyleProfile()).then(setStyleProfile)
-        .catch((error: any) => setStyleError(error?.message || 'Could not reset this profile. Try again.'));
-    } },
-  ]);
+  const resetStyle = async () => {
+    if (!(await confirmAction(t('reset_style_profile'), t('reset_style_confirm'), t('reset'), t('cancel')))) return;
+    void resetCreatorStyleProfile().then(() => getCreatorStyleProfile()).then(setStyleProfile)
+      .catch((error: any) => setStyleError(error?.message || 'Could not reset this profile. Try again.'));
+  };
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteText, setDeleteText] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const deleteAccount = async () => {
+    if (deleteText.trim().toUpperCase() !== 'DELETE' || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await api.deleteAccount();
+      await clearAuth();
+      setDeleteOpen(false);
+      router.replace('/(auth)/login');
+    } catch (error: any) {
+      setDeleteError(error?.message || 'Could not delete your account. Please try again.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const logout = async () => {
     await clearAuth();
@@ -75,7 +94,7 @@ export default function Profile() {
         message: `Feedback about ReelDirector beta:\n\n\nAccount: ${user?.email || 'not signed in'}`,
       });
     } catch {
-      Alert.alert('Feedback', 'Your device could not open its share options. Please try again.');
+      showAlert('Feedback', 'Your device could not open its share options. Please try again.');
     }
   };
 
@@ -95,10 +114,6 @@ export default function Profile() {
     help: {
       title: t('help_faq'),
       body: 'Create a project from Home or Projects, add a clear description, then follow the shot plan. Allow camera and microphone access to record. If live camera is unavailable, use “Record or choose a video.” Review clips and edit the reel before exporting. Your saved projects are available from the Projects tab.',
-    },
-    privacy: {
-      title: t('privacy'),
-      body: 'ReelDirector uses Supabase for sign-in and to save project details and media. When you use AI features, your description and relevant scanned or recorded still frames are sent through the ReelDirector service to Claude, Anthropic’s AI, to generate guidance. Media may also be sent to configured video rendering services when you render a reel. Avoid including sensitive information or people who have not agreed to be recorded. You can delete a project from Projects; deleting a project also requests removal of its stored media. Account deletion and a full data export are not currently available in the app.',
     },
   } as const;
 
@@ -213,7 +228,8 @@ export default function Profile() {
           <View style={styles.list}>
             {row('help-circle-outline', t('help_faq'), 'profile-help', () => setInfoTopic('help'))}
             {row('chatbubble-outline', t('send_feedback'), 'profile-feedback', () => void sendFeedback())}
-            {row('shield-checkmark-outline', t('privacy'), 'profile-privacy', () => setInfoTopic('privacy'))}
+            {row('shield-checkmark-outline', t('privacy_policy'), 'profile-privacy', () => router.push('/privacy' as any))}
+            {row('document-text-outline', t('terms_of_use'), 'profile-terms', () => router.push('/terms' as any))}
           </View>
 
           {isAdmin && <>
@@ -226,8 +242,33 @@ export default function Profile() {
           <Pressable style={styles.logout} onPress={logout} testID="profile-logout-button">
             <Text style={styles.logoutText}>{t('log_out')}</Text>
           </Pressable>
+          <Pressable style={styles.deleteLink} onPress={() => { setDeleteText(''); setDeleteError(''); setDeleteOpen(true); }}
+            accessibilityRole="button" testID="profile-delete-account">
+            <Text style={styles.deleteLinkText}>{t('delete_account')}</Text>
+          </Pressable>
         </ScrollView>
       </SafeAreaView>
+      <Modal visible={deleteOpen} transparent animationType="fade" onRequestClose={() => setDeleteOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.infoCard} accessibilityViewIsModal testID="profile-delete-modal">
+            <Text style={styles.infoTitle}>{t('delete_account')}</Text>
+            <Text style={styles.infoBody}>{t('delete_account_body')}</Text>
+            <Text style={[styles.infoBody, { marginTop: 12 }]}>{t('delete_account_type')}</Text>
+            <TextInput value={deleteText} onChangeText={setDeleteText} autoCapitalize="characters" autoCorrect={false}
+              placeholder="DELETE" placeholderTextColor={theme.color.onSurface3} style={styles.deleteInput}
+              accessibilityLabel={t('delete_account_type')} testID="profile-delete-input" />
+            {!!deleteError && <Text style={[styles.infoBody, { color: theme.color.error, marginTop: 8 }]}>{deleteError}</Text>}
+            <Pressable style={[styles.deleteConfirm, (deleteText.trim().toUpperCase() !== 'DELETE' || deleting) && { opacity: 0.45 }]}
+              onPress={() => void deleteAccount()} disabled={deleteText.trim().toUpperCase() !== 'DELETE' || deleting}
+              accessibilityRole="button" testID="profile-delete-confirm">
+              {deleting ? <ActivityIndicator color={theme.color.white} /> : <Text style={styles.infoCloseText}>{t('delete_account_forever')}</Text>}
+            </Pressable>
+            <Pressable style={styles.infoAction} onPress={() => setDeleteOpen(false)} disabled={deleting} accessibilityRole="button" testID="profile-delete-cancel">
+              <Text style={[styles.infoCloseText, { color: theme.color.brand }]}>{t('cancel')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={infoTopic !== null} transparent animationType="fade" onRequestClose={() => setInfoTopic(null)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.infoCard} accessibilityViewIsModal>
@@ -284,6 +325,10 @@ const styles = StyleSheet.create({
   rowText: { fontFamily: theme.font.text, flex: 1, color: theme.color.onSurface, fontSize: theme.size.lg },
   logout: { marginTop: 20, height: 52, borderRadius: theme.radius.md, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.color.border },
   logoutText: { fontFamily: theme.font.textBold, color: theme.color.error },
+  deleteLink: { marginTop: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  deleteLinkText: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, textDecorationLine: 'underline' },
+  deleteInput: { marginTop: 10, height: 48, paddingHorizontal: 14, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border, backgroundColor: theme.color.surface3, color: theme.color.onSurface, fontFamily: theme.font.textBold, letterSpacing: 2 },
+  deleteConfirm: { minHeight: 46, marginTop: 16, borderRadius: theme.radius.md, backgroundColor: theme.color.error, alignItems: 'center', justifyContent: 'center' },
   modalBackdrop: { flex: 1, backgroundColor: theme.color.scrimStrong, justifyContent: 'center', padding: 22 },
   infoCard: { maxHeight: '75%', borderRadius: theme.radius.lg, padding: 20, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   infoTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginBottom: 12 },
