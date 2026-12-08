@@ -50,3 +50,4 @@ as $$
 $$;
 
 revoke all on function public.reel_references_mark_used(uuid[]) from public, anon, authenticated;
+grant execute on function public.reel_references_mark_used(uuid[]) to service_role;

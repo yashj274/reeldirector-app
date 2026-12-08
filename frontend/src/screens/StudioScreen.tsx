@@ -49,13 +49,23 @@ export default function StudioScreen() {
     }
   }, [filter]);
 
-  useEffect(() => {
-    void api.adminAccess().then((me) => {
+  const [accessError, setAccessError] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const checkAccess = useCallback(() => {
+    setAccessError(false);
+    setSlow(false);
+    setAllowed(null);
+    // A sleeping free-tier server can hold the first request for a long time:
+    // say so after a few seconds and give up (with a retry) after 60s.
+    const slowTimer = setTimeout(() => setSlow(true), 5000);
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 60000));
+    Promise.race([api.adminAccess(), timeout]).then((me: any) => {
       setAllowed(!!me?.is_admin);
       if (me?.is_admin) void refresh('');
-    }).catch(() => setAllowed(false));
+    }).catch(() => setAccessError(true)).finally(() => clearTimeout(slowTimer));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => { checkAccess(); }, [checkAccess]);
 
   const toggleActive = async (ref: any) => {
     setItems((list) => list.map((item) => item.id === ref.id ? { ...item, active: !ref.active } : item));
@@ -72,7 +82,22 @@ export default function StudioScreen() {
     } catch (cause: any) { setError(cause?.message || 'Could not delete this reference.'); }
   };
 
-  if (allowed === null) return <View style={styles.root}><SkeletonRows count={4} /></View>;
+  if (accessError) {
+    return (
+      <View style={[styles.root, styles.center]}>
+        <Text style={styles.muted}>The server did not answer. It may still be waking up.</Text>
+        <Pressable onPress={checkAccess} style={styles.primary} testID="studio-retry"><Text style={styles.primaryText}>Try again</Text></Pressable>
+      </View>
+    );
+  }
+  if (allowed === null) {
+    return (
+      <View style={styles.root}>
+        <SkeletonRows count={4} />
+        {slow && <Text style={[styles.muted, { textAlign: 'center' }]}>Waking up the server… this can take up to a minute.</Text>}
+      </View>
+    );
+  }
   if (!allowed) {
     return (
       <View style={[styles.root, styles.center]}>
