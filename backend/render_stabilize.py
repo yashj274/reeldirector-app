@@ -1,67 +1,152 @@
-"""Video stabilization for recorded takes (the iPhone camera's stabilization is not
-available to a web app, so shaky handheld takes are smoothed here after upload).
+"""Video stabilization for recorded takes (a web app cannot use the iPhone camera's own
+stabilizer, so shaky handheld takes are smoothed here).
 
-Two passes with vid.stab, which FFmpeg includes on the server:
-  1. vidstabdetect measures how the camera moved between frames.
-  2. vidstabtransform removes the jitter but keeps the intended movement (a pan, a walk,
-     a push-in) by following a smoothed version of the camera path. A fixed zoom just
-     large enough hides the moving edges, the same trade-off phone cameras make.
-The picture keeps its size, frame rate and sound.
+Built to be cheap enough for a small server:
+  1. analyze(): decode the take at a tiny size (144 px wide, 30 fps), measure how the
+     picture moves between frames with phase correlation, smooth that camera path, and
+     keep the difference: the shake. The result is a short list of per-frame offsets.
+  2. The app's preview shifts the clip by those offsets as it plays (CSS), and the
+     export crops the same offsets while it encodes the clip anyway (crop_filter). So
+     stabilizing never re-encodes or stores a second copy of the video.
+Intended movement (a pan, a walk) survives because only the fast part of the motion,
+the shake, is removed. A slight fixed zoom hides the moving edges, as phone cameras do.
 """
+import math
 import re
 import subprocess
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, List, Optional
 
-# How strongly to smooth: the camera path is averaged over this many seconds either side.
-SMOOTHING_SECONDS = 0.6
-MAX_SECONDS = 60
+ANALYSIS_FPS = 30
+ANALYSIS_WIDTH = 144
+SMOOTHING_SECONDS = 0.5   # gaussian sigma of the smoothed camera path
+MAX_ZOOM = 1.15           # never crop more than this to hide the edges
+MAX_SECONDS = 90
 
 
-def probe(ffmpeg: str, source: Path) -> Dict[str, Optional[float]]:
+def probe(ffmpeg: str, source: Path) -> Dict[str, Any]:
     info = subprocess.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
                           stderr=subprocess.PIPE, timeout=30).stderr.decode(errors="replace")
     duration = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
-    fps = re.search(r"(\d+(?:\.\d+)?) fps", info)
+    size = re.search(r"Video: .*?, (\d{2,5})x(\d{2,5})", info)
+    rotation = re.search(r"rotation of (-?[\d.]+)|rotate\s*:\s*(-?\d+)", info)
+    width, height = (int(size.group(1)), int(size.group(2))) if size else (None, None)
+    if rotation and width and abs(float(rotation.group(1) or rotation.group(2))) % 180 == 90:
+        width, height = height, width  # FFmpeg turns the picture upright before filters
     return {
         "duration": int(duration.group(1)) * 3600 + int(duration.group(2)) * 60 + float(duration.group(3)) if duration else None,
-        "fps": float(fps.group(1)) if fps else None,
-        "audio": 1.0 if re.search(r"Stream #\d+:\d+.*Audio:", info) else 0.0,
+        "width": width, "height": height,
+        "audio": bool(re.search(r"Stream #\d+:\d+.*Audio:", info)),
     }
 
 
-def motion_summary(transforms: Path) -> Dict[str, float]:
-    """How shaky the take was: the average frame-to-frame jitter in pixels (from vidstabdetect's log)."""
-    shifts = []
-    for line in transforms.read_text(errors="replace").splitlines():
-        # Lines look like: Frame 12 (List 1 [(LM 3 -1 ...)]) — take each local motion's dx, dy.
-        for dx, dy in re.findall(r"\(LM (-?\d+) (-?\d+)", line):
-            shifts.append(abs(int(dx)) + abs(int(dy)))
-    if not shifts:
-        return {"jitter": 0.0}
-    return {"jitter": sum(shifts) / len(shifts)}
+def _gaussian_smooth(values, sigma: float):
+    import numpy as np
+
+    radius = max(1, int(math.ceil(3 * sigma)))
+    kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
+    kernel /= kernel.sum()
+    padded = np.pad(values, (radius, radius), mode="reflect" if len(values) > radius else "edge")
+    return np.convolve(padded, kernel, mode="valid")
 
 
-def stabilize(ffmpeg: str, source: Path, output: Path, work: Path, *, threads: int = 2) -> Dict[str, float]:
-    """Write a stabilized copy of `source` to `output`. Returns what was measured."""
+def analyze(ffmpeg: str, source: Path) -> Dict[str, Any]:
+    """Measure a take's shake. Returns {'fps', 'zoom', 'path': [[dx, dy], ...]} where each
+    pair is how far to move that frame (fractions of the frame's width and height)."""
+    import cv2
+    import numpy as np
+
     info = probe(ffmpeg, source)
-    if not info["duration"]:
+    if not info["duration"] or not info["width"]:
         raise ValueError("This clip could not be read")
     if info["duration"] > MAX_SECONDS:
-        raise ValueError("Only clips up to a minute long can be stabilized")
-    fps = info["fps"] or 30
-    smoothing = max(6, int(round(SMOOTHING_SECONDS * fps)))
-    transforms = work / "motion.trf"
-    detect = (f"vidstabdetect=shakiness=6:accuracy=9:stepsize=6:mincontrast=0.2:show=0:"
-              f"result='{transforms.as_posix()}'")
-    subprocess.run([ffmpeg, "-y", "-v", "error", "-threads", str(threads), "-i", str(source), "-vf", detect, "-an", "-f", "null", "-"],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=300)
-    transform = (f"vidstabtransform=input='{transforms.as_posix()}':smoothing={smoothing}:optalgo=gauss:"
-                 f"optzoom=1:maxangle=0.08:interpol=bicubic:crop=black,"
-                 f"scale=trunc(iw/2)*2:trunc(ih/2)*2,unsharp=5:5:0.6:3:3:0.3,format=yuv420p")
-    command = [ffmpeg, "-y", "-v", "error", "-threads", str(threads), "-i", str(source), "-map", "0:v:0",
-               *(["-map", "0:a:0", "-c:a", "copy"] if info["audio"] else []),
-               "-vf", transform, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-threads:v", str(threads),
-               "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)]
-    subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
-    return {"duration": info["duration"], **motion_summary(transforms)}
+        raise ValueError("Only clips up to 90 seconds can be stabilized")
+    width = ANALYSIS_WIDTH
+    height = max(16, int(round(width * info["height"] / info["width"] / 2)) * 2)
+    raw = subprocess.run(
+        [ffmpeg, "-v", "error", "-threads", "1", "-skip_loop_filter", "all", "-flags2", "fast", "-i", str(source),
+         "-vf", f"fps={ANALYSIS_FPS},scale={width}:{height}:flags=area,format=gray", "-f", "rawvideo", "-"],
+        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180,
+    ).stdout
+    frames = np.frombuffer(raw, np.uint8)[: (len(raw) // (width * height)) * width * height].reshape(-1, height, width)
+    if len(frames) < 3:
+        return {"fps": ANALYSIS_FPS, "zoom": 1.0, "path": []}
+
+    window = cv2.createHanningWindow((width, height), cv2.CV_32F)
+    moves = [(0.0, 0.0)]
+    previous = frames[0].astype(np.float32)
+    for frame in frames[1:]:
+        current = frame.astype(np.float32)
+        (dx, dy), response = cv2.phaseCorrelate(previous, current, window)
+        # A weak match (a cut, a flash, a blank frame) is treated as no movement.
+        moves.append((dx, dy) if response > 0.05 and abs(dx) < width / 4 and abs(dy) < height / 4 else (0.0, 0.0))
+        previous = current
+    moves = np.array(moves, dtype=np.float64)
+    path = np.cumsum(moves, axis=0)  # where the scene has drifted to, in analysis pixels
+    sigma = SMOOTHING_SECONDS * ANALYSIS_FPS
+    smooth = np.stack([_gaussian_smooth(path[:, 0], sigma), _gaussian_smooth(path[:, 1], sigma)], axis=1)
+    # Moving each frame by (smooth - path) puts the scene where the smooth path says it should be.
+    correction = (smooth - path) / np.array([width, height])
+
+    # Zoom just enough to keep the frame filled; past the cap, keep the biggest corrections in check.
+    limit = (1 - 1 / MAX_ZOOM) / 2
+    needed = float(np.max(np.abs(correction))) if len(correction) else 0.0
+    if needed > limit:
+        correction *= limit / needed
+        needed = limit
+    zoom = 1 / (1 - 2 * needed) if needed > 0 else 1.0
+    return {
+        "fps": ANALYSIS_FPS,
+        "zoom": round(min(MAX_ZOOM, zoom * 1.004), 4),  # a hair extra so rounding never shows an edge
+        "path": [[round(float(x), 5), round(float(y), 5)] for x, y in correction],
+    }
+
+
+def offset_at(stabilization: Dict[str, Any], source_seconds: float) -> List[float]:
+    path = stabilization.get("path") or []
+    if not path:
+        return [0.0, 0.0]
+    index = int(round(source_seconds * float(stabilization.get("fps") or ANALYSIS_FPS)))
+    return path[max(0, min(len(path) - 1, index))]
+
+
+def valid(stabilization: Any) -> Optional[Dict[str, Any]]:
+    """A stored stabilization that is safe to use, or None."""
+    if not isinstance(stabilization, dict):
+        return None
+    try:
+        zoom = float(stabilization.get("zoom"))
+        fps = float(stabilization.get("fps"))
+        path = [[float(x), float(y)] for x, y in stabilization.get("path") or []]
+    except (TypeError, ValueError):
+        return None
+    if not (1 <= zoom <= MAX_ZOOM + 1e-6) or not (1 <= fps <= 120) or not path or len(path) > MAX_SECONDS * 120:
+        return None
+    limit = (1 - 1 / zoom) / 2 + 1e-4
+    if any(not (math.isfinite(x) and math.isfinite(y)) or abs(x) > limit or abs(y) > limit for x, y in path):
+        return None
+    return {"zoom": zoom, "fps": fps, "path": path}
+
+
+def crop_filter(stabilization: Dict[str, Any], trim_start: float, duration: float, commands_file: Path) -> str:
+    """FFmpeg filters that apply the stabilization to a clip cut from `trim_start` seconds.
+
+    Placed first in the clip's filter chain, where timestamps start at 0 for `trim_start`.
+    A small command file moves the crop window every frame; the crop keeps 1/zoom of the
+    frame, so the rest of the chain scales it back up as usual.
+    """
+    zoom = stabilization["zoom"]
+    fps = float(stabilization["fps"])
+    lines = []
+    first = int(math.floor(trim_start * fps))
+    last = int(math.ceil((trim_start + duration) * fps)) + 1
+    for index in range(first, last + 1):
+        dx, dy = offset_at(stabilization, index / fps)
+        # Half a frame early, so rounding never makes a command land after its frame.
+        at = max(0.0, (index - 0.5) / fps - trim_start)
+        # Moving the picture right by dx = moving the crop window left by dx.
+        lines.append(f"{at:.4f} crop@stab x '(iw-ow)/2-({dx:.5f})*iw', crop@stab y '(ih-oh)/2-({dy:.5f})*ih';")
+    commands_file.write_text("\n".join(lines) + "\n")
+    path = commands_file.as_posix().replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    return (f"sendcmd=f='{path}',"
+            f"crop@stab=w=trunc(iw/{zoom:.4f}/2)*2:h=trunc(ih/{zoom:.4f}/2)*2:x=(iw-ow)/2:y=(ih-oh)/2:exact=1")

@@ -791,7 +791,8 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           caption_size: str = "medium", caption_font: str = "sans",
                           playback_rate: float = 1.0, editing_style: Optional[str] = None,
                           audio_volume: float = 1.0, *, filter_intensity: float = 1.0,
-                          look_intensity: float = 1.0, keyframes: Optional[List[float]] = None) -> None:
+                          look_intensity: float = 1.0, keyframes: Optional[List[float]] = None,
+                          stabilization: Optional[Dict[str, Any]] = None) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
@@ -814,6 +815,12 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         framing = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
     rate = max(0.5, min(2.0, float(playback_rate or 1)))
     video_filter = f"{framing},setpts=(PTS-STARTPTS)/{rate:.3f},setsar=1,fps={fps},format=yuv420p"
+    steady = render_stabilize.valid(stabilization)
+    if steady:
+        # Remove the measured shake first, on the clip's own frames.
+        source_length = (trim_end_seconds - trim_start_seconds) if trim_end_seconds is not None else render_stabilize.MAX_SECONDS
+        commands = output_file.with_suffix(".stab.txt")
+        video_filter = render_stabilize.crop_filter(steady, trim_start_seconds, source_length, commands) + "," + video_filter
     if trim_end_seconds is not None:
         video_filter = video_filter.replace(",format=yuv420p", ",tpad=stop_mode=clone:stop_duration=1,format=yuv420p")
     preset = render_filters.filter_for(filter_preset, filter_intensity)
@@ -2948,36 +2955,28 @@ _stabilize_slot = asyncio.Semaphore(1)
 
 @api.post("/clips/stabilize")
 async def stabilize_clip(body: StabilizeIn, user=Depends(ai_rate_limit("stabilize"))):
-    """Make a stabilized copy of a recorded take. The app swaps the clip to it (and can swap back)."""
+    """Measure a recorded take's shake. The app stores the result on the clip; the preview
+    and the export both use it, so no second copy of the video is made."""
     prefix = f"{user['id']}/{body.project_id}/"
     if not is_project_media_path(body.video_storage_path, prefix):
         raise HTTPException(400, "Media storage path must belong to this project")
     doc = await fetch_project(body.project_id, user["id"])
     if not doc:
         raise HTTPException(404, "Project not found")
-    if not any(clip.get("video_storage_path") == body.video_storage_path or clip.get("original_storage_path") == body.video_storage_path
-               for clip in doc.get("clips") or []):
+    if not any(clip.get("video_storage_path") == body.video_storage_path for clip in doc.get("clips") or []):
         raise HTTPException(404, "This clip is no longer in the project")
-    stem = Path(body.video_storage_path).stem
-    output_path = f"{prefix}{stem}-steady-{uuid.uuid4().hex[:8]}.mp4"
     async with _stabilize_slot:
         with tempfile.TemporaryDirectory(prefix="reel-stabilize-") as folder:
-            work = Path(folder)
-            source = work / f"source{Path(body.video_storage_path).suffix.lower() or '.mp4'}"
-            output = work / "steady.mp4"
+            source = Path(folder) / f"source{Path(body.video_storage_path).suffix.lower() or '.mp4'}"
             try:
                 await download_media_file(body.video_storage_path, source, 400 * 1024 ** 2)
-                measured = await asyncio.to_thread(render_stabilize.stabilize, _ffmpeg_executable(), source, output, work)
+                result = await asyncio.to_thread(render_stabilize.analyze, _ffmpeg_executable(), source)
             except ValueError as error:
                 raise HTTPException(400, str(error))
             except Exception:
                 log.exception("stabilize failed for project %s", body.project_id)
                 raise HTTPException(502, "This clip could not be stabilized. The original is unchanged.")
-            with output.open("rb") as handle:
-                await get_supabase().storage.from_("project-media").upload(
-                    output_path, handle, {"content-type": "video/mp4", "upsert": "false"})
-    log.info("stabilized clip for project %s (%.1fs)", body.project_id, measured.get("duration") or 0)
-    return {"storage_path": output_path, "url": await signed_media_url(output_path, 7200)}
+    return {"stabilization": result}
 
 
 # ---------------- Export ----------------
@@ -4015,6 +4014,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     plan["volume"] * (body.original_volume if remux_after_normalizing else 1.0),
                     filter_intensity=plan.get("filter_intensity", 1.0), look_intensity=look_intensity,
                     keyframes=render_transitions.keyframe_times(index, segment_durations[index], joints, body.fps),
+                    stabilization=plan["clip"].get("stabilization") if plan["clip"].get("stabilized") else None,
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

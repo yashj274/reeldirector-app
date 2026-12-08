@@ -306,16 +306,12 @@ export function mainFromShotEdits(doc: EditProject, order: number[], edits: { sh
 
 // ---------------------------------------------------------------- migration and reconciliation
 
-/** `versions`: every file of the same take (original and stabilized), so switching keeps the trims. */
-type ClipInfo = { shotIndex: number; src: string; sourceDuration: number; versions: string[] };
+type ClipInfo = { shotIndex: number; src: string; sourceDuration: number };
 
 function projectClips(project: any): ClipInfo[] {
   return (Array.isArray(project?.clips) ? project.clips : []).flatMap((clip: any, index: number) => {
     const shot = Number.isInteger(Number(clip?.shot_index)) ? Number(clip.shot_index) : index;
-    if (!clip?.video_storage_path) return [];
-    const src = String(clip.video_storage_path);
-    const versions = [src, clip.original_storage_path, clip.stabilized_storage_path].filter((path): path is string => typeof path === 'string' && !!path);
-    return [{ shotIndex: shot, src, sourceDuration: Math.max(MIN_ITEM, finite(clip.duration_seconds, 5)), versions }];
+    return clip?.video_storage_path ? [{ shotIndex: shot, src: String(clip.video_storage_path), sourceDuration: Math.max(MIN_ITEM, finite(clip.duration_seconds, 5)) }] : [];
   });
 }
 
@@ -376,7 +372,7 @@ export function migrateV1(v1: EditProject, settings: Record<string, any>): EditP
 export function reconcile(doc: EditProject, project: any): EditProject {
   const clips = projectClips(project);
   const byShot = new Map(clips.map((clip) => [clip.shotIndex, clip]));
-  const bySrc = new Map(clips.flatMap((clip) => clip.versions.map((path) => [path, clip] as const)));
+  const bySrc = new Map(clips.map((clip) => [clip.src, clip]));
   const meta = { ...DEFAULT_META, ...doc.meta };
   const known = new Set(meta.knownShots || []);
 
@@ -384,13 +380,12 @@ export function reconcile(doc: EditProject, project: any): EditProject {
     const clip = (item.shotIndex !== undefined ? byShot.get(item.shotIndex) : undefined) || bySrc.get(item.src);
     if (!clip) return [];
     known.add(clip.shotIndex);
-    if (clip.src !== item.src && !clip.versions.includes(item.src)) {
+    if (clip.src !== item.src) {
       // A retake replaced the recording: the old in/out points no longer apply.
       return [{ ...item, src: clip.src, shotIndex: clip.shotIndex, sourceDuration: clip.sourceDuration, inPoint: 0, outPoint: clip.sourceDuration }];
     }
     const outPoint = Math.min(item.outPoint, Math.max(clip.sourceDuration, item.inPoint + MIN_ITEM));
-    // Same take (perhaps switched to or from its stabilized copy): keep the trims, follow the file.
-    return [{ ...item, src: clip.src, shotIndex: clip.shotIndex, sourceDuration: clip.sourceDuration, outPoint }];
+    return [{ ...item, shotIndex: clip.shotIndex, sourceDuration: clip.sourceDuration, outPoint }];
   });
   for (const clip of clips) {
     if (known.has(clip.shotIndex)) continue;
