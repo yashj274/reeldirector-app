@@ -326,7 +326,7 @@ function SecAction({ icon, label, onPress, testID, busy }: any) {
 const styles = StyleSheet.create({
   topShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 90 },
   metaLine: { ...type.label, color: theme.color.onSurface3, marginTop: 4 },
-  primaryRow: { flexDirection: 'row', gap: theme.space.sm, marginTop: theme.space.md },
+  primaryRow: { flexDirection: 'row', gap: theme.space.sm, marginTop: theme.space.md, marginHorizontal: 20 },
   primaryButton: {
     flex: 1, minHeight: 52, borderRadius: theme.radius.pill, backgroundColor: theme.color.brand,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space.sm,
@@ -351,7 +351,7 @@ const styles = StyleSheet.create({
   fsBtn: { width: 34, height: 34, borderRadius: 17, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   metaCard: { marginHorizontal: 20, marginTop: 20, padding: 18, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   metaHead: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -0.6 },
-  editVideoCta: { marginHorizontal: 20, marginTop: 14, minHeight: 72, padding: 14, borderRadius: theme.radius.lg, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  editVideoCta: { marginHorizontal: 20, marginTop: 14, minHeight: 72, padding: 14, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, flexDirection: 'row', alignItems: 'center', gap: 12 },
   editVideoIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: theme.color.glassStrong, alignItems: 'center', justifyContent: 'center' },
   editVideoTitle: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
   editVideoSubtitle: { fontFamily: theme.font.text, color: theme.color.onVideo, fontSize: theme.size.sm, marginTop: 3 },
