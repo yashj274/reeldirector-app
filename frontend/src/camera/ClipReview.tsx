@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
+
+import { WebClipVideo } from './WebClipVideo';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -94,18 +96,19 @@ export function ClipReview({
   // Browsers only autoplay muted video; on the phone app the clip plays with sound.
   const [muted, setMuted] = useState(Platform.OS === 'web');
   const [paused, setPaused] = useState(false);
-  const player = useVideoPlayer(source, (videoPlayer) => {
+  // Web plays the take with its own player (WebClipVideo); native uses expo-video.
+  const player = useVideoPlayer(Platform.OS === 'web' ? null : source, (videoPlayer) => {
     videoPlayer.loop = true;
     videoPlayer.muted = Platform.OS === 'web';
     videoPlayer.play();
   });
-  useEffect(() => { player.muted = muted; }, [player, muted]);
+  useEffect(() => { if (Platform.OS !== 'web') player.muted = muted; }, [player, muted]);
 
   // The largest 9:16 frame that fits the review area.
   const frame = fitAspect(container.width, container.height, 9 / 16);
 
   const togglePlay = () => {
-    if (paused) player.play(); else player.pause();
+    if (Platform.OS !== 'web') { if (paused) player.play(); else player.pause(); }
     setPaused(!paused);
   };
 
@@ -130,15 +133,19 @@ export function ClipReview({
         style={[styles.frame, frame]}
         testID="clip-review-frame"
       >
-        <VideoView
-          player={player}
-          style={styles.video}
-          contentFit="contain"
-          nativeControls={false}
-          playsInline
-          fullscreenOptions={{ enable: false }}
-          allowsPictureInPicture={false}
-        />
+        {Platform.OS === 'web' ? (
+          <WebClipVideo uri={source} muted={muted} paused={paused} />
+        ) : (
+          <VideoView
+            player={player}
+            style={styles.video}
+            contentFit="contain"
+            nativeControls={false}
+            playsInline
+            fullscreenOptions={{ enable: false }}
+            allowsPictureInPicture={false}
+          />
+        )}
         {paused && (
           <View pointerEvents="none" style={styles.pausedIcon}>
             <Ionicons name="play" size={44} color={theme.color.onVideo} />

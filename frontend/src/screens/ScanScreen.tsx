@@ -17,6 +17,7 @@ import { useT } from '@/src/i18n';
 import { theme } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
 import { useWebCameraPermission } from '@/src/camera/useWebCameraPermission';
+import { DirectorProgress } from '@/src/DirectorProgress';
 import {
   fitWithin, judgeScanFrame, MAX_SCAN_FRAMES, MIN_SCAN_FRAMES, SCAN_FRAME_MAX_SIDE, SCAN_THUMB_WIDTH,
   ScanThumb, toGrayscale,
@@ -252,6 +253,7 @@ export default function Scan() {
 
   return (
     <View style={styles.root} testID="scan-screen">
+      <DirectorProgress visible={generating} />
       <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setCameraReady(true)} />
       <SafeAreaView style={{ flex: 1 }}>
         <View style={styles.topBar}>

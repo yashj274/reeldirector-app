@@ -15,7 +15,7 @@ import * as MediaLibrary from 'expo-media-library';
 import { File, Paths } from 'expo-file-system';
 
 import { api } from '@/src/api';
-import { theme } from '@/src/theme';
+import { theme, type } from '@/src/theme';
 import { showAlert } from '@/src/dialog';
 import { useT } from '@/src/i18n';
 import { useGoBack } from '@/src/useGoBack';
@@ -193,6 +193,7 @@ export default function FinalPlayer() {
 
         <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
           <View style={[styles.playerWrap, { width: playerWidth, height: playerFrameHeight }]}>
+            {exp.thumbnail_url ? <Image source={{ uri: exp.thumbnail_url }} style={StyleSheet.absoluteFill} contentFit="contain" /> : null}
             {url ? (
               <VideoView
                 player={player}
@@ -201,10 +202,8 @@ export default function FinalPlayer() {
                 nativeControls
                 testID="final-video-view"
               />
-            ) : (
-              <Image source={{ uri: exp.thumbnail_url }} style={StyleSheet.absoluteFill} contentFit="contain" />
-            )}
-            <LinearGradient colors={[theme.color.scrim, theme.color.transparent, theme.color.glass]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+            ) : null}
+            <LinearGradient colors={[theme.color.scrim, theme.color.transparent]} style={styles.topShade} pointerEvents="none" />
             <View style={styles.playerTopBar} pointerEvents="box-none">
               <View style={styles.playerBadge}>
                 <BlurView tint="dark" intensity={40} style={StyleSheet.absoluteFill} />
@@ -219,18 +218,20 @@ export default function FinalPlayer() {
 
           <View style={styles.metaCard}>
             <Text style={styles.metaHead}>{project.title}</Text>
-            <Text style={styles.metaBlurb}>{exp.summary}</Text>
-            <View style={styles.metaGrid}>
-              <MetaCell label={t('duration_label')} value={`${(exp.duration_seconds || 0).toFixed(1)}s`} />
-              <MetaCell label="Resolution" value={exp.resolution} />
-              <MetaCell label="Frame rate" value={`${exp.fps} fps`} />
-              <MetaCell label={t('aspect_label')} value={exp.aspect_ratio} />
-              <MetaCell label={t('size_label')} value={`${exp.size_mb} MB`} />
-              <MetaCell label={t('style_label')} value={styleName} />
-              <MetaCell label={t('music_label')} value={exp.music?.title || t('none')} />
-              <MetaCell label={t('captions_label')} value={exp.captions ? t('on') : t('off')} />
-              <MetaCell label={t('render_label')} value={`${exp.render_seconds}s`} />
-            </View>
+            <Text style={styles.metaLine}>
+              {[`${(exp.duration_seconds || 0).toFixed(1)} s`, exp.resolution, exp.aspect_ratio, exp.size_mb ? `${exp.size_mb} MB` : null, styleName].filter(Boolean).join('  ·  ')}
+            </Text>
+          </View>
+
+          <View style={styles.primaryRow}>
+            <Pressable style={[styles.primaryButton, downloading && styles.dim]} onPress={downloadIt} disabled={downloading} accessibilityRole="button" testID="final-download">
+              {downloading ? <ActivityIndicator color={theme.color.white} /> : <Ionicons name="download-outline" size={20} color={theme.color.white} />}
+              <Text style={styles.primaryText}>{t('download')}</Text>
+            </Pressable>
+            <Pressable style={styles.secondaryButton} onPress={() => void shareIt()} accessibilityRole="button" testID="final-share">
+              <Ionicons name="share-social-outline" size={20} color={theme.color.onSurface} />
+              <Text style={styles.secondaryText}>{shareLabel}</Text>
+            </Pressable>
           </View>
 
           <Pressable
@@ -248,30 +249,10 @@ export default function FinalPlayer() {
 
           <View style={styles.actionsWrap}>
             {!!actionError && <Text style={styles.actionError} accessibilityRole="alert">{actionError}</Text>}
-            <ActionRow>
-              <BigAction icon="play" label={t('play')} onPress={() => player.play()} testID="final-play" />
-              <BigAction icon="pause" label={t('pause')} onPress={() => player.pause()} testID="final-pause" />
-              <BigAction icon="expand" label={t('full')} onPress={() => setFs(true)} testID="final-full" />
-              <BigAction icon="share-social" label={shareLabel} onPress={() => void shareIt()} testID="final-share" />
-            </ActionRow>
-
-            <SecActionRow title={t('content')}>
-              <SecAction icon="download-outline" label={t('download')} onPress={downloadIt} busy={downloading} testID="final-download" />
-              <SecAction icon="cloud-outline" label={t('saved_to_cloud')} onPress={() => showAlert(t('saved_to_cloud'), 'Your reel is securely stored with this project.')} testID="final-cloud" />
-              <SecAction icon="save-outline" label={t('save_project')} onPress={() => router.push('/(tabs)/projects')} testID="final-save-project" />
-            </SecActionRow>
-
             <SecActionRow title={t('change_regenerate')}>
               <SecAction icon="musical-notes-outline" label={t('change_music')} onPress={() => router.push({ pathname: '/project/[id]/music', params: { id: id!, current: exp.music?.id || '' } })} testID="final-change-music" />
               <SecAction icon="color-palette-outline" label={t('change_style')} onPress={() => cycleStyle(exp.editing_style, rebuild)} testID="final-change-style" />
-              <SecAction icon="refresh" label={t('regenerate')} onPress={() => rebuild()} testID="final-regenerate" busy={rebuilding} />
               <SecAction icon="brush-outline" label={t('edit_again')} onPress={() => router.push({ pathname: '/project/[id]/edit-storyboard', params: { id: id! } })} testID="final-edit-again" />
-            </SecActionRow>
-
-            <SecActionRow title={t('export_for')}>
-              <SecAction icon="logo-instagram" label="Instagram" onPress={() => rebuild({ aspect_ratio: '9:16' })} testID="final-export-ig" />
-              <SecAction icon="musical-note" label="TikTok" onPress={() => rebuild({ aspect_ratio: '9:16' })} testID="final-export-tt" />
-              <SecAction icon="logo-youtube" label="YouTube video" onPress={() => rebuild({ aspect_ratio: '16:9' })} testID="final-export-yt" />
               <SecAction icon="apps-outline" label={t('more_formats')} onPress={() => setShowFormats(true)} testID="final-more-formats" />
             </SecActionRow>
           </View>
@@ -325,25 +306,6 @@ function cycleStyle(current: string | undefined, rebuild: (o: any) => void) {
   rebuild({ editing_style: next });
 }
 
-function MetaCell({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.mc}>
-      <Text style={styles.mcLabel}>{label}</Text>
-      <Text style={styles.mcVal} numberOfLines={1}>{value}</Text>
-    </View>
-  );
-}
-function ActionRow({ children }: { children: any }) {
-  return <View style={styles.actionRow}>{children}</View>;
-}
-function BigAction({ icon, label, onPress, testID }: any) {
-  return (
-    <Pressable style={styles.bigAct} onPress={onPress} testID={testID}>
-      <Ionicons name={icon} size={22} color={theme.color.brand} />
-      <Text style={styles.bigActText}>{label}</Text>
-    </Pressable>
-  );
-}
 function SecActionRow({ title, children }: { title: string; children: any }) {
   return (
     <View style={{ marginTop: 20 }}>
@@ -362,6 +324,20 @@ function SecAction({ icon, label, onPress, testID, busy }: any) {
 }
 
 const styles = StyleSheet.create({
+  topShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 90 },
+  metaLine: { ...type.label, color: theme.color.onSurface3, marginTop: 4 },
+  primaryRow: { flexDirection: 'row', gap: theme.space.sm, marginTop: theme.space.md },
+  primaryButton: {
+    flex: 1, minHeight: 52, borderRadius: theme.radius.pill, backgroundColor: theme.color.brand,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space.sm,
+  },
+  primaryText: { ...type.bodyStrong, color: theme.color.white },
+  secondaryButton: {
+    flex: 1, minHeight: 52, borderRadius: theme.radius.pill, backgroundColor: theme.color.surface3,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space.sm,
+  },
+  secondaryText: { ...type.bodyStrong, color: theme.color.onSurface },
+  dim: { opacity: 0.6 },
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 12 },
   title: { fontFamily: theme.font.textBold, flex: 1, color: theme.color.onSurface, fontSize: theme.size.lg },
@@ -375,19 +351,11 @@ const styles = StyleSheet.create({
   fsBtn: { width: 34, height: 34, borderRadius: 17, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   metaCard: { marginHorizontal: 20, marginTop: 20, padding: 18, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   metaHead: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, letterSpacing: -0.6 },
-  metaBlurb: { fontFamily: theme.font.text, color: theme.color.onSurface2, marginTop: 6, fontSize: theme.size.base, lineHeight: 18 },
-  metaGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 14, marginHorizontal: -6 },
   editVideoCta: { marginHorizontal: 20, marginTop: 14, minHeight: 72, padding: 14, borderRadius: theme.radius.lg, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', gap: 12 },
   editVideoIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: theme.color.glassStrong, alignItems: 'center', justifyContent: 'center' },
   editVideoTitle: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
   editVideoSubtitle: { fontFamily: theme.font.text, color: theme.color.onVideo, fontSize: theme.size.sm, marginTop: 3 },
-  mc: { width: '33.333%', paddingHorizontal: 6, marginBottom: 10 },
-  mcLabel: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, letterSpacing: 0.5, textTransform: 'uppercase' },
-  mcVal: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base, marginTop: 3, textTransform: 'capitalize' },
   actionsWrap: { paddingHorizontal: 20, marginTop: 20 },
-  actionRow: { flexDirection: 'row', gap: 10 },
-  bigAct: { flex: 1, aspectRatio: 1, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  bigActText: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.sm },
   secTitle: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10, marginLeft: 4 },
   secRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   secAct: { minWidth: '48%', flexGrow: 1, height: 52, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },

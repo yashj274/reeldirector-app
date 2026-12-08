@@ -7,6 +7,7 @@ import { api } from '@/src/api';
 import { useAppFonts } from '@/src/appFonts';
 import { ServerWakeBanner } from '@/src/ServerWakeBanner';
 import { AuthGateCover, useAuthGate } from '@/src/AuthGate';
+import { prefetchScreens } from '@/src/lazyScreen';
 import { theme } from '@/src/theme';
 
 // Bumped when a deploy must force browsers onto a new entry bundle. Expo can keep
@@ -25,6 +26,7 @@ export default function RootLayout() {
   // first paint briefly (bounded by a timeout) until the UI fonts are ready.
   const fontsReady = useAppFonts();
   const { blocking } = useAuthGate();
+  useEffect(() => { prefetchScreens(); }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.color.surface }}>
