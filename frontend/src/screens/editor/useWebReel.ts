@@ -22,6 +22,8 @@ export type WebPlayItem = PlayItem & {
   transition: TransitionType | null;
   /** CSS filter for the clip's look (colour), applied under the transition. */
   look: string;
+  /** Measured shake to remove (stabilized clips): per-frame offsets, fractions of the frame. */
+  stab: { fps: number; zoom: number; path: [number, number][] } | null;
 };
 
 type Slot = {
@@ -30,6 +32,7 @@ type Slot = {
   uri: string | null;
   unlocked: boolean;    // played inside a tap, so it may play with sound
   kicked: boolean;      // muted play() issued to make iPhone Safari load it
+  shownAt: number;      // media time of the frame on screen (from requestVideoFrameCallback), -1 if unknown
 };
 
 const POOL = 3;
@@ -43,6 +46,19 @@ function canSetVolume(el: HTMLVideoElement) {
     try { const before = el.volume; el.volume = 0.5; volumeWorks = Math.abs(el.volume - 0.5) < 0.01; el.volume = before; } catch { volumeWorks = false; }
   }
   return volumeWorks;
+}
+
+/** Extra CSS transform that removes the clip's measured shake (same maths as the export's crop). */
+function stabilizeCss(item: WebPlayItem, slot: Slot, width: number, height: number, fit: 'cover' | 'contain') {
+  const stab = item.stab;
+  const el = slot.el;
+  if (!stab?.path.length || !el.videoWidth) return '';
+  const at = slot.shownAt >= 0 && Math.abs(slot.shownAt - el.currentTime) < 0.25 ? slot.shownAt : el.currentTime;
+  const index = Math.max(0, Math.min(stab.path.length - 1, Math.round(at * stab.fps)));
+  const [dx, dy] = stab.path[index];
+  // Size of the picture inside the element (object-fit), so offsets match the video's own pixels.
+  const fitScale = (fit === 'cover' ? Math.max : Math.min)(width / el.videoWidth, height / el.videoHeight);
+  return ` scale(${stab.zoom.toFixed(4)}) translate(${(dx * el.videoWidth * fitScale).toFixed(2)}px, ${(dy * el.videoHeight * fitScale).toFixed(2)}px)`;
 }
 
 function quietPlay(el: HTMLVideoElement) {
@@ -117,7 +133,13 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
           position: 'absolute', left: '0', top: '0', width: '100%', height: '100%',
           transformOrigin: '50% 50%', visibility: 'hidden', pointerEvents: 'none', willChange: 'transform, opacity, filter',
         });
-        const slot: Slot = { el, index: -1, uri: null, unlocked: false, kicked: false };
+        const slot: Slot = { el, index: -1, uri: null, unlocked: false, kicked: false, shownAt: -1 };
+        // Stabilization must move the exact frame on screen; currentTime can be a frame ahead.
+        const watch = (el as any).requestVideoFrameCallback?.bind(el);
+        if (watch) {
+          const onFrame = (_now: number, meta: { mediaTime: number }) => { slot.shownAt = meta.mediaTime; watch(onFrame); };
+          watch(onFrame);
+        }
         el.addEventListener('error', () => {
           if (slot.index >= 0 && slot.uri) errorRef.current();
         });
@@ -158,6 +180,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
   const load = (slot: Slot, uri: string, at: number) => {
     slot.uri = uri;
     slot.kicked = false;
+    slot.shownAt = -1;
     slot.el.src = uri;
     slot.el.addEventListener('loadedmetadata', () => {
       try { if (Math.abs(slot.el.currentTime - at) > 0.04) slot.el.currentTime = at; } catch { /* not seekable yet */ }
@@ -255,7 +278,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
       el.style.zIndex = role === 'b' ? '2' : '1';
       const layer = effect ? (role === 'a' ? effect.a : effect.b) : NONE;
       const css = layerCss(layer, width, height, item.look);
-      el.style.transform = css.transform;
+      el.style.transform = css.transform + stabilizeCss(item, slot, width, height, fitMode);
       el.style.filter = css.filter;
       el.style.opacity = css.opacity;
       el.style.clipPath = role === 'b' && effect ? maskCss(effect.mask, width, height) : 'none';

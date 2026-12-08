@@ -110,7 +110,9 @@ export default function EditorScreen() {
       id: item.id, uri: clipFor(item)?.video_url || null, inPoint: item.inPoint, outPoint: item.outPoint,
       speed: item.speed, volume: item.volume ?? 1, start: item.start, duration: item.duration,
     };
-    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '' };
+    const clip: any = clipFor(item);
+    const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
+    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab };
   }), [main, clipFor, doc]);
 
   const refreshMedia = useCallback(() => {

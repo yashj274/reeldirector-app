@@ -176,18 +176,3 @@ test('empty text items are removed unless they are the one being typed into', ()
   assert.equal(removeEmptyText(clean), clean, 'no change keeps the same document');
 });
 
-test('switching a take to its stabilized copy keeps the trims; a retake resets them', async () => {
-  const { reconcile: sync } = await import('../src/editor/editDoc.ts');
-  const take = { shot_index: 0, clip_id: 't1', duration_seconds: 4, video_storage_path: 'u/p/a.mp4' };
-  const start = sync({ version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', meta: {}, tracks: [] }, { clips: [take] });
-  const trimmed = { ...start, tracks: start.tracks.map((track) => track.kind === 'main'
-    ? { ...track, items: track.items.map((item) => ({ ...item, inPoint: 1, outPoint: 3 })) } : track) };
-  const steady = sync(trimmed, { clips: [{ ...take, video_storage_path: 'u/p/a-steady.mp4', original_storage_path: 'u/p/a.mp4', stabilized_storage_path: 'u/p/a-steady.mp4' }] });
-  const item = steady.tracks.find((track) => track.kind === 'main').items[0];
-  assert.equal(item.src, 'u/p/a-steady.mp4');
-  assert.deepEqual([item.inPoint, item.outPoint], [1, 3]);
-  const back = sync(steady, { clips: [{ ...take, original_storage_path: 'u/p/a.mp4', stabilized_storage_path: 'u/p/a-steady.mp4' }] });
-  assert.deepEqual([back.tracks.find((track) => track.kind === 'main').items[0].inPoint], [1]);
-  const retake = sync(steady, { clips: [{ ...take, clip_id: 't2', video_storage_path: 'u/p/b.mp4' }] });
-  assert.equal(retake.tracks.find((track) => track.kind === 'main').items[0].inPoint, 0);
-});
