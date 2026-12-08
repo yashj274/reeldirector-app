@@ -38,8 +38,9 @@ test('old transition names open as the closest new one', () => {
 });
 
 test('every transition starts on clip A and ends on clip B', () => {
-  assert.equal(TRANSITION_LIBRARY.length, 20);
-  for (const { id } of TRANSITION_LIBRARY) {
+  assert.equal(TRANSITION_LIBRARY.length, 39);
+  assert.equal(new Set(TRANSITION_LIBRARY.map((item) => item.id)).size, 39, 'ids are unique');
+  for (const { id } of TRANSITION_LIBRARY.filter((item) => item.engine !== 'gl')) {
     const start = transitionFrame(id, 0);
     const end = transitionFrame(id, 1);
     // At p = 0 the picture is clip A, unchanged.
@@ -55,6 +56,18 @@ test('every transition starts on clip A and ends on clip B', () => {
     assert.ok(end.mask.kind === 'none' || end.mask.amount === 1, `${id}: mask fully open at the end`);
     assert.ok(!end.wash || end.wash.alpha === 0, `${id}: no wash at the end`);
   }
+});
+
+test('pro transitions: every one has a shader, and glitches repeat exactly', async () => {
+  const { GL_TYPES, fragmentShader, glitchBands, seeded } = await import('../src/editor/glTransitions.ts');
+  const pro = TRANSITION_LIBRARY.filter((item) => item.engine === 'gl').map((item) => item.id);
+  assert.deepEqual([...pro].sort(), [...GL_TYPES].sort());
+  for (const id of GL_TYPES) assert.match(fragmentShader(id), /gl_FragColor/);
+  const random = seeded(42);
+  assert.deepEqual([random(), random()].map((v) => v.toFixed(6)), ['0.601104', '0.448291']);
+  assert.deepEqual(glitchBands(0.5), glitchBands(0.5));
+  assert.equal(glitchBands(0).showB.reduce((a, b) => a + b, 0), 0);
+  assert.equal(glitchBands(1).showB.reduce((a, b) => a + b, 0), 20);
 });
 
 test('transition curves', () => {

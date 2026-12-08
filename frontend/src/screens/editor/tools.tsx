@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -10,9 +10,10 @@ import { CLIP_FILTERS, LOOKS, presetCss } from '@/src/editor/looks';
 import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/editor/textAnim';
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
 import { TEXT_STYLES } from '@/src/editor/textStyles';
+import { sharedCompositor } from '@/src/editor/glRenderer';
 import { timecode } from '@/src/editor/timelineScale';
 import {
-  layerCss, maskCss, MAX_TRANSITION, MIN_TRANSITION, normalizeTransition, TRANSITION_CATEGORIES, TRANSITION_LIBRARY, transitionFrame, transitionInfo,
+  layerCss, maskCss, MAX_TRANSITION, MIN_TRANSITION, normalizeTransition, TRANSITION_CATEGORIES, TRANSITION_LIBRARY, transitionFrame, transitionInfo, TRENDING,
   type LayerFx, type TransitionCategory,
 } from '@/src/editor/transitions';
 import type { AudioItem, EditMeta, EditProject, ImageItem, TextItem, Transition, TransitionType, VideoItem } from '@/src/editor/types';
@@ -388,6 +389,47 @@ function TransitionThumb({ type: kind, progress, from, to }: { type: TransitionT
   );
 }
 
+const thumbImages = new Map<string, HTMLImageElement>();
+function thumbImage(uri: string | null | undefined) {
+  if (!uri || typeof document === 'undefined') return null;
+  let image = thumbImages.get(uri);
+  if (!image) {
+    image = document.createElement('img');
+    image.crossOrigin = 'anonymous';
+    image.src = uri;
+    thumbImages.set(uri, image);
+  }
+  return image.complete && image.naturalWidth ? image : null;
+}
+
+/** Web: a pro transition's tile, drawn by the same shader as the preview. */
+function GlThumb({ type: kind, progress, from, to }: { type: TransitionType; progress: number; from?: string | null; to?: string | null }) {
+  const host = useRef<View>(null);
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const node = host.current as unknown as HTMLElement | null;
+    if (!node || canvas.current) return;
+    const element = document.createElement('canvas');
+    element.width = 108;
+    element.height = 144;
+    Object.assign(element.style, { width: '100%', height: '100%', display: 'block' });
+    node.appendChild(element);
+    canvas.current = element;
+  }, []);
+  useEffect(() => {
+    const target = canvas.current;
+    const compositor = sharedCompositor();
+    if (!target || !compositor?.ready) { if (!compositor?.ready) setFailed(true); return; }
+    const ok = compositor.draw(kind, progress, thumbImage(from), thumbImage(to), 108, 144, 'cover');
+    if (!ok) return;
+    const context = target.getContext('2d');
+    context?.drawImage(compositor.canvas, 0, 0);
+  }, [kind, progress, from, to]);
+  if (failed) return <TransitionThumb type={kind} progress={progress} from={from} to={to} />;
+  return <View ref={host} style={[styles.transitionThumb, { width: 54, height: 72 }]} />;
+}
+
 /** Loops 0 → 1 with a pause on each clip, for the gallery's live tiles. */
 function useLoopProgress() {
   const [progress, setProgress] = useState(0);
@@ -408,15 +450,17 @@ export function TransitionTool({ value, maxDuration, onChange, onStart, onApplyA
 }) {
   const current = normalizeTransition(value);
   const currentInfo = current ? transitionInfo(current.type) : undefined;
-  const [category, setCategory] = useState<TransitionCategory>(currentInfo?.category ?? 'Basic');
+  const [category, setCategory] = useState<TransitionCategory | 'Trending'>(currentInfo?.category ?? 'Trending');
   const progress = useLoopProgress();
   const span = MAX_TRANSITION - MIN_TRANSITION;
-  const shown = TRANSITION_LIBRARY.filter((item) => item.category === category);
+  const shown = category === 'Trending'
+    ? TRENDING.map((id) => TRANSITION_LIBRARY.find((item) => item.id === id)!).filter(Boolean)
+    : TRANSITION_LIBRARY.filter((item) => item.category === category);
   return (
     <>
       <Hint>{jointLabel}</Hint>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
-        {TRANSITION_CATEGORIES.map((name) => {
+        {(['Trending', ...TRANSITION_CATEGORIES] as const).map((name) => {
           const on = name === category;
           return (
             <Pressable key={name} onPress={() => setCategory(name)} style={[styles.categoryChip, on && styles.categoryChipOn]}
@@ -438,7 +482,10 @@ export function TransitionTool({ value, maxDuration, onChange, onStart, onApplyA
             <Pressable key={item.id} style={[styles.transitionTile, active && styles.tileOn]} accessibilityRole="button" accessibilityLabel={`Transition: ${item.label}`}
               accessibilityState={{ selected: active }}
               onPress={() => { onChange({ type: item.id, duration: active && current ? current.duration : item.seconds }); onPreview(); }}>
-              <TransitionThumb type={item.id} progress={progress} from={fromFrame} to={toFrame} />
+              {item.engine === 'gl' && Platform.OS === 'web'
+                ? <GlThumb type={item.id} progress={progress} from={fromFrame} to={toFrame} />
+                : <TransitionThumb type={item.id} progress={progress} from={fromFrame} to={toFrame} />}
+              {item.engine === 'gl' ? <Text style={styles.proBadge}>PRO</Text> : null}
               <Text numberOfLines={1} style={[styles.fontName, active && { color: theme.color.onBrandTint }]}>{item.label}</Text>
             </Pressable>
           );
@@ -543,6 +590,10 @@ const styles = StyleSheet.create({
   transitionTile: {
     width: 70, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent,
     alignItems: 'center', gap: 4, padding: 4,
+  },
+  proBadge: {
+    position: 'absolute', top: 6, right: 6, paddingHorizontal: 4, borderRadius: 4, overflow: 'hidden',
+    backgroundColor: theme.color.brand, color: theme.color.onBrand, fontSize: 8, fontWeight: '700', letterSpacing: 0.5,
   },
   transitionThumb: { borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black },
   noneThumb: { width: 54, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface3 },

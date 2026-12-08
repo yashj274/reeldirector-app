@@ -1,0 +1,114 @@
+"""Pro transitions: the preview's WebGL shaders and the export's NumPy code draw the same frames.
+
+Renders every shader in headless Chrome (SwiftShader) and compares it with render_fx.
+Skips where Node, Playwright or Chrome is not installed.
+"""
+import base64
+import json
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import render_fx
+import render_transitions
+
+FRONTEND = Path(__file__).resolve().parents[2] / 'frontend'
+CHROME = shutil.which('google-chrome') or shutil.which('chromium')
+JS = """async ([S, ua, ub, W, H, glitch]) => {
+  const load = (u) => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = u; });
+  const [ia, ib] = [await load(ua), await load(ub)];
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const gl = c.getContext('webgl', { preserveDrawingBuffer: true });
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+  const tex = [ia, ib].map((img, u) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); return t; });
+  const sh = (k, s) => { const o = gl.createShader(k); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  const out = {};
+  for (const [name, src] of Object.entries(S.f)) {
+    const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, S.v)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, src)); gl.linkProgram(prog); gl.useProgram(prog);
+    const at = (n) => gl.getUniformLocation(prog, n);
+    out[name] = {};
+    for (const p of [0.3, 0.5, 0.7]) {
+      gl.uniform1i(at('uA'), 0); gl.uniform1i(at('uB'), 1); gl.uniform2f(at('uFitA'), 1, 1); gl.uniform2f(at('uFitB'), 1, 1);
+      gl.uniform1f(at('p'), p); gl.uniform1f(at('asp'), W / H); gl.uniform1f(at('H'), H);
+      const g = glitch[String(p)]; gl.uniform1fv(at('uOff[0]'), new Float32Array(g.offsets)); gl.uniform1fv(at('uShow[0]'), new Float32Array(g.showB));
+      const loc = gl.getAttribLocation(prog, 'aPos'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      gl.viewport(0, 0, W, H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      out[name][p] = c.toDataURL('image/png');
+    }
+  }
+  return out;
+}"""
+
+
+def shaders():
+    script = ("import { GL_TYPES, fragmentShader, VERTEX_SHADER } from './src/editor/glTransitions.ts';"
+              "console.log(JSON.stringify({ v: VERTEX_SHADER, f: Object.fromEntries(GL_TYPES.map(t => [t, fragmentShader(t)])) }));")
+    out = subprocess.run(['node', '--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script],
+                         cwd=FRONTEND, capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+def frames(width, height):
+    a = np.zeros((height, width, 3), np.uint8)
+    yy, xx = np.mgrid[0:height, 0:width]
+    a[..., 0] = (xx * 255 // width).astype(np.uint8)
+    a[..., 1] = ((yy // 20) % 2 * 200).astype(np.uint8)
+    a[..., 2] = 90
+    b = np.zeros_like(a)
+    b[..., 0] = 40
+    b[..., 1] = (yy * 255 // height).astype(np.uint8)
+    b[..., 2] = ((xx // 15 + yy // 15) % 2 * 230).astype(np.uint8)
+    return a, b
+
+
+class Parity(unittest.TestCase):
+    def test_types_match(self):
+        self.assertEqual(render_fx.TYPES, render_transitions.PRO_TYPES)
+
+    def test_every_effect_starts_on_a_and_ends_on_b(self):
+        a, b = frames(90, 160)
+        for kind in render_fx.TYPES:
+            with self.subTest(kind=kind):
+                self.assertLess(np.abs(render_fx.composite(kind, a, b, 0.0).astype(int) - a).mean(), 2)
+                self.assertLess(np.abs(render_fx.composite(kind, a, b, 1.0).astype(int) - b).mean(), 2)
+
+    @unittest.skipUnless(CHROME and shutil.which('node'), 'needs Chrome and Node')
+    def test_preview_shaders_draw_what_the_export_draws(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('needs Playwright')
+        W, H = 180, 320
+        a, b = frames(W, H)
+        url = lambda img: 'data:image/png;base64,' + base64.b64encode(cv2.imencode('.png', cv2.cvtColor(img, cv2.COLOR_RGB2BGR))[1]).decode()
+        glitch = {str(p): render_fx.glitch_bands(p) for p in (0.3, 0.5, 0.7)}
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=CHROME, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+            page = browser.new_page()
+            page.goto('about:blank')
+            rendered = page.evaluate(JS, [shaders(), url(a), url(b), W, H, glitch])
+            browser.close()
+        for kind in render_fx.TYPES:
+            for p in (0.3, 0.5, 0.7):
+                raw = base64.b64decode(rendered[kind][str(p)].split(',', 1)[1])
+                gpu = cv2.cvtColor(cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB).astype(int)
+                diff = np.abs(gpu - render_fx.composite(kind, a, b, p).astype(int))
+                # The blur effects are drawn at half size in the export (they are blurred anyway).
+                loose = kind in ('zoom_blur', 'whip_blur', 'spin_blur')
+                with self.subTest(kind=kind, p=p):
+                    self.assertLess(diff.mean(), 9 if loose else 3)
+                    self.assertLess((diff.max(axis=2) > 40).mean(), 0.15 if loose else 0.02)
+
+
+if __name__ == '__main__':
+    unittest.main()
