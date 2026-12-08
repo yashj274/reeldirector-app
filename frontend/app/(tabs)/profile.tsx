@@ -330,7 +330,7 @@ const styles = StyleSheet.create({
   deleteInput: { marginTop: 10, height: 48, paddingHorizontal: 14, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border, backgroundColor: theme.color.surface3, color: theme.color.onSurface, fontFamily: theme.font.textBold, letterSpacing: 2 },
   deleteConfirm: { minHeight: 46, marginTop: 16, borderRadius: theme.radius.md, backgroundColor: theme.color.error, alignItems: 'center', justifyContent: 'center' },
   modalBackdrop: { flex: 1, backgroundColor: theme.color.scrimStrong, justifyContent: 'center', padding: 22 },
-  infoCard: { maxHeight: '75%', borderRadius: theme.radius.lg, padding: 20, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
+  infoCard: { maxHeight: '75%', width: '100%', maxWidth: 520, alignSelf: 'center', borderRadius: theme.radius.lg, padding: 20, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   infoTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginBottom: 12 },
   infoScroll: { flexShrink: 1 },
   infoBody: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.lg, lineHeight: 23 },
