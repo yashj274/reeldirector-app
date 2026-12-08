@@ -35,7 +35,7 @@ export default function Login() {
   return (
     <View style={styles.root} testID="login-screen">
       <Image
-        source={{ uri: 'https://images.pexels.com/photos/13327382/pexels-photo-13327382.jpeg?auto=compress&cs=tinysrgb&h=1400&w=940' }}
+        source={{ uri: 'https://images.pexels.com/photos/13327382/pexels-photo-13327382.jpeg?auto=compress&cs=tinysrgb&w=720' }}
         style={StyleSheet.absoluteFill}
         contentFit="cover"
       />

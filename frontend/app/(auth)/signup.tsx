@@ -42,7 +42,7 @@ export default function Signup() {
   return (
     <View style={styles.root} testID="signup-screen">
       <Image
-        source={{ uri: 'https://images.unsplash.com/photo-1534196213718-bd643e406be4' }}
+        source={{ uri: 'https://images.unsplash.com/photo-1534196213718-bd643e406be4?w=720&q=70&auto=format&fit=crop' }}
         style={StyleSheet.absoluteFill}
         contentFit="cover"
       />

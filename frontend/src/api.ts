@@ -235,14 +235,14 @@ export function friendlyAuthError(error: unknown, action: 'sign in' | 'create ac
 }
 
 const TEMPLATES = [
-  { id: 'wedding', name: 'Wedding Cinema', mood: 'Emotional • Romantic', duration: 45, style: 'cinematic', image: 'https://images.pexels.com/photos/33419097/pexels-photo-33419097.jpeg' },
-  { id: 'travel', name: 'Travel Vlog', mood: 'Adventure • Wide', duration: 30, style: 'cinematic', image: 'https://images.unsplash.com/photo-1534196213718-bd643e406be4' },
-  { id: 'food', name: 'Food Cinematic', mood: 'Warm • Macro', duration: 20, style: 'cinematic', image: 'https://images.unsplash.com/photo-1623594629187-2a68392cbab9?w=940' },
-  { id: 'fashion', name: 'Fashion Editorial', mood: 'Bold • Editorial', duration: 25, style: 'editorial', image: 'https://images.unsplash.com/photo-1664076458686-3449062080ac?w=940' },
-  { id: 'gym', name: 'Gym Motivation', mood: 'High Energy', duration: 20, style: 'action', image: 'https://images.unsplash.com/photo-1550345332-09e3ac987658?w=940' },
-  { id: 'real_estate', name: 'Real Estate', mood: 'Luxury • Spacious', duration: 40, style: 'luxury', image: 'https://images.pexels.com/photos/33529500/pexels-photo-33529500.jpeg?w=940' },
-  { id: 'product', name: 'Product Showcase', mood: 'Clean • Premium', duration: 15, style: 'minimal', image: 'https://images.unsplash.com/photo-1761701390293-27a1d3fa9df5?w=940' },
-  { id: 'viral', name: 'Viral Reel', mood: 'Fast • Bold', duration: 15, style: 'fast_pace', image: 'https://images.pexels.com/photos/13327382/pexels-photo-13327382.jpeg?w=940' },
+  { id: 'wedding', name: 'Wedding Cinema', mood: 'Emotional • Romantic', duration: 45, style: 'cinematic', image: 'https://images.pexels.com/photos/33419097/pexels-photo-33419097.jpeg?auto=compress&cs=tinysrgb&w=720' },
+  { id: 'travel', name: 'Travel Vlog', mood: 'Adventure • Wide', duration: 30, style: 'cinematic', image: 'https://images.unsplash.com/photo-1534196213718-bd643e406be4?w=720&q=70&auto=format&fit=crop' },
+  { id: 'food', name: 'Food Cinematic', mood: 'Warm • Macro', duration: 20, style: 'cinematic', image: 'https://images.unsplash.com/photo-1623594629187-2a68392cbab9?w=720&q=70&auto=format&fit=crop' },
+  { id: 'fashion', name: 'Fashion Editorial', mood: 'Bold • Editorial', duration: 25, style: 'editorial', image: 'https://images.unsplash.com/photo-1664076458686-3449062080ac?w=720&q=70&auto=format&fit=crop' },
+  { id: 'gym', name: 'Gym Motivation', mood: 'High Energy', duration: 20, style: 'action', image: 'https://images.unsplash.com/photo-1550345332-09e3ac987658?w=720&q=70&auto=format&fit=crop' },
+  { id: 'real_estate', name: 'Real Estate', mood: 'Luxury • Spacious', duration: 40, style: 'luxury', image: 'https://images.pexels.com/photos/33529500/pexels-photo-33529500.jpeg?auto=compress&cs=tinysrgb&w=720' },
+  { id: 'product', name: 'Product Showcase', mood: 'Clean • Premium', duration: 15, style: 'minimal', image: 'https://images.unsplash.com/photo-1761701390293-27a1d3fa9df5?w=720&q=70&auto=format&fit=crop' },
+  { id: 'viral', name: 'Viral Reel', mood: 'Fast • Bold', duration: 15, style: 'fast_pace', image: 'https://images.pexels.com/photos/13327382/pexels-photo-13327382.jpeg?auto=compress&cs=tinysrgb&w=720' },
 ];
 
 function profile(user: any) {
