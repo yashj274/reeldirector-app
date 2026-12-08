@@ -228,6 +228,7 @@ export default function DirectorCamera() {
   // 3-2-1 before recording, so the user can get both hands on the phone first.
   const [countdownOn, setCountdownOn] = useState(true);
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [waitingMic, setWaitingMic] = useState(false);
   const countdownTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const cancelCountdown = useCallback(() => {
     if (countdownTimer.current) clearInterval(countdownTimer.current);
@@ -689,8 +690,25 @@ export default function DirectorCamera() {
     }, 100);
   };
 
-  const onRecordPress = () => {
-    if (recording || countdown !== null) return;
+  // On the web, ask for the microphone before the countdown, so the browser's
+  // permission prompt never silently holds up a take that the user thinks started.
+  const ensureMicrophone = async () => {
+    if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+    const live = webAudioStreamRef.current?.getAudioTracks().filter((track) => track.readyState === 'live') || [];
+    if (live.length) return;
+    setWaitingMic(true);
+    try {
+      webAudioStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch {
+      setCameraError('Microphone access is off. Recording will continue without sound.');
+    } finally {
+      setWaitingMic(false);
+    }
+  };
+
+  const onRecordPress = async () => {
+    if (recording || countdown !== null || waitingMic) return;
+    if (cameraReady) await ensureMicrophone();
     if (!countdownOn || !cameraReady) { void startRec(); return; }
     setCameraError(null);
     setBrightnessOpen(false);
@@ -770,11 +788,16 @@ export default function DirectorCamera() {
         // never prevent a user from seeing the camera preview.
         let audioTracks: MediaStreamTrack[] = [];
         try {
-          webAudioStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-          audioTracks = webAudioStreamRef.current.getAudioTracks();
+          const live = webAudioStreamRef.current?.getAudioTracks().filter((track) => track.readyState === 'live') || [];
+          if (!live.length) {
+            setWaitingMic(true);
+            webAudioStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          }
+          audioTracks = webAudioStreamRef.current!.getAudioTracks();
         } catch {
           setCameraError('Microphone access is off. Recording will continue without sound.');
         }
+        setWaitingMic(false);
         const recordingStream = new MediaStream([
           ...recordingVideoTracks,
           ...audioTracks,
@@ -1302,6 +1325,13 @@ export default function DirectorCamera() {
           </View>
         )}
 
+        {waitingMic && (
+          <View style={styles.countdownWrap} pointerEvents="none" testID="camera-waiting-mic">
+            <Ionicons name="mic" size={44} color={theme.color.onVideo} />
+            <Text style={styles.countdownHint}>{t('allow_microphone')}</Text>
+          </View>
+        )}
+
         {countdown !== null && (
           <View style={styles.countdownWrap} pointerEvents="none" testID="camera-countdown">
             <Text style={styles.countdownText}>{countdown}</Text>
@@ -1407,7 +1437,7 @@ export default function DirectorCamera() {
                 <Text style={styles.timer}>{recording ? `${recSeconds.toFixed(1)}s / ${targetDur.toFixed(1)}s` : `${targetDur.toFixed(1)}s`}</Text>
                 {cameraError && <Text style={styles.cameraError}>{cameraError}</Text>}
                 <Pressable
-                  onPress={recording ? stopRec : countdown !== null ? cancelCountdown : onRecordPress}
+                  onPress={recording ? stopRec : countdown !== null ? cancelCountdown : () => void onRecordPress()}
                   style={styles.recBtnOuter}
                   accessibilityRole="button"
                   accessibilityLabel={recording ? t('stop_recording') : countdown !== null ? t('cancel_countdown') : t('start_recording')}
