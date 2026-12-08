@@ -220,3 +220,22 @@ test('export time estimate is smoothed and never jumps like 60 s → 15 s → 5 
   }
   assert.ok(Math.max(...shown) < 120, 'no 5-minute spike');
 });
+
+test('keyframed motion: presets, easing, limits and keys at the playhead', async () => {
+  const { motionAt, setKeyAt, removeKeyAt, cleanMotion, panLimit, presetFor, MOTION_PRESETS, motionCss } = await import('../src/editor/motion.ts');
+  const zoom = MOTION_PRESETS.find((preset) => preset.id === 'zoom_in').keys;
+  assert.deepEqual(motionAt(zoom, 0), { scale: 1, x: 0, y: 0 });
+  assert.equal(motionAt(zoom, 0.5).scale, 1.125, 'eased half way');
+  assert.equal(motionAt(zoom, 2).scale, 1.25, 'held after the last key');
+  assert.equal(presetFor(zoom), 'zoom_in');
+  // The view can never move past the edge of the zoomed frame.
+  const keys = setKeyAt(undefined, 0.5, { scale: 1.2, x: 0.9 });
+  assert.equal(keys.length, 2, 'a first custom key also pins the start');
+  assert.equal(keys[1].x, Math.round(panLimit(1.2) * 10000) / 10000);
+  assert.equal(presetFor(keys), 'custom');
+  assert.equal(setKeyAt(keys, 0.51, { scale: 2 }).length, 2, 'nearby keys merge');
+  assert.equal(removeKeyAt(keys, 0.5), undefined, 'only the identity key left: no motion');
+  assert.equal(cleanMotion([{ t: 0, scale: 1, x: 0, y: 0 }]), undefined);
+  assert.equal(motionCss({ scale: 1, x: 0, y: 0 }, 100, 200), '');
+  assert.equal(motionCss({ scale: 2, x: 0.1, y: 0 }, 100, 200), ' scale(2.0000) translate(-10.00px, 0.00px)');
+});

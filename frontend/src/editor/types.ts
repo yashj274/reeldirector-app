@@ -58,6 +58,8 @@ export interface VideoItem extends BaseItem {
   volume: number; // 0 – 1
   filter?: FilterRef;
   transitionIn?: Transition; // the joint between the previous clip and this one
+  motion?: import('./motion').MotionKey[]; // keyframed zoom and position
+  smoothSlowMo?: boolean; // export slowed clips with generated in-between frames
   frame?: Frame; // only for B-roll / picture-in-picture
 }
 

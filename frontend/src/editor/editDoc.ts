@@ -2,6 +2,7 @@
 // No React or React Native imports here: tests run this file directly in Node.
 import { animationIn, animationOut } from './textAnim.ts';
 import { textEffect } from './textEffects.ts';
+import { cleanMotion } from './motion.ts';
 import { jointOverlap, normalizeTransition, transitionPayload } from './transitions.ts';
 import type {
   AudioItem, EditMeta, EditProject, ImageItem, TextItem, Track, TrackItem, TrackKind, Transition, VideoItem,
@@ -525,6 +526,8 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     filter_preset: item.filter?.presetId || 'original', brightness: clamp(item.brightness || 0, -0.5, 0.5),
     filter_intensity: round(clamp(item.filter?.intensity ?? 1, 0, 1), 2),
     transition_in: index ? transitionPayload(item.transitionIn) : null,
+    ...(cleanMotion(item.motion) ? { motion: cleanMotion(item.motion) } : {}),
+    ...(item.smoothSlowMo && item.speed < 1 ? { smooth_slow_motion: true } : {}),
   }));
   const text_items = (getTrack(doc, 'text').items as TextItem[])
     .filter((item) => item.text.trim() && item.start < duration)

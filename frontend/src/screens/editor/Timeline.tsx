@@ -391,6 +391,11 @@ type ItemProps = {
   marks?: number[]; // beat marks, seconds from the item's start
 };
 
+/** Keyframes of a clip's motion, as shares (0-1) of its length. */
+function keyShares(item: TrackItem) {
+  return item.type === 'video' && item.motion?.length ? item.motion.map((key) => key.t) : null;
+}
+
 const ItemBlock = memo(function ItemBlock({ item, pps, top, height, selected, held, onSelect, onHold, onTrimStart, onTrim, onTrimEnd, label, thumbnail, tone = 'main', clipTo, marks }: ItemProps) {
   const visibleDuration = clipTo !== undefined ? Math.max(0.05, Math.min(item.duration, clipTo - item.start)) : item.duration;
   const width = Math.max(6, secondsToPx(visibleDuration, pps) - 2);
@@ -412,6 +417,11 @@ const ItemBlock = memo(function ItemBlock({ item, pps, top, height, selected, he
           </View>
         ) : tone === 'overlay' && thumbnail ? (
           <Image source={{ uri: thumbnail }} style={styles.overlayThumb} contentFit="cover" />
+        ) : null}
+        {keyShares(item) ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            {keyShares(item)!.map((share, index) => <View key={`k${index}`} style={[styles.keyframe, { left: Math.max(0, Math.min(width - 8, share * width - 4)) }]} />)}
+          </View>
         ) : null}
         {marks?.length ? (
           <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -501,6 +511,10 @@ const styles = StyleSheet.create({
   handleStart: { left: 0 },
   handleEnd: { right: 0 },
   grip: { width: 3, height: '45%', borderRadius: 2, backgroundColor: theme.color.onSurfaceInverse },
+  keyframe: {
+    position: 'absolute', bottom: 4, width: 8, height: 8, backgroundColor: theme.color.white,
+    borderWidth: 1, borderColor: theme.color.black, transform: [{ rotate: '45deg' }],
+  },
   playheadGrab: { position: 'absolute', top: 0, width: GRAB, alignItems: 'center', zIndex: 10, ...(Platform.OS === 'web' ? { cursor: 'ew-resize' } as any : null) },
   playhead: { position: 'absolute', top: 0, left: GRAB / 2 - 1, width: 2, backgroundColor: theme.color.white },
   // A larger handle on top, so the line is easy to grab with a thumb.
