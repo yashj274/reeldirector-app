@@ -319,3 +319,43 @@ class AudioFadeTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MotionTests(unittest.TestCase):
+    def test_python_matches_the_app(self):
+        import render_motion
+        keys = render_motion.clean([{'t': 1, 'scale': 1.25, 'x': 0, 'y': 0}, {'t': 0, 'scale': 1, 'x': 0, 'y': 0}])
+        self.assertEqual([k['t'] for k in keys], [0, 1], 'sorted')
+        self.assertEqual(render_motion.motion_at(keys, 0.5)['scale'], 1.125)
+        self.assertIsNone(render_motion.clean([{'t': 0, 'scale': 1, 'x': 0, 'y': 0}]))
+        self.assertIsNone(render_motion.clean([{'t': 'x'}]))
+        clamped = render_motion.clean([{'t': 0, 'scale': 9, 'x': 5, 'y': 0}])
+        self.assertEqual(clamped[0]['scale'], 3.0)
+        self.assertAlmostEqual(clamped[0]['x'], 1 / 3, places=3)
+
+    def test_segments_carry_motion_and_smooth_slow_motion(self):
+        body = server.ExportIn(segments=[
+            {'shot_index': 0, 'trim_start_seconds': 0, 'trim_end_seconds': 2, 'playback_rate': 0.5, 'smooth_slow_motion': True,
+             'motion': [{'t': 0, 'scale': 1, 'x': 0, 'y': 0}, {'t': 1, 'scale': 1.5, 'x': 0, 'y': 0}]},
+            {'shot_index': 1, 'trim_start_seconds': 0, 'trim_end_seconds': 2}])
+        run = asyncio.run(run_mocked_export(body, project()))
+        first, second = (call.kwargs for call in run.normalize.call_args_list)
+        self.assertEqual(first['motion'][1]['scale'], 1.5)
+        self.assertTrue(first['smooth_slow_motion'])
+        self.assertIsNone(second['motion'])
+        self.assertFalse(second['smooth_slow_motion'])
+
+    def test_real_move_and_smooth_slow_motion_render(self):
+        ffmpeg = server._ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            subprocess.run([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=360x640:r=30:d=2',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(work / 'src.mp4')], check=True)
+            server._normalize_video_clip(work / 'src.mp4', work / 'moved.mp4', 180, 320, 30, 0, 1.5,
+                                         motion=[{'t': 0, 'scale': 1, 'x': 0, 'y': 0}, {'t': 1, 'scale': 2, 'x': 0, 'y': 0}])
+            self.assertIn('180x320', subprocess.run([ffmpeg, '-i', str(work / 'moved.mp4')], capture_output=True, text=True).stderr)
+            server._normalize_video_clip(work / 'src.mp4', work / 'slow.mp4', 180, 320, 30, 0, 1, playback_rate=0.5,
+                                         smooth_slow_motion=True)
+            frames = re.findall(r'frame=\s*(\d+)', subprocess.run([ffmpeg, '-i', str(work / 'slow.mp4'), '-f', 'null', '-'],
+                                                                 capture_output=True, text=True).stderr)
+            self.assertEqual(int(frames[-1]), 60)

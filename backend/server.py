@@ -25,6 +25,7 @@ import imageio_ffmpeg
 import render_jobs
 import render_text
 import render_filters
+import render_motion
 import render_stabilize
 import render_transitions
 import reference_library as reflib
@@ -172,7 +173,9 @@ class SegmentIn(BaseModel):
     filter_preset: str = "original"
     brightness: float = 0.0
     filter_intensity: float = 1.0  # 0-1
-    transition_in: Optional[Dict[str, Any]] = None  # {type: fade|slide|zoom|whip, duration} from the previous segment
+    transition_in: Optional[Dict[str, Any]] = None  # {type, duration} from the previous segment
+    motion: Optional[List[Dict[str, Any]]] = None  # keyframed zoom/position: [{t (0-1 of the clip), scale, x, y}]
+    smooth_slow_motion: bool = False  # generate in-between frames for slowed clips
 
 
 class TextItemIn(BaseModel):
@@ -792,7 +795,8 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           playback_rate: float = 1.0, editing_style: Optional[str] = None,
                           audio_volume: float = 1.0, *, filter_intensity: float = 1.0,
                           look_intensity: float = 1.0, keyframes: Optional[List[float]] = None,
-                          stabilization: Optional[Dict[str, Any]] = None) -> None:
+                          stabilization: Optional[Dict[str, Any]] = None,
+                          motion: Optional[List[Dict[str, Any]]] = None, smooth_slow_motion: bool = False) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
@@ -815,6 +819,17 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         framing = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
     rate = max(0.5, min(2.0, float(playback_rate or 1)))
     video_filter = f"{framing},setpts=(PTS-STARTPTS)/{rate:.3f},setsar=1,fps={fps},format=yuv420p"
+    if smooth_slow_motion and rate < 1:
+        # Smooth slow motion: build the missing frames from the motion between real ones,
+        # instead of showing each frame twice.
+        video_filter = video_filter.replace(
+            f",fps={fps},", f",minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,fps={fps},", 1)
+    keys = render_motion.clean(motion)
+    if keys:
+        # Keyframed zoom/position, on the framed clip at the reel's size and frame rate.
+        clip_length = ((trim_end_seconds - trim_start_seconds) / rate) if trim_end_seconds is not None else 60.0
+        move = render_motion.crop_filter(keys, clip_length, fps, width, height, output_file.with_suffix(".move.txt"))
+        video_filter = video_filter.replace(f",fps={fps},", f",fps={fps},{move},", 1)
     steady = render_stabilize.valid(stabilization)
     if steady:
         # Remove the measured shake first, on the clip's own frames.
@@ -3761,6 +3776,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "filter_preset": segment.filter_preset,
                 "brightness": max(-0.5, min(0.5, brightness)),
                 "filter_intensity": intensity, "transition_in": transition_in,
+                "motion": render_motion.clean(segment.motion), "smooth_slow_motion": bool(segment.smooth_slow_motion),
                 # Legacy per-shot captions (only used without text_items) start at the segment's start.
                 "caption_offset": 0.0, "caption": None,
             })
@@ -4015,6 +4031,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     filter_intensity=plan.get("filter_intensity", 1.0), look_intensity=look_intensity,
                     keyframes=render_transitions.keyframe_times(index, segment_durations[index], joints, body.fps),
                     stabilization=plan["clip"].get("stabilization") if plan["clip"].get("stabilized") else None,
+                    motion=plan.get("motion"), smooth_slow_motion=bool(plan.get("smooth_slow_motion")),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

@@ -11,6 +11,7 @@ import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
 import { TEXT_STYLES } from '@/src/editor/textStyles';
 import { sharedCompositor } from '@/src/editor/glRenderer';
+import { MAX_SCALE, MOTION_PRESETS, motionAt, panLimit, presetFor, removeKeyAt, setKeyAt, type MotionKey } from '@/src/editor/motion';
 import { timecode } from '@/src/editor/timelineScale';
 import {
   layerCss, maskCss, MAX_TRANSITION, MIN_TRANSITION, normalizeTransition, TRANSITION_CATEGORIES, TRANSITION_LIBRARY, transitionFrame, transitionInfo, TRENDING,
@@ -25,11 +26,56 @@ export type ProjectClip = { shotIndex: number; src: string; sourceDuration: numb
 
 // ---------------------------------------------------------------- selected clip
 
-export function SpeedTool({ item, onSpeed }: { item: VideoItem; onSpeed: (speed: number) => void }) {
+export function SpeedTool({ item, onSpeed, onSmooth }: { item: VideoItem; onSpeed: (speed: number) => void; onSmooth: (on: boolean) => void }) {
   return (
     <>
       <ChoiceRow options={SPEEDS.map((speed) => [String(speed), `${speed}×`] as [string, string])} selected={String(item.speed)} onSelect={(value) => onSpeed(Number(value))} />
-      <Hint>{`This clip plays for ${item.duration.toFixed(1)} s on the timeline. Slower speeds make it longer; the rest of the reel moves to make room.`}</Hint>
+      {item.speed < 1 ? (
+        <>
+          <SectionLabel>Slow motion</SectionLabel>
+          <ChoiceRow options={[['off', 'Standard'], ['on', 'Smooth']]} selected={item.smoothSlowMo ? 'on' : 'off'} onSelect={(value) => onSmooth(value === 'on')} />
+          <Hint>Smooth builds the in-between frames, so slow motion glides instead of stuttering. It shows in the export.</Hint>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+export function MotionTool({ item, playhead, onChange, onStart }: {
+  item: VideoItem; playhead: number; onChange: (keys: MotionKey[] | undefined, history?: boolean) => void; onStart: () => void;
+}) {
+  const u = Math.max(0, Math.min(1, (playhead - item.start) / Math.max(0.01, item.duration)));
+  const keys = item.motion;
+  const state = motionAt(keys, u);
+  const preset = presetFor(keys);
+  const keyHere = keys?.some((key) => Math.abs(key.t - u) <= 0.02);
+  const limit = panLimit(state.scale);
+  const toPercent = (value: number) => (limit ? Math.round((value / limit + 1) * 50) : 50);
+  const fromPercent = (percent: number) => (percent / 50 - 1) * limit;
+  return (
+    <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.transitionRow}>
+        {[{ id: 'none', label: 'None', icon: 'close-outline', keys: undefined as MotionKey[] | undefined }, ...MOTION_PRESETS].map((option) => {
+          const on = preset === option.id;
+          return (
+            <Pressable key={option.id} style={[styles.motionTile, on && styles.tileOn]} onPress={() => onChange(option.keys)}
+              accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Motion: ${option.label}`}>
+              <Ionicons name={option.icon as any} size={20} color={on ? theme.color.onBrandTint : theme.color.onSurface} />
+              <Text numberOfLines={1} style={[styles.fontName, on && { color: theme.color.onBrandTint }]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <SectionLabel>{keyHere ? 'Keyframe at the playhead' : 'Set a keyframe at the playhead'}</SectionLabel>
+      <LevelSlider label="Zoom" value={Math.round((state.scale - 1) / (MAX_SCALE - 1) * 100)} step={1} onStart={onStart}
+        format={(percent) => `${Math.round((1 + percent / 100 * (MAX_SCALE - 1)) * 100)}%`}
+        onChange={(percent) => onChange(setKeyAt(keys, u, { scale: 1 + percent / 100 * (MAX_SCALE - 1) }), false)} />
+      <LevelSlider label="Left / right" value={toPercent(state.x)} step={1} onStart={onStart} format={(percent) => `${percent - 50}`}
+        onChange={(percent) => onChange(setKeyAt(keys, u, { x: fromPercent(percent) }), false)} />
+      <LevelSlider label="Up / down" value={toPercent(state.y)} step={1} onStart={onStart} format={(percent) => `${percent - 50}`}
+        onChange={(percent) => onChange(setKeyAt(keys, u, { y: fromPercent(percent) }), false)} />
+      {keyHere ? <ActionButton icon="remove-circle-outline" label="Remove this keyframe" onPress={() => onChange(removeKeyAt(keys, u))} /> : null}
+      <Hint>{keys?.length ? `${keys.length} keyframes · move the playhead and adjust to add more` : 'Pick a move, or move the playhead and adjust to build your own.'}</Hint>
     </>
   );
 }
@@ -590,6 +636,10 @@ const styles = StyleSheet.create({
   transitionTile: {
     width: 70, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent,
     alignItems: 'center', gap: 4, padding: 4,
+  },
+  motionTile: {
+    width: 70, height: 64, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent,
+    backgroundColor: theme.color.surface3, alignItems: 'center', justifyContent: 'center', gap: 4,
   },
   proBadge: {
     position: 'absolute', top: 6, right: 6, paddingHorizontal: 4, borderRadius: 4, overflow: 'hidden',

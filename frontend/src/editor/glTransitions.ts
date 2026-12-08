@@ -53,6 +53,8 @@ uniform sampler2D uA;
 uniform sampler2D uB;
 uniform vec2 uFitA;
 uniform vec2 uFitB;
+uniform vec3 uMotA; // clip keyframes: (zoom - 1, view x, view y); zero = none
+uniform vec3 uMotB;
 uniform float p;
 uniform float asp;
 uniform float H;
@@ -62,8 +64,9 @@ const float PI = 3.14159265358979;
 float ease(float t) { t = clamp(t, 0.0, 1.0); return t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0; }
 float bump(float t) { return sin(PI * clamp(t, 0.0, 1.0)); }
 float inside(vec2 uv) { return step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0); }
-vec3 A(vec2 uv) { vec2 f = (uv - 0.5) * uFitA + 0.5; return texture2D(uA, clamp(f, 0.0, 1.0)).rgb * inside(uv) * inside(f); }
-vec3 B(vec2 uv) { vec2 f = (uv - 0.5) * uFitB + 0.5; return texture2D(uB, clamp(f, 0.0, 1.0)).rgb * inside(uv) * inside(f); }
+vec2 moved(vec2 uv, vec3 m) { return 0.5 + (uv - 0.5) / (1.0 + m.x) + m.yz; }
+vec3 A(vec2 uv) { vec2 f = (moved(uv, uMotA) - 0.5) * uFitA + 0.5; return texture2D(uA, clamp(f, 0.0, 1.0)).rgb * inside(uv) * inside(f); }
+vec3 B(vec2 uv) { vec2 f = (moved(uv, uMotB) - 0.5) * uFitB + 0.5; return texture2D(uB, clamp(f, 0.0, 1.0)).rgb * inside(uv) * inside(f); }
 vec2 mirror(vec2 uv) { return 1.0 - abs(1.0 - mod(uv, 2.0)); }
 vec3 AM(vec2 uv) { return A(mirror(uv)); }
 vec3 BM(vec2 uv) { return B(mirror(uv)); }

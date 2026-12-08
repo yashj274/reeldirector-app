@@ -30,7 +30,7 @@ import { clipCss, PreviewStage } from './editor/PreviewStage';
 import { Timeline } from './editor/Timeline';
 import {
   AudioTool, BrollTool, CaptionsTool, ClipPicker, FilterTool, FormatTool, LooksTool, SpeedTool, TextAddTool, TextTool,
-  StabilizeTool, TransitionTool, VoiceTool, VolumeTool, type ProjectClip,
+  MotionTool, StabilizeTool, TransitionTool, VoiceTool, VolumeTool, type ProjectClip,
 } from './editor/tools';
 import { useEditDoc } from './editor/useEditDoc';
 import { useFrameGrab } from './editor/useFrameGrab';
@@ -60,7 +60,7 @@ function cutAtOverlaps(items: WebPlayItem[]): PlayItem[] {
 const TOOL_TITLES: Record<ToolName, string> = {
   audio: 'Music', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'B-roll', looks: 'Looks & AI cut',
   format: 'Format', addClip: 'Add a clip', speed: 'Speed', volume: 'Volume', filter: 'Filter & adjust', replace: 'Replace', editText: 'Edit text',
-  transition: 'Transitions', stabilize: 'Stabilize', export: 'Export',
+  transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', export: 'Export',
 };
 
 function shotOf(clip: any, fallback: number) {
@@ -112,7 +112,7 @@ export default function EditorScreen() {
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
-    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab };
+    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: item.motion };
   }), [main, clipFor, doc]);
 
   const refreshMedia = useCallback(() => {
@@ -187,7 +187,7 @@ export default function EditorScreen() {
 
   const select = useCallback((itemId: string | null) => {
     setSelectedId(itemId);
-    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize'].includes(current) ? null : current));
+    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize', 'motion'].includes(current) ? null : current));
     if (itemId) Haptics.selectionAsync().catch(() => {});
   }, []);
 
@@ -501,7 +501,14 @@ export default function EditorScreen() {
             })} />
         );
       }
-      case 'speed': return selected?.type === 'video' ? <SpeedTool item={selected} onSpeed={(speed) => edit(setSpeed(doc, selected.id, speed))} /> : null;
+      case 'speed': return selected?.type === 'video' ? (
+        <SpeedTool item={selected} onSpeed={(speed) => edit(setSpeed(doc, selected.id, speed))}
+          onSmooth={(smoothSlowMo) => edit(updateItem(doc, selected.id, { smoothSlowMo } as Partial<VideoItem>))} />
+      ) : null;
+      case 'motion': return selected?.type === 'video' ? (
+        <MotionTool item={selected} playhead={playback.time} onStart={checkpoint}
+          onChange={(motion, history = true) => { playback.pause(); commit(updateItem(doc, selected.id, { motion } as Partial<VideoItem>), history); }} />
+      ) : null;
       case 'volume': return selected && (selected.type === 'video' || selected.type === 'audio') ? (
         <VolumeTool item={selected} onStart={checkpoint} onVolume={(volume) => commit(setVolume(doc, selected.id, volume), false)}
           masterVolume={meta.clipVolume} onMaster={(clipVolume) => commit(setMeta(doc, { clipVolume }), false)} />

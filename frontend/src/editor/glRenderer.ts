@@ -1,4 +1,5 @@
 // Web only: draws a pro transition between two <video>/<img> sources onto a canvas.
+import { IDENTITY, type MotionState } from './motion';
 import { fragmentShader, glitchBands, isGlType, VERTEX_SHADER, type GlTransitionType } from './glTransitions';
 
 type Source = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement;
@@ -70,7 +71,10 @@ export class GlCompositor {
   }
 
   /** Draw one frame. Returns false if WebGL is unavailable or a source cannot be read. */
-  draw(type: string, progress: number, a: Source | null, b: Source | null, width: number, height: number, fit: 'cover' | 'contain') {
+  draw(
+    type: string, progress: number, a: Source | null, b: Source | null, width: number, height: number, fit: 'cover' | 'contain',
+    motion: [MotionState, MotionState] = [IDENTITY, IDENTITY],
+  ) {
     const gl = this.gl;
     if (!gl || !isGlType(type)) return false;
     const pixelWidth = Math.max(1, Math.round(width));
@@ -99,6 +103,8 @@ export class GlCompositor {
     gl.uniform1i(at('uB'), 1);
     gl.uniform2f(at('uFitA'), fits[0][0], fits[0][1]);
     gl.uniform2f(at('uFitB'), fits[1][0], fits[1][1]);
+    gl.uniform3f(at('uMotA'), motion[0].scale - 1, motion[0].x, motion[0].y);
+    gl.uniform3f(at('uMotB'), motion[1].scale - 1, motion[1].x, motion[1].y);
     gl.uniform1f(at('p'), progress);
     gl.uniform1f(at('asp'), width / height);
     gl.uniform1f(at('H'), height);

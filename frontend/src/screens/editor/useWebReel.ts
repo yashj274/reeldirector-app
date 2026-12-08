@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated } from 'react-native';
 
 import { GlCompositor } from '@/src/editor/glRenderer';
+import { motionAt, motionCss, type MotionKey } from '@/src/editor/motion';
 import { layerCss, maskCss, NONE, transitionFrame, transitionInfo } from '@/src/editor/transitions';
 import type { TransitionType } from '@/src/editor/types';
 import type { PlayItem } from './useReelPlayback';
@@ -25,6 +26,8 @@ export type WebPlayItem = PlayItem & {
   look: string;
   /** Measured shake to remove (stabilized clips): per-frame offsets, fractions of the frame. */
   stab: { fps: number; zoom: number; path: [number, number][] } | null;
+  /** Keyframed zoom and position. */
+  motion?: MotionKey[];
 };
 
 type Slot = {
@@ -268,7 +271,8 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
       const scale = Math.min(2, window.devicePixelRatio || 1);
       const { width: stageWidth, height: stageHeight } = size.current;
       if (aSlot && bSlot && aSlot.el.readyState >= 2 && bSlot.el.readyState >= 2) {
-        drewGpu = gpu.current.draw(bItem.transition, progress, aSlot.el, bSlot.el, stageWidth * scale, stageHeight * scale, fitRef.current);
+        const moves = [list[aIndex], bItem].map((item) => motionAt(item.motion, (t - item.start) / Math.max(0.01, item.duration))) as [ReturnType<typeof motionAt>, ReturnType<typeof motionAt>];
+        drewGpu = gpu.current.draw(bItem.transition, progress, aSlot.el, bSlot.el, stageWidth * scale, stageHeight * scale, fitRef.current, moves);
       }
       if (drewGpu) gpu.current.canvas.style.filter = (progress < 0.5 ? list[aIndex].look : bItem.look) || 'none';
     }
@@ -302,7 +306,8 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
       el.style.zIndex = role === 'b' ? '2' : '1';
       const layer = effect ? (role === 'a' ? effect.a : effect.b) : NONE;
       const css = layerCss(layer, width, height, item.look);
-      el.style.transform = css.transform + stabilizeCss(item, slot, width, height, fitMode);
+      const move = motionAt(item.motion, (t - item.start) / Math.max(0.01, item.duration));
+      el.style.transform = css.transform + motionCss(move, width, height) + stabilizeCss(item, slot, width, height, fitMode);
       el.style.filter = css.filter;
       el.style.opacity = css.opacity;
       el.style.clipPath = role === 'b' && effect ? maskCss(effect.mask, width, height) : 'none';
