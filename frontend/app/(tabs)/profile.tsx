@@ -13,6 +13,7 @@ import {
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 import { confirmAction, showAlert } from '@/src/dialog';
+import { APP_NAME } from '@/src/brand';
 
 export default function Profile() {
   const t = useT();
@@ -90,8 +91,8 @@ export default function Profile() {
   const sendFeedback = async () => {
     try {
       await Share.share({
-        title: 'ReelDirector feedback',
-        message: `Feedback about ReelDirector beta:\n\n\nAccount: ${user?.email || 'not signed in'}`,
+        title: `${APP_NAME} feedback`,
+        message: `Feedback about ${APP_NAME} beta:\n\n\nAccount: ${user?.email || 'not signed in'}`,
       });
     } catch {
       showAlert('Feedback', 'Your device could not open its share options. Please try again.');

@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, friendlyAuthError } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { APP_NAME } from '@/src/brand';
 
 export default function Login() {
   const t = useT();
@@ -43,7 +44,7 @@ export default function Login() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={{ flex: 1, justifyContent: 'flex-end', padding: 24 }}
         >
-          <Text style={styles.brand}>ReelDirector</Text>
+          <Text style={styles.brand}>{APP_NAME}</Text>
           <Text style={styles.title}>{t('welcome_back')}</Text>
           <Text style={styles.sub}>{t('signin_subtitle')}</Text>
 

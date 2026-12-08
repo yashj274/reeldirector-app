@@ -2,6 +2,7 @@
 import { ScrollViewStyleReset } from "expo-router/html";
 import type { PropsWithChildren } from "react";
 import { theme } from "@/src/theme";
+import { APP_DESCRIPTION, APP_NAME } from '@/src/brand';
 
 export default function Root({ children }: PropsWithChildren) {
   return (
@@ -13,11 +14,11 @@ export default function Root({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, shrink-to-fit=no"
         />
-        <meta name="description" content="Plan, film, and edit short videos with ReelDirector." />
+        <meta name="description" content={APP_DESCRIPTION} />
         <meta name="theme-color" content={theme.color.surface} />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <meta name="apple-mobile-web-app-title" content="ReelDirector" />
+        <meta name="apple-mobile-web-app-title" content={APP_NAME} />
         <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         {/*
