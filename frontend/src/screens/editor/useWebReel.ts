@@ -103,9 +103,11 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
     return last ? last.start + last.duration : 0;
   };
 
+  const lastPosition = useRef(-1);
   const publish = useCallback((value: number, force = false) => {
     timeRef.current = value;
-    position.setValue(value);
+    // Only when it changes: while the playhead is dragged the timeline sets the position itself.
+    if (value !== lastPosition.current) { lastPosition.current = value; position.setValue(value); }
     const now = performance.now();
     if (force || now - lastPublish.current > 90) { lastPublish.current = now; setTime(value); }
   }, [position]);
