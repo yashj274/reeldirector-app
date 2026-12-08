@@ -244,7 +244,9 @@ export default function NewProject() {
 
   // A label from the dictionary, or a readable fallback when the key is missing (AI or template values).
   const tOr = (key: string, fallback: string) => { const value = t(key); return value && value !== key ? value : fallback; };
-  const durationLabel = durationMode === 'auto' ? t('ai_length') : `${duration}s`;
+  // A length written in the description ("a 20-second reel") is what the plan uses, so show it.
+  const statedLength = /\b(15|20|30|45|60)\s*-?\s*(?:s|sec|secs|second|seconds)\b/i.test(purpose);
+  const durationLabel = durationMode === 'auto' && !statedLength ? t('ai_length') : `${duration}s`;
   const platformLabel = PLATFORMS.find((p) => p.id === platform)?.label || platform;
   const aiThinking = recommendationState === 'waiting' || recommendationState === 'loading';
   const pickedTitle = choicesTouched ? t('picked_yours') : useMyStyle ? t('picked_your_style') : params.template ? t('picked_template') : t('picked_by_ai');

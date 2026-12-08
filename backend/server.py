@@ -2708,6 +2708,26 @@ def _clean_scan_text(value: Any, limit: int = 160) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit] if isinstance(value, (str, int, float)) else ""
 
 
+_SCAN_FILLER = {"a", "an", "the", "and", "with", "of", "in", "on", "at", "to", "small", "large", "big", "some"}
+
+
+def _scan_words(text: str) -> set:
+    return {word for word in re.findall(r"[a-z0-9]+", text.lower()) if word not in _SCAN_FILLER}
+
+
+def _repeats(text: str, seen: List[set]) -> bool:
+    """True if `text` says the same as an earlier item ('wooden wall shelf' after
+    'wall-mounted wooden shelf'); remembers it otherwise."""
+    words = _scan_words(text)
+    if not words:
+        return False
+    for earlier in seen:
+        if words <= earlier or earlier <= words or len(words & earlier) / len(words | earlier) >= 0.6:
+            return True
+    seen.append(words)
+    return False
+
+
 def normalize_scan(data: Dict[str, Any]) -> Dict[str, Any]:
     """Give every list in a scan result a predictable shape and size."""
     for key, limit in SCAN_LIST_LIMITS.items():
@@ -2717,6 +2737,7 @@ def normalize_scan(data: Dict[str, Any]) -> Dict[str, Any]:
             continue
         fields = SCAN_ITEM_FIELDS.get(key)
         cleaned: List[Any] = []
+        seen: List[set] = []
         for item in items:
             if fields:
                 if isinstance(item, str):
@@ -2724,11 +2745,11 @@ def normalize_scan(data: Dict[str, Any]) -> Dict[str, Any]:
                 if not isinstance(item, dict):
                     continue
                 entry = {field: _clean_scan_text(item.get(field)) for field in fields}
-                if entry[fields[0]]:
+                if entry[fields[0]] and not _repeats(entry[fields[0]], seen):
                     cleaned.append(entry)
             else:
                 text = _clean_scan_text(item)
-                if text:
+                if text and not _repeats(text, seen):
                     cleaned.append(text)
             if len(cleaned) >= limit:
                 break
