@@ -4120,11 +4120,8 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     style = doc.get("style", "cinematic")
     blurb = f"Your reel '{doc['title']}' is ready to share."
 
-    thumb = TEMPLATES[0]["image"]
-    for t in TEMPLATES:
-        if t["id"] == doc.get("shoot_type"):
-            thumb = t["image"]
-            break
+    # No stock-photo thumbnail: the app shows a frame from the creator's own clips instead.
+    thumb = None
 
     width, height = ratio_dimensions[body.aspect_ratio]
     long_edge = 1080 if body.resolution == "1080p" else 720
