@@ -114,6 +114,10 @@ const STRINGS: Record<string, Record<string, string>> = {
     delete_account_body: 'This permanently deletes your account, all your projects, clips and exported reels. It cannot be undone. Download any reels you want to keep first.',
     delete_account_type: 'Type DELETE to confirm', delete_account_forever: 'Delete my account forever', agree_terms: 'By creating an account you agree to the',
     and_word: 'and',
+    example_cafe: 'Cafe opening', example_cafe_text: 'A 20-second reel for our cafe opening: latte art, fresh pastries and our first happy customers.',
+    example_wedding: 'Wedding highlights', example_wedding_text: 'Highlight reel of my sister\'s wedding: getting ready in the morning, the first dance and the emotional goodbye at night.',
+    example_product: 'Product launch', example_product_text: 'A 15-second launch reel for our new product: close-up details, how it works, and a clear call to buy.',
+    example_gym: 'Gym hype', example_gym_text: 'A fast, high-energy gym reel of my workout: heavy lifts, sweat, and a strong finish.',
     share_now: 'Share now', preparing_video: 'Preparing…', share_ready_title: 'Your video is ready to share',
     share_ready_body: 'Tap Share once more to post it to Instagram, TikTok, WhatsApp or anywhere else.',
     share_unsupported_title: 'Video saved', share_unsupported_body: 'This browser cannot share video files, so the reel was downloaded instead. Upload it from your device, or open the app on your phone to share it directly.',
@@ -327,7 +331,7 @@ const notify = () => listeners.forEach((listener) => listener());
 const fallbackBackend = (Constants.expoConfig?.extra?.backendUrl || '').replace(/\/+$/, '');
 const translationRequests = new Map<string, Promise<void>>();
 const translationAttempts = new Set<string>();
-const TRANSLATION_CACHE_VERSION = 7;
+const TRANSLATION_CACHE_VERSION = 8;
 
 function fetchTranslations(code: string) {
   const active = translationRequests.get(code);
