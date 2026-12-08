@@ -35,7 +35,6 @@ export function SpeedTool({ item, onSpeed, onSmooth }: { item: VideoItem; onSpee
         <>
           <SectionLabel>Slow motion</SectionLabel>
           <ChoiceRow options={[['off', 'Standard'], ['on', 'Smooth']]} selected={item.smoothSlowMo ? 'on' : 'off'} onSelect={(value) => onSmooth(value === 'on')} />
-          <Hint>Smooth builds the in-between frames, so slow motion glides instead of stuttering. It shows in the export.</Hint>
         </>
       ) : null}
     </>
@@ -76,7 +75,7 @@ export function MotionTool({ item, playhead, onChange, onStart }: {
       <LevelSlider label="Up / down" value={toPercent(state.y)} step={1} onStart={onStart} format={(percent) => `${percent - 50}`}
         onChange={(percent) => onChange(setKeyAt(keys, u, { y: fromPercent(percent) }), false)} />
       {keyHere ? <ActionButton icon="remove-circle-outline" label="Remove this keyframe" onPress={() => onChange(removeKeyAt(keys, u))} /> : null}
-      <Hint>{keys?.length ? `${keys.length} keyframes · move the playhead and adjust to add more` : 'Pick a move, or move the playhead and adjust to build your own.'}</Hint>
+      {keys?.length ? <Hint>{`${keys.length} keyframes`}</Hint> : null}
     </>
   );
 }
@@ -271,7 +270,6 @@ function TimeRow({ label, value, onSet, onNudge }: { label: string; value: numbe
 export function TextAddTool({ onAdd }: { onAdd: () => void }) {
   return (
     <>
-      <Hint>Text starts at the playhead and lasts three seconds. Drag its edges on the timeline to change when it shows.</Hint>
       <ActionButton icon="add" label="Add text at the playhead" onPress={onAdd} tone="brand" />
     </>
   );
@@ -280,12 +278,9 @@ export function TextAddTool({ onAdd }: { onAdd: () => void }) {
 export function CaptionsTool({ count, available, onAdd, onRemove }: { count: number; available: number; onAdd: () => void; onRemove: () => void }) {
   return (
     <>
-      <Hint>{available
-        ? `Your shot plan has caption text for ${available} ${available === 1 ? 'clip' : 'clips'}. Each caption is placed under its clip and can be edited, moved or trimmed like any text.`
-        : 'None of the clips in your shot plan has caption text. Use Text to write your own.'}</Hint>
+      {available ? null : <Hint>Your shot plan has no caption text yet.</Hint>}
       {available ? <ActionButton icon="chatbox-ellipses-outline" label={count ? 'Add captions for clips without one' : 'Add captions from the shot plan'} onPress={onAdd} tone="brand" /> : null}
       {count ? <ActionButton icon="trash-outline" label={`Remove all ${count} captions`} onPress={onRemove} tone="danger" /> : null}
-      <Hint>Automatic captions from speech are coming in a later update.</Hint>
     </>
   );
 }
@@ -396,7 +391,7 @@ export function SoundsTool({ onAdd, onWhooshAll, hasTransitions, count }: {
         ))}
       </View>
       {hasTransitions ? <ActionButton icon="git-compare-outline" label="Whoosh on every transition" onPress={onWhooshAll} /> : null}
-      <Hint>{count ? `${count} sound ${count === 1 ? 'effect' : 'effects'} · tap one to add it at the playhead` : 'Tap a sound to hear it and add it at the playhead.'}</Hint>
+      <Hint>Tap to add at the playhead.</Hint>
     </>
   );
 }
@@ -584,7 +579,6 @@ export function TransitionTool({ value, maxDuration, onChange, onStart, onApplyA
           {current.duration > maxDuration + 0.01 ? <Hint>{`These clips are short, so this transition plays for ${maxDuration.toFixed(1)} s.`}</Hint> : null}
           <ActionButton icon="play-outline" label="Play this transition" onPress={onPreview} />
           <ActionButton icon="git-merge-outline" label="Apply to all cuts" onPress={onApplyAll} />
-          <Hint>The next clip starts while this one ends, so the reel gets a little shorter, just like in CapCut and Edits.</Hint>
         </>
       ) : null}
     </>
@@ -597,7 +591,7 @@ export function StabilizeTool({ on, busy, error, onChange }: { on: boolean; busy
       <ChoiceRow options={[['off', 'Original'], ['on', 'Stabilized']]} selected={on ? 'on' : 'off'} onSelect={(value) => { if (!busy) onChange(value === 'on'); }} />
       {busy ? <Hint>Smoothing out the shake… this takes a few seconds.</Hint> : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
-      <Hint>Removes hand-shake but keeps your intended movement, like the iPhone camera. It zooms in slightly to hide the edges. Your original take is kept, so you can switch back at any time.</Hint>
+      <Hint>Removes hand-shake, keeps your moves. Zooms in slightly.</Hint>
     </>
   );
 }

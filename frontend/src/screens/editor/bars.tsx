@@ -1,15 +1,14 @@
-import { useRef, useState } from 'react';
-import { ActivityIndicator, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { MAX_ZOOM, MIN_ZOOM, timecode } from '@/src/editor/timelineScale';
+import { timecode } from '@/src/editor/timelineScale';
 import type { TrackItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import type { SaveState } from './useEditDoc';
 import { IconButton } from './controls';
 
-export function EditorHeader({ title, saveState, onBack, onExport, exporting, exportLabel }: {
-  title: string; saveState: SaveState; onBack: () => void; onExport: () => void; exporting: boolean; exportLabel: string;
+export function EditorHeader({ title, saveState, onBack, onExport, onFormat, exporting, exportLabel }: {
+  title: string; saveState: SaveState; onBack: () => void; onExport: () => void; onFormat: () => void; exporting: boolean; exportLabel: string;
 }) {
   const status = saveState === 'saving' ? 'Saving…' : saveState === 'unsaved' ? 'Editing' : saveState === 'error' ? 'Not saved yet · retrying' : 'All changes saved';
   return (
@@ -25,6 +24,7 @@ export function EditorHeader({ title, saveState, onBack, onExport, exporting, ex
           <Text style={[styles.headerMeta, saveState === 'error' && { color: theme.color.warning }]}>{status}</Text>
         </View>
       </View>
+      <IconButton icon="options-outline" label="Format: shape, framing, resolution" onPress={onFormat} size={21} />
       <Pressable onPress={onExport} disabled={exporting} style={[styles.exportButton, exporting && styles.disabled]} accessibilityRole="button" accessibilityLabel="Export reel" testID="export-render-button">
         {exporting ? <ActivityIndicator size="small" color={theme.color.onBrand} /> : <Ionicons name="arrow-up-circle" size={18} color={theme.color.onBrand} />}
         <Text style={styles.exportText}>{exportLabel}</Text>
@@ -46,7 +46,12 @@ export function TransportBar({ playing, time, duration, onToggle, zoom, onZoom, 
         <Ionicons name={playing ? 'pause' : 'play'} size={22} color={theme.color.onSurfaceInverse} />
       </Pressable>
       <View style={styles.transportRight}>
-        <ZoomSlider zoom={zoom} onZoom={onZoom} />
+        {Platform.OS === 'web' ? (
+          <>
+            <IconButton icon="remove" label="Zoom timeline out" onPress={() => onZoom(zoom / 1.5)} size={18} />
+            <IconButton icon="add" label="Zoom timeline in" onPress={() => onZoom(zoom * 1.5)} size={18} />
+          </>
+        ) : null}
         <IconButton icon="arrow-undo" label="Undo" onPress={onUndo} disabled={!canUndo} />
         <IconButton icon="arrow-redo" label="Redo" onPress={onRedo} disabled={!canRedo} />
       </View>
@@ -54,42 +59,6 @@ export function TransportBar({ playing, time, duration, onToggle, zoom, onZoom, 
   );
 }
 
-/** Timeline zoom on a log scale; pinching the timeline does the same. */
-function ZoomSlider({ zoom, onZoom }: { zoom: number; onZoom: (zoom: number) => void }) {
-  const [width, setWidth] = useState(1);
-  const live = useRef({ width, onZoom, start: 0 });
-  live.current.width = width;
-  live.current.onZoom = onZoom;
-  const min = Math.log(MIN_ZOOM);
-  const max = Math.log(MAX_ZOOM);
-  const fraction = (Math.log(zoom) - min) / (max - min);
-  const toZoom = (value: number) => Math.exp(min + Math.max(0, Math.min(1, value)) * (max - min));
-  const pan = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: (event) => {
-      live.current.start = event.nativeEvent.locationX;
-      live.current.onZoom(toZoom(live.current.start / live.current.width));
-    },
-    onPanResponderMove: (_event, gesture) => live.current.onZoom(toZoom((live.current.start + gesture.dx) / live.current.width)),
-    onPanResponderTerminationRequest: () => false,
-  })).current;
-  return (
-    <View style={styles.zoom}>
-      <Ionicons name="remove" size={12} color={theme.color.onSurface3} />
-      <View
-        style={styles.zoomTrack} onLayout={(event) => setWidth(Math.max(1, event.nativeEvent.layout.width))} {...pan.panHandlers}
-        accessibilityRole="adjustable" accessibilityLabel="Timeline zoom"
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={(event) => onZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * (event.nativeEvent.actionName === 'increment' ? 1.5 : 1 / 1.5))))}
-      >
-        <View pointerEvents="none" style={styles.zoomRail} />
-        <View pointerEvents="none" style={[styles.zoomKnob, { left: `${fraction * 100}%` }]} />
-      </View>
-      <Ionicons name="add" size={12} color={theme.color.onSurface3} />
-    </View>
-  );
-}
 
 export type ToolName = 'audio' | 'text' | 'voice' | 'captions' | 'broll' | 'looks' | 'format' | 'addClip'
   | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'stabilize' | 'motion' | 'export';
@@ -98,18 +67,15 @@ const TOOLS: { name: ToolName; icon: string; label: string }[] = [
   { name: 'transition', icon: 'git-compare-outline', label: 'Transitions' },
   { name: 'audio', icon: 'musical-notes-outline', label: 'Audio' },
   { name: 'text', icon: 'text-outline', label: 'Text' },
-  { name: 'captions', icon: 'chatbox-ellipses-outline', label: 'Captions' },
-  { name: 'broll', icon: 'images-outline', label: 'B-roll' },
-  { name: 'voice', icon: 'mic-outline', label: 'Voice' },
+  { name: 'broll', icon: 'images-outline', label: 'Overlay' },
   { name: 'looks', icon: 'color-filter-outline', label: 'Looks' },
-  { name: 'format', icon: 'options-outline', label: 'Format' },
 ];
 
 export function ToolBar({ onOpen }: { onOpen: (tool: ToolName) => void }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bar}>
+    <View style={styles.toolRow}>
       {TOOLS.map((tool) => <BarButton key={tool.name} icon={tool.icon} label={tool.label} onPress={() => onOpen(tool.name)} />)}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -149,7 +115,6 @@ const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; lab
 export function ActionBar({ item, onAction, onClose, hint }: { item: TrackItem; onAction: (action: ItemAction) => void; onClose: () => void; hint: string }) {
   return (
     <View>
-      <Text style={styles.actionHint} numberOfLines={1}>{hint}</Text>
       <View style={styles.actionRow}>
         <Pressable onPress={onClose} style={styles.closeSelection} accessibilityRole="button" accessibilityLabel="Done with this item">
           <Ionicons name="chevron-down" size={20} color={theme.color.onSurface} />
@@ -174,6 +139,7 @@ function BarButton({ icon, label, onPress, danger = false }: { icon: string; lab
 }
 
 const styles = StyleSheet.create({
+  toolRow: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingHorizontal: theme.space.sm, paddingVertical: theme.space.xs },
   header: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: theme.space.sm, gap: theme.space.sm },
   headerCenter: { flex: 1, alignItems: 'center' },
   headerTitle: { ...type.heading, maxWidth: '100%' },
@@ -191,14 +157,9 @@ const styles = StyleSheet.create({
   timecodeTotal: { color: theme.color.onSurface3 },
   play: { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.color.surfaceInverse, alignItems: 'center', justifyContent: 'center' },
   transportRight: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
-  zoom: { flexDirection: 'row', alignItems: 'center', gap: 2, marginRight: theme.space.xs },
-  zoomTrack: { width: 52, height: 30, justifyContent: 'center' },
-  zoomRail: { height: 2, borderRadius: 1, backgroundColor: theme.color.borderStrong },
-  zoomKnob: { position: 'absolute', width: 12, height: 12, marginLeft: -6, borderRadius: 6, backgroundColor: theme.color.onSurface2 },
   bar: { paddingHorizontal: theme.space.xs, alignItems: 'center' },
   barButton: { minWidth: 56, height: 58, alignItems: 'center', justifyContent: 'center', gap: theme.space.xs, paddingHorizontal: theme.space.xs },
   barLabel: { ...type.label, color: theme.color.onSurface },
-  actionHint: { ...type.label, color: theme.color.onSurface3, textAlign: 'center', paddingTop: theme.space.xs },
   actionRow: { flexDirection: 'row', alignItems: 'center' },
   closeSelection: { width: 44, height: 58, alignItems: 'center', justifyContent: 'center', borderRightWidth: 1, borderRightColor: theme.color.divider },
 });

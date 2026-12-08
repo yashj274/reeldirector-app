@@ -25,7 +25,7 @@ import type { AudioItem, EditProject, ImageItem, TextItem, TrackItem, TrackKind,
 import { theme, type } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
 import { ActionBar, EditorHeader, ToolBar, TransportBar, type ItemAction, type ToolName } from './editor/bars';
-import { ChoiceRow, ErrorText, Hint } from './editor/controls';
+import { ChoiceRow, ErrorText, Hint, SectionLabel } from './editor/controls';
 import { Drawer } from './editor/Drawer';
 import { ExportSheet, type ExportProgress } from './editor/ExportSheet';
 import { clipCss, PreviewStage } from './editor/PreviewStage';
@@ -581,7 +581,13 @@ export default function EditorScreen() {
           onPreview={(side) => previewText(selected, side)}
           onChange={(patch, history = true) => commit(updateItem(doc, selected.id, patch), history)} />
       ) : null;
-      case 'text': return <TextAddTool onAdd={addText} />;
+      case 'text': return (
+        <>
+          <TextAddTool onAdd={addText} />
+          <SectionLabel>Captions</SectionLabel>
+          <CaptionsTool count={captions.length} available={captionCandidates.length} onAdd={addCaptions} onRemove={removeCaptions} />
+        </>
+      );
       case 'captions': return <CaptionsTool count={captions.length} available={captionCandidates.length} onAdd={addCaptions} onRemove={removeCaptions} />;
       case 'broll': return (
         <BrollTool selected={selected?.type === 'image' ? selected : null} busy={busy === 'broll'} onAdd={() => void chooseBroll()}
@@ -608,7 +614,7 @@ export default function EditorScreen() {
                 onImport={() => void chooseVoiceover()} onSelectVoice={() => { if (voice) { setSelectedId(voice.id); setTool('volume'); } }} />
               <ChoiceRow options={[['off', 'Original sound'], ['on', 'Clean up voice']]} selected={meta.cleanVoice ? 'on' : 'off'}
                 onSelect={(value) => edit(setMeta(doc, { cleanVoice: value === 'on' }))} />
-              <Hint>Clean up removes background hum and hiss and evens out the level of voices in your clips and voiceover. It shows in the export.</Hint>
+              <Hint>Removes hum and hiss, evens out voices.</Hint>
             </>
           ) : (
         <AudioTool music={music} reelDuration={duration} busy={busy === 'music'} beatSyncing={busy === 'beats'} bpm={bpm}
@@ -671,6 +677,7 @@ export default function EditorScreen() {
         <EditorHeader
           title={project?.title || 'Edit your reel'} saveState={editor.saveState} onBack={goBack}
           onExport={() => { playback.pause(); select(null); openTool('export'); }} exporting={busy === 'export'}
+          onFormat={() => { playback.pause(); select(null); openTool('format'); }}
           exportLabel={busy === 'export' ? `${Math.round(exportProgress?.percent ?? 0)}%` : 'Export'}
         />
       </SafeAreaView>
@@ -726,7 +733,7 @@ export default function EditorScreen() {
               {selected ? (
                 <ActionBar item={selected} hint={selectionHint} onAction={onAction} onClose={() => select(null)} />
               ) : (
-                <ToolBar onOpen={(name) => (name === 'text' ? addText() : name === 'transition' ? openTransitions() : openTool(name))} />
+                <ToolBar onOpen={(name) => (name === 'transition' ? openTransitions() : openTool(name))} />
               )}
             </>
           )}
