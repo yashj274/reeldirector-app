@@ -2725,7 +2725,7 @@ Make it practical to film on a phone and tailored to {platform_label(doc.get('pl
 SCAN_SYSTEM = """You are an expert cinematographer scouting a location for a phone-shot short-form reel.
 The frames are views of ONE place, taken while the person panned slowly around it. Treat them as a
 single space: combine evidence across views and work out where things are relative to each other.
-Describe only what is visible; never invent people, objects or light sources.
+Describe only what is visible; never invent people, objects or light sources. Refer to people neutrally ("a person", "two people", "person in a red jacket"); never guess gender, age, ethnicity, religion or body type.
 Return ONLY a compact JSON object with these keys:
 - summary (1 short sentence describing the space)
 - location_type (short label), environment (indoor/outdoor/unclear), main_subject (short label)
@@ -2907,6 +2907,7 @@ Look at the current camera frame. Is the planned subject in it, at the planned s
 # pixel and the motion between frames). The AI judges only what needs understanding:
 # composition, subject framing and how well the clip matches the planned shot.
 QUALITY_SYSTEM = """You are a cinematographer reviewing a clip that a non-professional just filmed on a phone for a short vertical reel.
+Refer to people neutrally ("the person", "your subject"); never mention gender, age, body or appearance beyond clothing that helps identify them.
 You see 4-6 frames sampled in order across the clip, the shot they were asked to film, and sharpness, exposure and stability scores the app already measured.
 Judge only:
 - composition_score (0-100): balance, rule of thirds, horizon level, headroom, clutter at the edges
