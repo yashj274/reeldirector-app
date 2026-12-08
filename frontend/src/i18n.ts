@@ -134,7 +134,7 @@ const STRINGS: Record<string, Record<string, string>> = {
     allow_library_save: 'Allow photo-library access to save the video.',
     camera_mic_title: 'Camera and microphone access needed',
     camera_https_copy: 'This local link cannot open a live camera. Use the button below to record with your phone camera or choose a saved clip.',
-    camera_permission_copy: 'Allow both so ReelDirector can show shot guidance and record video with sound.',
+    camera_permission_copy: 'Allow both so the app can show shot guidance and record video with sound.',
     phone_camera_clip_ready: 'Phone camera clip ready', record_or_choose_video: 'Record or choose a video',
     open_live_camera: 'Open live camera', live_camera: 'Live camera preview', checking_clip_frame: 'Checking a frame from your clip…',
     shot_counter: 'SHOT {current}/{total}', shot_saved_counter: 'Shot {current} of {total} saved',

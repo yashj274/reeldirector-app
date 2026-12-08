@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { theme } from '@/src/theme';
+import { APP_NAME } from '@/src/brand';
 
 // On web the icon comes from /public so the same file the HTML splash already
 // downloaded is reused from the browser cache.
@@ -27,9 +28,9 @@ export function BrandLoader({ message, testID = 'brand-loader' }: { message?: st
   const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [-BAR_WIDTH, TRACK_WIDTH] });
 
   return (
-    <View style={styles.root} testID={testID} accessibilityRole="progressbar" accessibilityLabel={message || 'Loading ReelDirector'}>
+    <View style={styles.root} testID={testID} accessibilityRole="progressbar" accessibilityLabel={message || `Loading ${APP_NAME}`}>
       <Image source={ICON} style={styles.icon} />
-      <Text style={styles.name}>ReelDirector</Text>
+      <Text style={styles.name}>{APP_NAME}</Text>
       <View style={styles.track}>
         <Animated.View style={[styles.bar, { transform: [{ translateX }] }]} />
       </View>

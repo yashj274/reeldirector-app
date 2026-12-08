@@ -5,6 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { theme } from '@/src/theme';
+import { APP_NAME } from '@/src/brand';
 
 export const LEGAL_UPDATED = '8 December 2026';
 
@@ -14,7 +15,7 @@ const PRIVACY: Section[] = [
   {
     heading: 'Who we are',
     body: [
-      'ReelDirector ("we", "us") is an app that helps you plan, film, edit and export short videos with an AI director. This policy explains what data the app collects, why, who it is shared with, and the choices you have.',
+      `${APP_NAME} ("we", "us") is an app that helps you plan, film, edit and export short videos with an AI director. This policy explains what data the app collects, why, who it is shared with, and the choices you have.`,
       'Questions or requests: open the app and go to Profile → Send Feedback.',
     ],
   },
@@ -69,7 +70,7 @@ const PRIVACY: Section[] = [
   },
   {
     heading: 'Children',
-    body: ['ReelDirector is not intended for children under 13, and we do not knowingly collect their data. Users under 18 should use the app with a parent or guardian\'s permission.'],
+    body: [`${APP_NAME} is not intended for children under 13, and we do not knowingly collect their data. Users under 18 should use the app with a parent or guardian's permission.`],
   },
   {
     heading: 'Security',
@@ -83,9 +84,9 @@ const PRIVACY: Section[] = [
 
 const TERMS: Section[] = [
   {
-    heading: 'Using ReelDirector',
+    heading: `Using ${APP_NAME}`,
     body: [
-      'By creating an account or using ReelDirector you agree to these terms. ReelDirector is currently in beta: features may change, and the service may sometimes be unavailable.',
+      `By creating an account or using ${APP_NAME} you agree to these terms. ${APP_NAME} is currently in beta: features may change, and the service may sometimes be unavailable.`,
       'You must be at least 13 years old, and you are responsible for keeping your login details safe.',
     ],
   },
@@ -99,7 +100,7 @@ const TERMS: Section[] = [
   {
     heading: 'Acceptable use',
     body: [
-      'Do not use ReelDirector to create or share content that is illegal, sexual content involving minors, harassment, hate, content that infringes someone else\'s rights, or content that impersonates real people or brands to mislead.',
+      `Do not use ${APP_NAME} to create or share content that is illegal, sexual content involving minors, harassment, hate, content that infringes someone else's rights, or content that impersonates real people or brands to mislead.`,
       'Do not try to break, overload, reverse-engineer or get around the limits of the service. We may suspend accounts that break these rules.',
     ],
   },
@@ -120,7 +121,7 @@ const TERMS: Section[] = [
   },
   {
     heading: 'Ending your use',
-    body: ['You can stop using ReelDirector and delete your account at any time from Profile → Delete account.'],
+    body: [`You can stop using ${APP_NAME} and delete your account at any time from Profile → Delete account.`],
   },
   {
     heading: 'Changes and contact',

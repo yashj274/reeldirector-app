@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, friendlyAuthError } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { APP_NAME } from '@/src/brand';
 
 export default function Signup() {
   const t = useT();
@@ -48,7 +49,7 @@ export default function Signup() {
       <SafeAreaView style={{ flex: 1 }}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', padding: 24 }}>
-            <Text style={styles.brand}>ReelDirector</Text>
+            <Text style={styles.brand}>{APP_NAME}</Text>
             <Text style={styles.title}>{t('create_account_title')}</Text>
             <Text style={styles.sub}>{t('signup_subtitle')}</Text>
 
