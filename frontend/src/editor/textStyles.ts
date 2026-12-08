@@ -16,6 +16,3 @@ export const TEXT_STYLES: {
   { id: 'marker', label: 'Marker', font: 'marker', size: 'large', color: 'white', position: 'center', animation: 'pop' },
 ];
 
-export function getTextStyle(id: string) {
-  return TEXT_STYLES.find((style) => style.id === id) || TEXT_STYLES[0];
-}

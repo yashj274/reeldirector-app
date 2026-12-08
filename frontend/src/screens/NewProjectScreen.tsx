@@ -516,8 +516,6 @@ const styles = StyleSheet.create({
   purposeInput: { height: 150, justifyContent: 'flex-start', paddingRight: 52 },
   purposeText: { minHeight: 126, paddingVertical: 12 },
   helper: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, lineHeight: 17, marginTop: 7 },
-  recommendationStatus: { minHeight: 20, flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 8 },
-  recommendationText: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm },
   text: { fontFamily: theme.font.text, color: theme.color.onSurface, fontSize: theme.size.lg },
   myStyle: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, marginTop: 18, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   myStyleOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },

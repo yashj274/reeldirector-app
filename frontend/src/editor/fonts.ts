@@ -62,7 +62,6 @@ export const REEL_FONTS: ReelFont[] = [
   },
 ];
 
-export const DEFAULT_FONT_ID = 'inter';
 
 export function getFont(id: string): ReelFont {
   return REEL_FONTS.find((f) => f.id === id) ?? REEL_FONTS[0];

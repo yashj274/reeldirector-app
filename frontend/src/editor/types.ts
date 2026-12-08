@@ -127,9 +127,3 @@ export type Transition = { type: 'none' } | { type: TransitionType; duration: nu
 export type TextAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'slide-down' | 'typewriter' | 'word-by-word';
 export type TextEffect = 'none' | 'outline' | 'shadow' | 'box' | 'soft';
 
-export const ASPECT_SIZES: Record<Aspect, Record<Resolution, { width: number; height: number }>> = {
-  '9:16': { '720p': { width: 720, height: 1280 }, '1080p': { width: 1080, height: 1920 } },
-  '1:1': { '720p': { width: 720, height: 720 }, '1080p': { width: 1080, height: 1080 } },
-  '4:5': { '720p': { width: 720, height: 900 }, '1080p': { width: 1080, height: 1350 } },
-  '16:9': { '720p': { width: 1280, height: 720 }, '1080p': { width: 1920, height: 1080 } },
-};
