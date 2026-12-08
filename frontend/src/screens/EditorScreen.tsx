@@ -60,7 +60,7 @@ function cutAtOverlaps(items: WebPlayItem[]): PlayItem[] {
 }
 
 const TOOL_TITLES: Record<ToolName, string> = {
-  audio: 'Music', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'B-roll', looks: 'Looks & AI cut',
+  audio: 'Audio', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'Overlay', looks: 'Looks & AI cut',
   format: 'Format', addClip: 'Add a clip', speed: 'Speed', volume: 'Volume', filter: 'Filter & adjust', replace: 'Replace', editText: 'Edit text',
   transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', export: 'Export',
 };
