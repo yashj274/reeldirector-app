@@ -12,6 +12,7 @@ import { api, friendlyAuthError } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 import { APP_NAME } from '@/src/brand';
+import { SocialSignIn } from '@/src/SocialSignIn';
 
 export default function Login() {
   const t = useT();
@@ -47,6 +48,8 @@ export default function Login() {
           <Text style={styles.brand}>{APP_NAME}</Text>
           <Text style={styles.title}>{t('welcome_back')}</Text>
           <Text style={styles.sub}>{t('signin_subtitle')}</Text>
+
+          <SocialSignIn onError={setErr} />
 
           <View style={styles.input}>
             <TextInput

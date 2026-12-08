@@ -16,7 +16,8 @@
         "NSMicrophoneUsageDescription": "Capture audio with your video clips",
         "NSPhotoLibraryUsageDescription": "Save your finished reels",
         "NSPhotoLibraryAddUsageDescription": "Save your finished reels"
-      }
+      },
+      "usesAppleSignIn": true
     },
     "android": {
       "package": "com.reeldirector.app",
@@ -60,7 +61,9 @@
             "video"
           ]
         }
-      ]
+      ],
+      "expo-apple-authentication",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
