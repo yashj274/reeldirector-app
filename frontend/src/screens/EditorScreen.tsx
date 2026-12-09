@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { track } from '@/src/analytics';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -77,6 +78,7 @@ function shotOf(clip: any, fallback: number) {
 }
 
 export default function EditorScreen() {
+  useEffect(() => { track('editor_opened'); }, []);
   const { id, clip: clipParam } = useLocalSearchParams<{ id: string; clip?: string }>();
   const router = useRouter();
   const goBack = useGoBack({ pathname: '/project/[id]', params: { id: id || '' } });

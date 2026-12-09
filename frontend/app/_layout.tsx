@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { useEffect } from 'react';
 import { LogBox, Platform, StatusBar, View } from 'react-native';
 
@@ -9,6 +9,9 @@ import { ServerWakeBanner } from '@/src/ServerWakeBanner';
 import { AuthGateCover, useAuthGate } from '@/src/AuthGate';
 import { prefetchScreens } from '@/src/lazyScreen';
 import { theme } from '@/src/theme';
+import { installErrorTracking, trackAppOpen, trackScreen } from '@/src/analytics';
+
+installErrorTracking();
 
 // Bumped when a deploy must force browsers onto a new entry bundle. Expo can keep
 // the entry file's name while its contents change (e.g. new lazy-chunk names), so
@@ -27,6 +30,9 @@ export default function RootLayout() {
   const fontsReady = useAppFonts();
   const { blocking } = useAuthGate();
   useEffect(() => { prefetchScreens(); }, []);
+  const pathname = usePathname();
+  useEffect(() => { trackScreen(pathname); }, [pathname]);
+  useEffect(() => { if (fontsReady && !blocking) trackAppOpen(); }, [fontsReady, blocking]);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.color.surface }}>
