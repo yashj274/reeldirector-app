@@ -254,3 +254,27 @@ STUDIO_SYSTEM = (
     "spot patterns across them (hooks, pacing, shot counts) and propose concrete improvements. "
     "If the library cannot answer something, say so. Plain text, no JSON."
 )
+
+
+def shot_technique(refs: List[Dict[str, Any]], shot: Dict[str, Any], limit: int = 2) -> str:
+    """How pros film this kind of shot, from the project's references: the reference shots
+    with the same role (and ideally the same camera move). Short text for the live
+    director and the clip rater; empty when nothing fits."""
+    purpose = slug(shot.get("purpose"), "")
+    movement = slug(shot.get("camera_movement"), "")
+    matches: List[tuple] = []
+    for ref in refs:
+        b = ref.get("breakdown") if isinstance(ref.get("breakdown"), dict) else {}
+        for s in b.get("shots") or []:
+            score = (2 if s.get("purpose") == purpose else 0) + (1 if movement and s.get("movement") == movement else 0)
+            if score:
+                matches.append((-score, len(matches), s, ref))
+    matches.sort(key=lambda item: item[:2])
+    lines = []
+    for _score, _index, s, ref in matches[:limit]:
+        b = ref.get("breakdown") or {}
+        lines.append(
+            f"- {s.get('framing')}, {str(s.get('movement')).replace('_', ' ')}, about {s.get('duration_seconds')}s: "
+            f"{s.get('note')} (from a '{ref.get('title')}' reel; pacing: {_text(b.get('pacing'), 140)})"
+        )
+    return "\n".join(lines)

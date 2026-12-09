@@ -143,6 +143,11 @@ export default function StudioScreen() {
 
         {tab === 'library' && (
           <ScrollView contentContainerStyle={styles.body}>
+            {!!summary?.builtin && (
+              <Text style={styles.muted} testID="studio-builtin-count">
+                {`Plus ${summary.builtin} built-in pro patterns (all categories), always used by the director.`}
+              </Text>
+            )}
             {!!summary?.by_category && Object.keys(summary.by_category).length > 0 && (
               <Text style={styles.muted}>
                 {Object.entries(summary.by_category).map(([k, v]) => `${labelFor('shoot_type', k)} ${v}`).join(' · ')}
@@ -215,6 +220,14 @@ function Stat({ label, value }: { label: string; value: any }) {
   );
 }
 
+// One search per category for "Fill every category": cinematic, vertical-friendly stock.
+const PEXELS_PRESETS: [string, string][] = [
+  ['wedding', 'wedding details cinematic'], ['travel', 'travel landscape cinematic'], ['food', 'food cooking close up'],
+  ['fashion', 'fashion model walking'], ['gym', 'gym workout slow motion'], ['product', 'product showcase studio'],
+  ['real_estate', 'luxury interior home'], ['cafe', 'coffee latte art'], ['restaurant', 'restaurant chef plating'],
+  ['event', 'party crowd concert'], ['lifestyle', 'morning routine aesthetic'], ['cinematic', 'cinematic moody silhouette'],
+];
+
 function TeachPanel({ sources, onAdded }: { sources: Record<string, boolean>; onAdded: () => void }) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -265,6 +278,32 @@ function TeachPanel({ sources, onAdded }: { sources: Record<string, boolean>; on
     finally { setBusy(''); }
   };
 
+  // Imports 3 clips for each category in turn; already-imported videos are skipped.
+  const fillEveryCategory = async () => {
+    setBusy('pexels-all');
+    let added = 0;
+    let skipped = 0;
+    try {
+      for (const [index, [preset, search]] of PEXELS_PRESETS.entries()) {
+        setMessage(`Importing ${labelFor('shoot_type', preset)} (${index + 1} of ${PEXELS_PRESETS.length})…`);
+        try {
+          const result = await api.studioImportPexels(search, preset);
+          added += result.added?.length || 0;
+          skipped += result.skipped || 0;
+        } catch (cause: any) {
+          if (/503|limit/i.test(String(cause?.message))) throw cause;
+          skipped += 1;
+        }
+      }
+      setMessage(`Added ${added} references across ${PEXELS_PRESETS.length} categories, skipped ${skipped}.`);
+    } catch (cause: any) {
+      setMessage(`${cause?.message || 'Import stopped.'} Added ${added} before stopping.`);
+    } finally {
+      setBusy('');
+      if (added) onAdded();
+    }
+  };
+
   const canSave = !busy && (frames.length > 0 || notes.trim().length >= 20);
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
@@ -308,6 +347,12 @@ function TeachPanel({ sources, onAdded }: { sources: Record<string, boolean>; on
                 {busy === 'pexels' ? <ActivityIndicator color={theme.color.white} size="small" /> : <Text style={styles.primaryText}>Import 3</Text>}
               </Pressable>
             </View>
+          ) : null}
+          {sources.pexels ? (
+            <Pressable onPress={() => void fillEveryCategory()} disabled={!!busy} style={[styles.primary, !!busy && { opacity: 0.5 }]} testID="studio-pexels-all">
+              {busy === 'pexels-all' ? <ActivityIndicator color={theme.color.white} size="small" /> : <Ionicons name="albums-outline" size={18} color={theme.color.white} />}
+              <Text style={styles.primaryText}>Fill every category (3 each)</Text>
+            </Pressable>
           ) : <Text style={styles.muted}>Not connected. Add PEXELS_API_KEY on Render (free at pexels.com/api).</Text>}
         </View>
         <View style={styles.importCard}>
