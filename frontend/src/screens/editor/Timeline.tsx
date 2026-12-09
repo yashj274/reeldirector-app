@@ -1,4 +1,5 @@
 import { memo, useMemo, useRef, useState } from 'react';
+import { effectInfo, effectSeconds } from '@/src/editor/effects';
 import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { GestureResponderEvent, PanResponderGestureState } from 'react-native';
 import { Image } from 'expo-image';
@@ -392,6 +393,15 @@ type ItemProps = {
   marks?: number[]; // beat marks, seconds from the item's start
 };
 
+/** Where a clip's effect acts, as shares (0-1) of the clip, and its name (the orange bar, like Edits). */
+function effectBar(item: TrackItem) {
+  if (item.type !== 'video' || !item.effect) return null;
+  const def = effectInfo(item.effect.id);
+  if (!def) return null;
+  const share = def.span === 'whole' ? 1 : Math.min(1, effectSeconds(item.effect, item.duration) / Math.max(0.01, item.duration));
+  return { start: def.span === 'out' ? 1 - share : 0, share, label: def.label };
+}
+
 /** Keyframes of a clip's motion, as shares (0-1) of its length. */
 function keyShares(item: TrackItem) {
   return item.type === 'video' && item.motion?.length ? item.motion.map((key) => key.t) : null;
@@ -422,6 +432,11 @@ const ItemBlock = memo(function ItemBlock({ item, pps, top, height, selected, he
         {keyShares(item) ? (
           <View style={StyleSheet.absoluteFill} pointerEvents="none">
             {keyShares(item)!.map((share, index) => <View key={`k${index}`} style={[styles.keyframe, { left: Math.max(0, Math.min(width - 8, share * width - 4)) }]} />)}
+          </View>
+        ) : null}
+        {effectBar(item) ? (
+          <View pointerEvents="none" style={[styles.effectBar, { left: effectBar(item)!.start * width, width: Math.max(6, effectBar(item)!.share * width) }]}>
+            <Text style={styles.effectBarText} numberOfLines={1}>{effectBar(item)!.label}</Text>
           </View>
         ) : null}
         {marks?.length ? (
@@ -512,6 +527,11 @@ const styles = StyleSheet.create({
   handleStart: { left: 0 },
   handleEnd: { right: 0 },
   grip: { width: 3, height: '45%', borderRadius: 2, backgroundColor: theme.color.onSurfaceInverse },
+  effectBar: {
+    position: 'absolute', top: 0, height: 13, paddingHorizontal: 4, justifyContent: 'center', overflow: 'hidden',
+    backgroundColor: theme.color.warning, borderBottomLeftRadius: 3, borderBottomRightRadius: 3,
+  },
+  effectBarText: { fontSize: 9, fontWeight: '700', color: theme.color.black },
   keyframe: {
     position: 'absolute', bottom: 4, width: 8, height: 8, backgroundColor: theme.color.white,
     borderWidth: 1, borderColor: theme.color.black, transform: [{ rotate: '45deg' }],
