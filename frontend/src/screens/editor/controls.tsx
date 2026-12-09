@@ -113,7 +113,7 @@ export function Swatch({ source, css, tint, label, active, onPress, grid = false
 }) {
   return (
     <Pressable onPress={onPress} style={[styles.swatch, grid && styles.swatchGrid]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }}>
-      <View style={[styles.swatchFrame, grid && styles.swatchFrameGrid, active && styles.swatchFrameOn]}>
+      <View style={[grid ? styles.swatchFrameGrid : styles.swatchFrame, active && styles.swatchFrameOn]}>
         {source ? <ExpoImage source={source} style={[StyleSheet.absoluteFill, Platform.OS === 'web' && css ? ({ filter: css } as any) : null]} contentFit="cover" /> : null}
         {Platform.OS !== 'web' && tint?.color ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint.color, opacity: tint.opacity }]} /> : null}
       </View>
@@ -167,7 +167,11 @@ const styles = StyleSheet.create({
   },
   swatchFrameOn: { borderColor: theme.color.brand },
   swatchGrid: { width: '31.5%' },
-  swatchFrameGrid: { width: '100%', height: undefined, aspectRatio: 3 / 4 },
+  // Its own complete style: merging over swatchFrame would keep the fixed 80px height on web.
+  swatchFrameGrid: {
+    width: '100%', aspectRatio: 3 / 4, borderRadius: theme.radius.md, overflow: 'hidden', backgroundColor: theme.color.surface3,
+    borderWidth: 2, borderColor: theme.color.transparent,
+  },
   swatchLabel: { ...type.label, color: theme.color.onSurface2 },
   swatchLabelOn: { color: theme.color.onSurface, fontFamily: theme.font.textBold },
   iconButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
