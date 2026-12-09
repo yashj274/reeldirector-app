@@ -54,8 +54,13 @@ Path, Displace in, Glitch in, Flare, Color shift, Fisheye, Super cut, Tilt, Grid
 Scale bump in/out, Slam bump in, Slam in/out, Mirror frames, Infinite scale, Stack, Light ray,
 Exposure pulse, Color wipe, Crafty, Sparkle, Slow shutter, Focus switch, Grid, Mirror
 horizontal/vertical, Kaleidoscope, Rainbow; Outlines: White frame.
-Ours: Motion presets + keyframes only. ⬜ Build an effects layer (preview shader + export mirror,
-like transitions) — start with In & out and Motion (~30), then Styles.
+✅ Batch 1 (PR #69): clip action **Effects** with In & out and Motion tabs, looping previews,
+length slider: Zoom in, Fade in, Zoom fade in, Punch in, Zoom out, Fade out, Zoom fade out,
+Fade in & out, Slow zoom, Slow zoom out, Pulse zoom, Push & hold (`frontend/src/editor/effects.ts`).
+Zooms become motion keys merged with the clip's keyframes; fades are FFmpeg `fade` to black.
+⬜ Next batches: blur in/out, flash, spin, shake/handheld, slide, B&W pulse (need new preview
+CSS + export filters), then Styles (glitch, film grain, prism, mirror, kaleidoscope…), then the
+orange effect bar on the timeline.
 
 ## 5. Colour
 | Edits | Ours |

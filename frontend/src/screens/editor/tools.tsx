@@ -18,6 +18,7 @@ import {
   layerCss, maskCss, MAX_TRANSITION, MIN_TRANSITION, normalizeTransition, TRANSITION_CATEGORIES, TRANSITION_LIBRARY, transitionFrame, transitionInfo, TRENDING,
   type LayerFx, type TransitionCategory,
 } from '@/src/editor/transitions';
+import { EFFECTS, EFFECT_CATEGORIES, EFFECT_MAX_SECONDS, EFFECT_MIN_SECONDS, effectInfo, effectPreview, effectSeconds, type ClipEffect, type EffectCategory } from '@/src/editor/effects';
 import type { Adjust, AudioItem, EditMeta, EditProject, ImageItem, TextItem, Transition, TransitionType, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { ActionButton, ChoiceRow, ErrorText, Hint, LevelSlider, SectionLabel, Swatch } from './controls';
@@ -547,6 +548,56 @@ function GlThumb({ type: kind, progress, from, to }: { type: TransitionType; pro
 }
 
 /** Loops 0 → 1 with a pause on each clip, for the gallery's live tiles. */
+// ---------------------------------------------------------------- effects
+
+/** Clip effects like Edits: In & out and Motion, with looping previews on the clip's frame. */
+export function EffectsTool({ item, frame, onChange, onStart }: {
+  item: VideoItem; frame: any; onChange: (effect: ClipEffect | undefined, history?: boolean) => void; onStart: () => void;
+}) {
+  const current = effectInfo(item.effect?.id);
+  const [category, setCategory] = useState<EffectCategory>(current?.category ?? 'In & out');
+  const progress = useLoopProgress();
+  const seconds = effectSeconds(item.effect, item.duration);
+  return (
+    <>
+      <PanelTabs tabs={EFFECT_CATEGORIES.map((name) => [name, name] as [EffectCategory, string])} value={category} onChange={setCategory} />
+      <View style={styles.effectGrid}>
+        <Pressable onPress={() => onChange(undefined)} style={[styles.clipEffectTile, !current && styles.tileOn]} accessibilityRole="button"
+          accessibilityLabel="No effect" accessibilityState={{ selected: !current }}>
+          <View style={[styles.effectThumb, styles.effectNone]}><Ionicons name="ban-outline" size={22} color={theme.color.onSurface2} /></View>
+          <Text style={[styles.fontName, !current && { color: theme.color.onBrandTint }]}>None</Text>
+        </Pressable>
+        {EFFECTS.filter((effect) => effect.category === category).map((effect) => {
+          const on = current?.id === effect.id;
+          // Loop the effect over a 1-second stand-in clip on the tile.
+          const look = effectPreview(effect.id, progress);
+          return (
+            <Pressable key={effect.id} onPress={() => onChange({ id: effect.id, duration: item.effect?.duration })}
+              style={[styles.clipEffectTile, on && styles.tileOn]} accessibilityRole="button" accessibilityLabel={effect.label} accessibilityState={{ selected: on }}>
+              <View style={styles.effectThumb}>
+                {frame ? (
+                  <Image source={frame} contentFit="cover" style={[StyleSheet.absoluteFill, { transform: [{ scale: look.scale }], opacity: look.gain }]} />
+                ) : <Ionicons name={effect.icon as any} size={22} color={theme.color.onSurface2} />}
+              </View>
+              <Text style={[styles.fontName, on && { color: theme.color.onBrandTint }]} numberOfLines={1}>{effect.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {current && current.span !== 'whole' ? (
+        <>
+          <SectionLabel>Length</SectionLabel>
+          <LevelSlider label="Effect length" step={5}
+            value={Math.round(((seconds - EFFECT_MIN_SECONDS) / (EFFECT_MAX_SECONDS - EFFECT_MIN_SECONDS)) * 100)}
+            format={() => `${seconds.toFixed(1)}s`} onStart={onStart}
+            onChange={(value) => onChange({ id: current.id, duration: Math.round((EFFECT_MIN_SECONDS + (value / 100) * (EFFECT_MAX_SECONDS - EFFECT_MIN_SECONDS)) * 10) / 10 }, false)} />
+        </>
+      ) : null}
+      <Hint>{current ? `${current.label} on this clip. Play to see it; the export matches.` : 'Pick an effect for this clip.'}</Hint>
+    </>
+  );
+}
+
 function useLoopProgress() {
   const [progress, setProgress] = useState(0);
   useEffect(() => {
@@ -721,5 +772,9 @@ const styles = StyleSheet.create({
     backgroundColor: theme.color.brand, color: theme.color.onBrand, fontSize: 8, fontWeight: '700', letterSpacing: 0.5,
   },
   transitionThumb: { borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black },
+  effectGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', gap: theme.space.sm, rowGap: theme.space.md },
+  clipEffectTile: { width: '31.5%', alignItems: 'center', gap: theme.space.xs, padding: 4, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent },
+  effectThumb: { width: '100%', aspectRatio: 3 / 4, borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black, alignItems: 'center', justifyContent: 'center' },
+  effectNone: { backgroundColor: theme.color.surface3 },
   noneThumb: { width: 54, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface3 },
 });

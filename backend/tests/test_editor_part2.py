@@ -434,3 +434,24 @@ class ScanDedupeTests(unittest.TestCase):
                      'person in brown hoodie and glasses', 'wooden wall shelf', 'framed photo', 'laptop']
         self.assertEqual(server.normalize_scan(data)[key],
                          ['wall-mounted wooden shelf', 'framed photo and small decor', 'person in brown hoodie', 'laptop'])
+
+
+class EffectRenderTests(unittest.TestCase):
+    def test_zoom_back_out_and_fades_render(self):
+        """A move that zooms back out used to stall FFmpeg 6 (crop size growing); effects fade to black."""
+        ffmpeg = server._ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:s=180x320:r=30:d=2',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(work / 'src.mp4')], check=True)
+            server._normalize_video_clip(work / 'src.mp4', work / 'out.mp4', 180, 320, 30, 0, 2.0, fade_in=0.5, fade_out=0.5,
+                                         motion=[{'t': 0, 'scale': 1.35, 'x': 0, 'y': 0}, {'t': 0.25, 'scale': 1, 'x': 0, 'y': 0}])
+
+            def luma(at):
+                out = subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-ss', str(at), '-i', str(work / 'out.mp4'), '-frames:v', '1',
+                                      '-vf', 'scale=1:1,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout
+                return out[0]
+            self.assertLess(luma(0.0), 20)
+            self.assertTrue(100 < luma(0.25) < 160)
+            self.assertGreater(luma(1.0), 245)
+            self.assertLess(luma(1.9), 80)

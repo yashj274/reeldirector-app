@@ -173,7 +173,10 @@ Gaps / next steps, in order:
 `docs/EDITS_PARITY.md` lists everything seen in the owner's Edits recordings, what we have,
 what is missing, and open questions. Done in PR #64–#65: 67 named filters (one source:
 `tools/filter_presets.py` writes looks.ts + render_filters.py), Opacity, scrolling tool row.
-Adjust tab done in PR #67 (contrast, saturation, warmth, fade).
+Adjust tab done in PR #67 (contrast, saturation, warmth, fade). Effects batch 1 (12 In & out /
+Motion effects) in PR #69; the same PR fixed keyframe export stalling FFmpeg 6 when a move zooms
+back out (render_motion now uses `perspective` with per-frame expressions).
+**Resume point:** Effects batch 2 (blur in/out, flash, spin, shake, slide, B&W pulse).
 Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
 and font library, Edits-style header (Next pill) and coloured layer bars.
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/src/analytics';
+import { effectFades, effectMotion } from '@/src/editor/effects';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -33,7 +34,7 @@ import { clipCss, PreviewStage } from './editor/PreviewStage';
 import { Timeline } from './editor/Timeline';
 import {
   AudioTool, BrollTool, CaptionsTool, ClipPicker, FilterTool, FormatTool, LooksTool, SpeedTool, TextAddTool, TextTool,
-  MotionTool, PanelTabs, SoundsTool, StabilizeTool, TransitionTool, VoiceTool, OpacityTool, VolumeTool, type ProjectClip,
+  MotionTool, PanelTabs, SoundsTool, StabilizeTool, TransitionTool, VoiceTool, OpacityTool, EffectsTool, VolumeTool, type ProjectClip,
 } from './editor/tools';
 import { useEditDoc } from './editor/useEditDoc';
 import { useFrameGrab } from './editor/useFrameGrab';
@@ -63,7 +64,7 @@ function cutAtOverlaps(items: WebPlayItem[]): PlayItem[] {
 const TOOL_TITLES: Record<ToolName, string> = {
   audio: 'Audio', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'Overlay', looks: 'Looks & AI cut',
   format: 'Format', addClip: 'Add a clip', speed: 'Speed', volume: 'Volume', filter: 'Filter & adjust', replace: 'Replace', editText: 'Edit text',
-  transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', opacity: 'Opacity', export: 'Export',
+  transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', opacity: 'Opacity', effects: 'Effects', export: 'Export',
 };
 
 /** Play a sound effect once, so a tap gives immediate feedback (web). */
@@ -156,7 +157,7 @@ export default function EditorScreen() {
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
-    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: item.motion, opacity: item.opacity ?? 1 };
+    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(item.motion, item.effect, item.duration), fades: effectFades(item.effect, item.duration), opacity: item.opacity ?? 1 };
   }), [main, clipFor, doc, previewUri]);
 
   const refreshMedia = useCallback(() => {
@@ -232,7 +233,7 @@ export default function EditorScreen() {
 
   const select = useCallback((itemId: string | null) => {
     setSelectedId(itemId);
-    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize', 'motion', 'opacity'].includes(current) ? null : current));
+    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize', 'motion', 'opacity', 'effects'].includes(current) ? null : current));
     if (itemId) Haptics.selectionAsync().catch(() => {});
   }, []);
 
@@ -599,6 +600,10 @@ export default function EditorScreen() {
       case 'motion': return selected?.type === 'video' ? (
         <MotionTool item={selected} playhead={playback.time} onStart={checkpoint}
           onChange={(motion, history = true) => { playback.pause(); commit(updateItem(doc, selected.id, { motion } as Partial<VideoItem>), history); }} />
+      ) : null;
+      case 'effects': return selected?.type === 'video' ? (
+        <EffectsTool item={selected} frame={swatchFrame} onStart={checkpoint}
+          onChange={(effect, history = true) => { playback.pause(); commit(updateItem(doc, selected.id, { effect } as Partial<VideoItem>), history); }} />
       ) : null;
       case 'opacity': return selected && (selected.type === 'video' || selected.type === 'image') ? (
         <OpacityTool value={selected.opacity ?? 1} onStart={checkpoint}

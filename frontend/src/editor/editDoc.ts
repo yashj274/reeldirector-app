@@ -3,6 +3,7 @@
 import { animationIn, animationOut } from './textAnim.ts';
 import { textEffect } from './textEffects.ts';
 import { cleanMotion } from './motion.ts';
+import { effectFades, effectMotion } from './effects.ts';
 import { jointOverlap, normalizeTransition, transitionPayload } from './transitions.ts';
 import type {
   AudioItem, EditMeta, EditProject, ImageItem, TextItem, Track, TrackItem, TrackKind, Transition, VideoItem,
@@ -526,7 +527,10 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     filter_preset: item.filter?.presetId || 'original', brightness: clamp(item.brightness || 0, -0.5, 0.5),
     filter_intensity: round(clamp(item.filter?.intensity ?? 1, 0, 1), 2),
     transition_in: index ? transitionPayload(item.transitionIn) : null,
-    ...(cleanMotion(item.motion) ? { motion: cleanMotion(item.motion) } : {}),
+    // The clip's keyframes with its effect's zoom on top; the preview uses the same keys.
+    ...(cleanMotion(effectMotion(item.motion, item.effect, item.duration)) ? { motion: cleanMotion(effectMotion(item.motion, item.effect, item.duration)) } : {}),
+    ...(effectFades(item.effect, item.duration).fadeIn ? { fade_in: effectFades(item.effect, item.duration).fadeIn } : {}),
+    ...(effectFades(item.effect, item.duration).fadeOut ? { fade_out: effectFades(item.effect, item.duration).fadeOut } : {}),
     ...(item.smoothSlowMo && item.speed < 1 ? { smooth_slow_motion: true } : {}),
     ...((item.opacity ?? 1) < 1 ? { opacity: round(clamp(item.opacity ?? 1, 0, 1), 2) } : {}),
     ...(item.adjust && Object.values(item.adjust).some(Boolean) ? { adjust: item.adjust } : {}),

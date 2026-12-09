@@ -66,6 +66,7 @@ export interface VideoItem extends BaseItem {
   smoothSlowMo?: boolean; // export slowed clips with generated in-between frames
   opacity?: number; // 0 – 1, missing = 1; a see-through clip shows the black background
   adjust?: Adjust; // Adjust sliders (Filters → Adjust)
+  effect?: { id: string; duration?: number }; // clip effect (editor/effects.ts)
   frame?: Frame; // only for B-roll / picture-in-picture
 }
 
