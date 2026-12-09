@@ -180,7 +180,9 @@ Effects batch 2 (blur, flash, B&W, spin, shake, handheld, pulses) in PR #71; eff
 source, `tools/effect_presets.py`.
 Effects Styles tab (7 styles: GPU shader in preview, FFmpeg filters in export, parity-tested) in PR #72;
 orange effect bar on timeline clips in PR #73.
-**Resume point:** text styles/titles + font library (see docs/EDITS_PARITY.md section 6), then
+Text: 33 fonts (22 load on demand, `LAZY_FONT_ASSETS`; backend copies in backend/assets/fonts/editor,
+sync test) with Edits-style tabs and 12 one-tap text Styles (`TEXT_LOOKS`) in PR #74.
+**Resume point:** text Titles tab (title + subtitle layouts) and a size slider on the preview, then
 the Edits-style header (Next pill) and coloured layer bars.
 Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
 and font library, Edits-style header (Next pill) and coloured layer bars.

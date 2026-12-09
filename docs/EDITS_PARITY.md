@@ -83,8 +83,11 @@ medal, FIRST DRAFT, Starry nights, Hot glue, Strictly business, Secret society, 
 FABLE, Valentine's day, Fuzzy logic) and **Titles** tab (title + subtitle layouts). Fonts tab:
 All · Simple · Bold · Retro · Playful + saved/recent; ~100 Google fonts. Vertical size slider on
 the left of the preview.
-Ours: 8–10 fonts, colours, effects (outline/shadow/box), align, animations in/out, captions. ⬜
-Style presets + Titles, font categories and a much larger font list, size slider on the preview.
+Ours: ✅ 33 fonts (PR #74: +22 from Google Fonts, loaded on demand) in tabs All · Simple · Bold ·
+Retro · Playful · Elegant; ✅ 12 one-tap Styles (font + colour + finish: Headline, Sunday, Neon, Retro
+pop, Minimal, Boxed, Classic, Bubble, Script, Loud, Magazine, Note); colours, outline/shadow/box,
+align, animations, captions. ⬜ Titles tab (title + subtitle layouts), even more fonts, size slider
+on the preview.
 
 ## 7. Questions for the owner
 1. Links, Doodles, Captions (auto captions were "not wanted yet"), Text to speech: which do you want, and when?

@@ -513,3 +513,21 @@ class EffectFxTests(unittest.TestCase):
                                                  effect={'id': f'style_{style}'})
                     probe = subprocess.run([ffmpeg, '-i', str(work / f'{style}.mp4')], capture_output=True, text=True).stderr
                     self.assertIn('180x320', probe)
+
+
+class FontLibraryTests(unittest.TestCase):
+    def test_app_fonts_and_export_fonts_match(self):
+        import re as _re
+        import render_text
+        ts = (Path(__file__).resolve().parents[2] / 'frontend/src/editor/fonts.ts').read_text()
+        app = dict(_re.findall(r"id: '([a-z0-9-]+)', label: '[^']+', renderFamily: '([^']+)'", ts))
+        self.assertGreaterEqual(len(app), 33)
+        self.assertEqual(set(app), set(render_text.FONTS))
+        for font_id, family in app.items():
+            with self.subTest(font=font_id):
+                self.assertEqual(render_text.FONTS[font_id][0], family)
+                self.assertTrue((render_text.FONT_DIR / render_text.FONTS[font_id][1]).exists())
+                self.assertTrue(render_text.font_metrics(font_id))
+        assets = (Path(__file__).resolve().parents[2] / 'frontend/src/editor/fontAssets.ts').read_text()
+        for stem in _re.findall(r"expoFamily: \{ \d+: '([A-Za-z0-9_]+)' \}", ts):
+            self.assertIn(f"{stem}: require(", assets)

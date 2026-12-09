@@ -5,11 +5,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { MIN_ITEM, SPEEDS, TEXT_PLACEHOLDER, TEXT_SIZES, sizeName, type SizeName } from '@/src/editor/editDoc';
 import { fadeSpans, MAX_FADE } from '@/src/editor/audioMix';
-import { REEL_FONTS, expoFontFamily } from '@/src/editor/fonts';
+import { FONT_GROUPS, REEL_FONTS, expoFontFamily, getFont, type FontGroup } from '@/src/editor/fonts';
+import { loadLazyFonts } from '@/src/editor/fontAssets';
+import { isLoaded as isFontLoaded } from 'expo-font';
 import { CLIP_FILTERS, LOOKS, presetCss } from '@/src/editor/looks';
 import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/editor/textAnim';
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
-import { TEXT_STYLES } from '@/src/editor/textStyles';
+import { TEXT_LOOKS, TEXT_STYLES } from '@/src/editor/textStyles';
 import { sharedCompositor } from '@/src/editor/glRenderer';
 import { SOUND_EFFECTS } from '@/src/editor/sfx';
 import { MAX_SCALE, MOTION_PRESETS, motionAt, panLimit, presetFor, removeKeyAt, setKeyAt, type MotionKey } from '@/src/editor/motion';
@@ -206,6 +208,14 @@ export function TextTool({ item, onChange, onStart, fontsLoaded, playhead, reelD
   item: TextItem; onChange: (patch: Partial<TextItem>, history?: boolean) => void; onStart: () => void; fontsLoaded: boolean;
   playhead: number; reelDuration: number; onPreview: (side: 'in' | 'out') => void;
 }) {
+  const [fontGroup, setFontGroup] = useState<FontGroup | 'all'>('all');
+  // The on-demand fonts (Poppins, Pacifico, …) load when the text tool opens.
+  const [, setLazyReady] = useState(0);
+  useEffect(() => { void loadLazyFonts().then((loaded) => { if (loaded) setLazyReady((n) => n + 1); }); }, []);
+  const familyFor = (id: string) => {
+    const family = expoFontFamily(id, 700);
+    return getFont(id).lazy ? (isFontLoaded(family) ? family : undefined) : fontsLoaded ? family : undefined;
+  };
   const role = item.role === 'caption' ? 'caption' : 'title';
   const colorName = Object.entries(theme.reelText).find(([, hex]) => hex.toLowerCase() === item.color.toLowerCase())?.[0] || 'white';
   const nearestY = POSITIONS.reduce((best, entry) => (Math.abs(Number(entry[0]) - item.y) < Math.abs(Number(best[0]) - item.y) ? entry : best))[0];
@@ -224,11 +234,35 @@ export function TextTool({ item, onChange, onStart, fontsLoaded, playhead, reelD
         autoFocus={!item.text}
         style={styles.input} accessibilityLabel="Text"
       />
-      <SectionLabel>Font</SectionLabel>
+      <SectionLabel>Styles</SectionLabel>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tiles} keyboardShouldPersistTaps="handled">
-        {REEL_FONTS.map((font) => {
+        {TEXT_LOOKS.map((look) => {
+          const active = item.fontId === look.fontId && item.color.toLowerCase() === look.color.toLowerCase() && textEffect(item) === look.effect;
+          const family = familyFor(look.fontId);
+          return (
+            <Pressable key={look.id} onPress={() => onChange({ fontId: look.fontId, color: look.color, effect: look.effect })}
+              style={[styles.fontTile, styles.lookTile, active && styles.tileOn]} accessibilityRole="button" accessibilityLabel={`Text style: ${look.label}`} accessibilityState={{ selected: active }}>
+              <Text style={[styles.fontSample, { fontFamily: family, color: look.color },
+                look.effect === 'outline' ? styles.lookOutline : look.effect === 'shadow' ? styles.lookShadow : null,
+                look.effect === 'box' ? styles.lookBox : look.effect === 'soft' ? styles.lookSoft : null]} numberOfLines={1}>Aa</Text>
+              <Text style={styles.fontName} numberOfLines={1}>{look.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <SectionLabel>Font</SectionLabel>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow} keyboardShouldPersistTaps="handled">
+        {([['all', 'All'], ...FONT_GROUPS] as [FontGroup | 'all', string][]).map(([group, label]) => (
+          <Pressable key={group} onPress={() => setFontGroup(group)} style={[styles.categoryChip, fontGroup === group && styles.categoryChipOn]}
+            accessibilityRole="tab" accessibilityState={{ selected: fontGroup === group }}>
+            <Text style={[styles.categoryText, fontGroup === group && styles.categoryTextOn]}>{label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tiles} keyboardShouldPersistTaps="handled">
+        {REEL_FONTS.filter((font) => fontGroup === 'all' || font.group === fontGroup).map((font) => {
           const active = item.fontId === font.id;
-          const family = fontsLoaded ? expoFontFamily(font.id, 700) : undefined;
+          const family = familyFor(font.id);
           return (
             <Pressable key={font.id} onPress={() => onChange({ fontId: font.id })} style={[styles.fontTile, active && styles.tileOn]}
               accessibilityRole="button" accessibilityLabel={`Font: ${font.label}`} accessibilityState={{ selected: active }}>
@@ -782,6 +816,11 @@ const styles = StyleSheet.create({
   clipEffectTile: { width: '31.5%', alignItems: 'center', gap: theme.space.xs, padding: 4, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent },
   effectThumb: { width: '100%', aspectRatio: 3 / 4, borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black, alignItems: 'center', justifyContent: 'center' },
   effectNone: { backgroundColor: theme.color.surface3 },
+  lookTile: { backgroundColor: theme.color.surface3 },
+  lookOutline: { textShadowColor: theme.color.black, textShadowRadius: 2, textShadowOffset: { width: 0, height: 0 } },
+  lookShadow: { textShadowColor: theme.color.scrim, textShadowRadius: 4, textShadowOffset: { width: 0, height: 2 } },
+  lookBox: { backgroundColor: theme.color.scrimStrong, paddingHorizontal: 4, borderRadius: 4 },
+  lookSoft: { backgroundColor: theme.color.white, paddingHorizontal: 4, borderRadius: 4 },
   styleBadge: { position: 'absolute', width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.scrim },
   noneThumb: { width: 54, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface3 },
 });
