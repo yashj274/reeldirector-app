@@ -149,6 +149,24 @@ Gaps / next steps, in order:
    test_slow_motion_duration…, test_text_items_and_delayed_music_render.
 7. App rename pending (owner choosing a name); Google/Apple sign-in setup after that
    (docs/SIGN_IN_SETUP.md).
+8. **Email alerts: after the owner buys the domain.** Code is ready (`backend/alerts.py`,
+   Resend). To do: verify the domain in Resend, then set `RESEND_API_KEY`, `ALERT_EMAIL`
+   and `ALERT_FROM` (e.g. `ReelDirector Alerts <alerts@yourdomain>`) on Render, and press
+   "Send a test alert" in Admin → Alerts. Telegram alerts are the channel in use until then.
+9. Payments (Razorpay planned) so Admin → Revenue fills in: record each payment with
+   `analytics.record("payment", props={"amount", "currency", "plan"}, user_id=...)` and
+   set `PAYMENTS_PROVIDER` on Render.
+
+## Added 9 Dec 2026 (PRs #57–#61)
+
+- Full-screen take review: rating is one slim line, tap for details (`camera/ClipReview.tsx`).
+- 48 built-in pro reel patterns (`backend/reference_seed.py`) used by storyboards, the live
+  director and clip rating (`reflib.shot_technique`); Studio "Fill every category" Pexels import.
+- Admin analytics: Overview (KPIs, traffic sources, AI traffic, retention), Live, Funnel,
+  Revenue, Health (errors, performance, uptime, AI usage), Alerts. App events go to
+  `POST /api/events` (`frontend/src/analytics.ts`), stored in `app_events`
+  (`supabase/app_events.sql`, owner must paste it once); reports in `backend/analytics.py`.
+  Cost estimate needs `AI_PRICE_<MODEL>="in,out"` on Render.
 
 ## Owner's Mac setup
 
