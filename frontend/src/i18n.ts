@@ -184,6 +184,8 @@ const STRINGS: Record<string, Record<string, string>> = {
     edit_this_clip: 'Edit this clip',
     keep: 'Keep', sharpness: 'Sharpness', shot_match: 'Shot match', sound_on: 'Turn sound on', sound_off: 'Turn sound off',
     ai_checking_framing: 'Measured on your phone · AI is checking the framing…',
+    review_details: 'Show scores and tips',
+    review_hide_details: 'Hide scores',
     ai_review_unavailable: 'Measured on your phone · AI framing check unavailable',
     removing_take: 'Removing that take…', clip_save_failed: 'This clip did not upload. Check your connection.',
     tip_blurry: 'The clip is blurry. Tap to focus and hold still before you start.',
