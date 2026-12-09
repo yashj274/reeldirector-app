@@ -292,6 +292,10 @@ export function TextTool({ item, onChange, onStart, fontsLoaded, playhead, reelD
       <ChoiceRow options={COLOR_OPTIONS} selected={colorName} onSelect={(value) => onChange({ color: theme.reelText[value] })} />
       <SectionLabel>Size</SectionLabel>
       <ChoiceRow options={SIZE_OPTIONS} selected={sizeName(item)} onSelect={(value) => onChange({ size: TEXT_SIZES[role][value as SizeName] })} />
+      {/* Any size, like Edits' size slider: 2 – 16 % of the frame's shorter edge (the export matches). */}
+      <LevelSlider label="Text size" step={1} value={Math.round(((Math.max(2, Math.min(16, item.size)) - 2) / 14) * 100)}
+        format={() => `${Math.round(item.size * 10) / 10}`} onStart={onStart}
+        onChange={(value) => onChange({ size: Math.round((2 + (value / 100) * 14) * 10) / 10 }, false)} />
       <SectionLabel>Animation in</SectionLabel>
       <ChoiceRow options={IN_ANIMATIONS} selected={animationIn(item)} onSelect={(value) => { onChange({ animationIn: value as TextItem['animationIn'] }); if (value !== 'none') onPreview('in'); }} />
       <SectionLabel>Animation out</SectionLabel>

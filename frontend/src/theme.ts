@@ -20,6 +20,11 @@ const palette = {
   onBrandTint: '#FFB3CD',
   success: '#10B981',
   warning: '#F59E0B',
+  // Timeline layers, like Edits: text purple, overlays blue (effects use warning orange, audio success green).
+  layerText: '#5B3FD9',
+  layerTextEdge: '#8C74FF',
+  layerOverlay: '#1E5BB8',
+  layerOverlayEdge: '#4D8DFF',
   onWarning: '#1F2937',
   error: '#EF4444',
   border: '#272A35',
