@@ -14,7 +14,7 @@ export type GlTransitionType =
   | 'ripple' | 'swirl' | 'wave' | 'fisheye'
   | 'split' | 'feather' | 'clock' | 'diamond'
   // Clip styles (Effects → Styles): one clip, the whole clip; `p` = seconds into the clip.
-  | 'style_rgb_split' | 'style_mirror' | 'style_mirror_v' | 'style_kaleido' | 'style_pixelate' | 'style_grain' | 'style_vhs';
+  | 'style_none' | 'style_rgb_split' | 'style_mirror' | 'style_mirror_v' | 'style_kaleido' | 'style_pixelate' | 'style_grain' | 'style_vhs';
 
 export const GLITCH_BANDS = 20;
 export const GLITCH_STEPS = 14;
@@ -73,6 +73,16 @@ vec2 mirror(vec2 uv) { return 1.0 - abs(1.0 - mod(uv, 2.0)); }
 vec3 AM(vec2 uv) { return A(mirror(uv)); }
 vec3 BM(vec2 uv) { return B(mirror(uv)); }
 vec3 screen(vec3 base, vec3 light) { return 1.0 - (1.0 - base) * (1.0 - clamp(light, 0.0, 1.0)); }
+// Adjust → tint, highlights, shadows, vignette (all 0 = no change; transitions leave them at 0).
+// The export's twins: render_filters.grade_filter (colorchannelmixer, lutrgb, a vignette mask).
+uniform vec4 uGrade;
+uniform float uSharp;
+vec3 grade(vec3 c, vec2 uv) {
+  c = clamp(c * vec3(1.0 + 0.08 * uGrade.x, 1.0 - 0.12 * uGrade.x, 1.0 + 0.08 * uGrade.x), 0.0, 1.0);
+  c = clamp(c + uGrade.z * 0.35 * c * (1.0 - c) * (1.0 - c) + uGrade.y * 0.35 * c * c * (1.0 - c), 0.0, 1.0);
+  float d = length((uv - 0.5) * vec2(asp, 1.0)) / length(vec2(asp, 1.0) * 0.5);
+  return c * (1.0 - uGrade.w * smoothstep(0.35, 1.0, d));
+}
 `;
 
 /** One body per transition: computes `vec3 col` from vUv. */
@@ -86,6 +96,14 @@ const STYLE_BODIES = {
     float k = 0.012;
     col = vec3(A(clamp(vUv + vec2(k, 0.0), 0.0, 1.0)).r, A(vUv).g, A(clamp(vUv - vec2(k, 0.0), 0.0, 1.0)).b);`,
   style_mirror: `col = A(vec2(min(vUv.x, 1.0 - vUv.x), vUv.y));`,
+  // No style: just the clip, with Adjust → Sharpen (an unsharp mask, like FFmpeg's unsharp).
+  style_none: `
+    col = A(vUv);
+    if (uSharp > 0.0) {
+      vec2 px = vec2(1.0 / (asp * H), 1.0 / H);
+      vec3 avg = (A(vUv + vec2(px.x, 0.0)) + A(vUv - vec2(px.x, 0.0)) + A(vUv + vec2(0.0, px.y)) + A(vUv - vec2(0.0, px.y))) * 0.25;
+      col += uSharp * 1.5 * (col - avg);
+    }`,
   style_mirror_v: `col = A(vec2(vUv.x, min(vUv.y, 1.0 - vUv.y)));`,
   style_kaleido: `col = A(vec2(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));`,
   style_pixelate: `
@@ -248,5 +266,5 @@ void main() { vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = 
 `;
 
 export function fragmentShader(type: GlTransitionType) {
-  return `${COMMON}\nvoid main() {\n  vec3 col = vec3(0.0);\n${BODIES[type]}\n  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n}\n`;
+  return `${COMMON}\nvoid main() {\n  vec3 col = vec3(0.0);\n${BODIES[type]}\n  col = grade(clamp(col, 0.0, 1.0), vUv);\n  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n}\n`;
 }

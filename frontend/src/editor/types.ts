@@ -48,7 +48,11 @@ interface BaseItem {
 }
 
 /** Adjust sliders, -100 – 100 (fade 0 – 100). Missing = 0. */
-export type Adjust = { contrast?: number; saturation?: number; warmth?: number; fade?: number };
+export type Adjust = {
+  contrast?: number; saturation?: number; warmth?: number; fade?: number;
+  // Drawn on the GPU in the preview (glTransitions.ts grade), FFmpeg twins in render_filters.grade_filter.
+  tint?: number; highlights?: number; shadows?: number; vignette?: number; sharpen?: number;
+};
 
 export interface VideoItem extends BaseItem {
   type: 'video';

@@ -35,6 +35,8 @@ export type WebPlayItem = PlayItem & {
   fades?: { fadeIn: number; fadeOut: number };
   /** The clip effect, for its per-frame blur / flash / black & white / spin. */
   effect?: { id: string; duration?: number };
+  /** Adjust drawn on the GPU: [tint, highlights, shadows, vignette, sharpen]. */
+  grade?: number[];
 };
 
 type Slot = {
@@ -286,7 +288,8 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
     // A clip style (Effects → Styles): draw the clip on screen through its shader.
     const styleItem = !drewGpu ? list[aIndex] : null;
     const style = styleItem ? effectInfo(styleItem.effect?.id)?.style : undefined;
-    if (styleItem && style && gpu.current?.ready && bIndex < 0) {
+    const graded = !!styleItem?.grade?.some((value) => value !== 0);
+    if (styleItem && (style || graded) && gpu.current?.ready && bIndex < 0) {
       const slot = slots.current.find((entry) => entry.index === aIndex);
       const scale = Math.min(2, window.devicePixelRatio || 1);
       const { width: stageWidth, height: stageHeight } = size.current;
@@ -294,7 +297,8 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
         const local = t - styleItem.start;
         const move = motionAt(styleItem.motion, local / Math.max(0.01, styleItem.duration));
         try {
-          drewGpu = gpu.current.draw(`style_${style}`, local, slot.el, slot.el, stageWidth * scale, stageHeight * scale, fitRef.current, [move, move]);
+          drewGpu = gpu.current.draw(`style_${style || 'none'}`, local, slot.el, slot.el, stageWidth * scale, stageHeight * scale, fitRef.current,
+            [move, move], styleItem.grade);
         } catch {
           drewGpu = false; // a shader that does not compile on this device: show the plain clip
         }

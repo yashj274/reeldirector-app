@@ -186,8 +186,9 @@ Text Titles (8 layouts) + export uses exact text size (`size_pct`) and colour (`
 the same PR fixed exports rejecting the new fonts (supported fonts now come from render_text.FONTS).
 Text size slider and Edits-style layer colours (theme `layer*`) in PR #76.
 6 transitions (Wipe up, Oval, Blink, Flicker, Zoom bounce, Slide bounce) in PR #77 → 45 total.
-**Resume point:** more Adjust controls (tint, highlights, shadows, vignette, sharpen) via a GPU grade
-shader + FFmpeg twins, then
+Adjust: tint, highlights, shadows, vignette, sharpen in PR #78 (GPU `grade()` in glTransitions.ts,
+`render_filters.grade_filter` in export, Chrome parity test). Export order: style → grade → colour looks.
+**Resume point:** Adjust HSL (per-colour hue/saturation/lightness), then
 the Edits-style header (Next pill) and coloured layer bars.
 Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
 and font library, Edits-style header (Next pill) and coloured layer bars.

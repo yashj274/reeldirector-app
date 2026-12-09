@@ -74,7 +74,7 @@ compares. 31 effects in total.
 | Edits | Ours |
 |---|---|
 | **Filters**: ~60 named, 3-column grid with live previews, strength | ✅ new: 67 filters (Edits names: Saudade, Cafuné, Oslo, Paris, Jakarta, Toasty, …, BlueHour) in a 3-column grid, preview = export |
-| **Adjust** sheet: Adjust · WB · HSL · Style · Wheels (Global/Shadows/Midtones/Highlights) · Curves; "Save adjustment"; Reset | ✅ Adjust tab (PR #67): Brightness, Contrast, Saturation, Warmth, Fade, Reset; preview = export | ⬜ still to do: tint, highlights, shadows, vignette, sharpen, then HSL / wheels / curves |
+| **Adjust** sheet: Adjust · WB · HSL · Style · Wheels (Global/Shadows/Midtones/Highlights) · Curves; "Save adjustment"; Reset | ✅ Adjust tab (PR #67): Brightness, Contrast, Saturation, Warmth, Fade, Reset; preview = export + ✅ Tint, Highlights, Shadows, Vignette, Sharpen (PR #78: GPU grade in the preview, FFmpeg twins, parity-tested) | ⬜ HSL / colour wheels / curves |
 
 ## 6. Text editor
 Top: "Apply to track" radio · Done. Toolbar: edit ✎ · styles · **Aa** fonts · colour · align ·

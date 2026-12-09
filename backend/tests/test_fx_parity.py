@@ -151,5 +151,55 @@ class Parity(unittest.TestCase):
                         self.assertLess((diff.max(axis=2) > 40).mean(), 0.06 if style == 'pixelate' else 0.03)
 
 
+    @unittest.skipUnless(CHROME and shutil.which('node'), 'needs Chrome and Node')
+    def test_adjust_grade_matches_ffmpeg(self):
+        """Adjust → tint, highlights, shadows, vignette, sharpen: the shader vs FFmpeg's twins."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('needs Playwright')
+        import os
+        import tempfile
+        import render_filters
+        W, H = 180, 320
+        a, _b = frames(W, H)
+        url = 'data:image/png;base64,' + base64.b64encode(cv2.imencode('.png', cv2.cvtColor(a, cv2.COLOR_RGB2BGR))[1]).decode()
+        cases = {
+            'tint': {'tint': 60}, 'cool_tint': {'tint': -50}, 'highlights': {'highlights': -60}, 'shadows': {'shadows': 70},
+            'vignette': {'vignette': 80}, 'mix': {'tint': 30, 'shadows': 40, 'highlights': 30, 'vignette': 50},
+            'sharpen': {'sharpen': 60},
+        }
+        grades = {name: render_filters.grade_values(adj) for name, adj in cases.items()}
+        js = JS.replace("for (const p of [0.3, 0.5, 0.7]) {", "for (const p of [0.5]) {").replace(
+            "gl.uniform1f(at('H'), H);",
+            "gl.uniform1f(at('H'), H); const gv = window.__grade || [0,0,0,0,0]; gl.uniform4f(at('uGrade'), gv[0], gv[1], gv[2], gv[3]); gl.uniform1f(at('uSharp'), gv[4]);")
+        source = shaders('GL_STYLE_TYPES')
+        none = {'v': source['v'], 'f': {'style_none': source['f']['style_none']}}
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=CHROME, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+            page = browser.new_page()
+            page.goto('about:blank')
+            rendered = {}
+            glitch = {'0.5': render_fx.glitch_bands(0.5)}
+            for name, values in grades.items():
+                page.evaluate(f'window.__grade = {json.dumps(values)}')
+                rendered[name] = page.evaluate(js, [none, url, url, W, H, glitch])['style_none']['0.5']
+            browser.close()
+        with tempfile.TemporaryDirectory() as folder:
+            image = os.path.join(folder, 'a.png')
+            cv2.imwrite(image, cv2.cvtColor(a, cv2.COLOR_RGB2BGR))
+            for name, adj in cases.items():
+                raw = base64.b64decode(rendered[name].split(',', 1)[1])
+                gpu = cv2.cvtColor(cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB).astype(int)
+                out = os.path.join(folder, f'{name}.png')
+                graph = 'format=rgb24,' + render_filters.grade_filter(adj, W, H, os.path.join(folder, f'{name}.mask.png')) + ',format=rgb24'
+                subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', image, '-filter_complex', graph, '-frames:v', '1', out], check=True)
+                export = cv2.cvtColor(cv2.imread(out), cv2.COLOR_BGR2RGB).astype(int)
+                diff = np.abs(gpu - export)
+                with self.subTest(adjust=name):
+                    # Sharpen: FFmpeg's unsharp kernel differs a little from the shader's.
+                    self.assertLess(diff.mean(), 6 if name == 'sharpen' else 2.5)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -74,6 +74,8 @@ export class GlCompositor {
   draw(
     type: string, progress: number, a: Source | null, b: Source | null, width: number, height: number, fit: 'cover' | 'contain',
     motion: [MotionState, MotionState] = [IDENTITY, IDENTITY],
+    /** Adjust: [tint, highlights, shadows, vignette, sharpen], each -1 – 1 (vignette, sharpen 0 – 1). */
+    grade: readonly number[] = [0, 0, 0, 0, 0],
   ) {
     const gl = this.gl;
     if (!gl || !isGlType(type)) return false;
@@ -108,6 +110,8 @@ export class GlCompositor {
     gl.uniform1f(at('p'), progress);
     gl.uniform1f(at('asp'), width / height);
     gl.uniform1f(at('H'), height);
+    gl.uniform4f(at('uGrade'), grade[0] || 0, grade[1] || 0, grade[2] || 0, grade[3] || 0);
+    gl.uniform1f(at('uSharp'), grade[4] || 0);
     if (type === 'glitch') {
       const bands = glitchBands(progress);
       gl.uniform1fv(at('uOff[0]'), new Float32Array(bands.offsets));
