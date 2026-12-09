@@ -86,8 +86,9 @@ the left of the preview.
 Ours: ✅ 33 fonts (PR #74: +22 from Google Fonts, loaded on demand) in tabs All · Simple · Bold ·
 Retro · Playful · Elegant; ✅ 12 one-tap Styles (font + colour + finish: Headline, Sunday, Neon, Retro
 pop, Minimal, Boxed, Classic, Bubble, Script, Loud, Magazine, Note); colours, outline/shadow/box,
-align, animations, captions. ⬜ Titles tab (title + subtitle layouts), even more fonts, size slider
-on the preview.
+align, animations, captions. ✅ Titles (PR #75): 8 title + subtitle layouts (Big & small, Classic,
+Location, Script, Headline, Magazine, Retro, Neon). ✅ Export uses each text's exact size and colour.
+⬜ Even more fonts, size slider on the preview.
 
 ## 7. Questions for the owner
 1. Links, Doodles, Captions (auto captions were "not wanted yet"), Text to speech: which do you want, and when?

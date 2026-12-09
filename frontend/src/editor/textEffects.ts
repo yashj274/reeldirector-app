@@ -22,8 +22,13 @@ export function textEffect(item: Pick<TextItem, 'effect' | 'role'>): TextEffect 
   return item.role === 'caption' ? 'box' : 'soft';
 }
 
+/** Dark text gets light outlines and boxes. Same rule as render_text.is_dark_hex in the export. */
 export function isDarkText(color: string) {
-  return String(color).toLowerCase() === DARK_TEXT.toLowerCase();
+  const text = String(color);
+  if (text.toLowerCase() === DARK_TEXT.toLowerCase()) return true;
+  if (!/^#[0-9a-f]{6}$/i.test(text)) return false;
+  const [r, g, b] = [1, 3, 5].map((index) => parseInt(text.slice(index, index + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.3;
 }
 
 /**

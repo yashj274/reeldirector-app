@@ -19,6 +19,7 @@ import { beatMarks } from '@/src/editor/audioMix';
 import { initialEstimate } from '@/src/editor/exportEstimate';
 import { EDITOR_FONT_ASSETS, loadLazyFonts } from '@/src/editor/fontAssets';
 import { expoFontFamily, getFont } from '@/src/editor/fonts';
+import { TITLE_LAYOUTS } from '@/src/editor/textStyles';
 import { ANIMATION_SECONDS } from '@/src/editor/textAnim';
 import { addSoundEffect, whooshEveryTransition } from '@/src/editor/sfx';
 import { beatAlignedOutPoints, cutTimes, snapTime } from '@/src/editor/snap';
@@ -462,6 +463,28 @@ export default function EditorScreen() {
     setTool('editText');
   };
 
+  /** Text → Titles: a title and a subtitle together, at the playhead. */
+  const addTitle = (layoutId: string) => {
+    const layout = TITLE_LAYOUTS.find((entry) => entry.id === layoutId);
+    if (!doc || !layout) return;
+    const start = Math.min(playback.getTime(), Math.max(0, duration - MIN_ITEM));
+    const length = Math.max(MIN_ITEM, Math.min(3, duration - start || 3));
+    let next = doc;
+    const ids: string[] = [];
+    layout.parts.forEach((part, index) => {
+      const item: TextItem = {
+        id: newId('text'), type: 'text', role: 'title', text: part.text, start, duration: length, fontId: part.fontId,
+        weight: 700, size: part.size, color: part.color, effect: part.effect, align: 'center', x: 50, y: part.y, maxWidth: 90,
+        animationIn: index ? 'slide-up' : 'pop',
+      };
+      ids.push(item.id);
+      next = addItem(next, 'text', item);
+    });
+    edit(next);
+    setSelectedId(ids[0]);
+    setTool('editText');
+  };
+
   const planText = (shot?: number) => String(shot !== undefined ? project?.storyboard?.[shot]?.on_screen_text || '' : '').trim();
   const captionCandidates = main.filter((item) => planText(item.shotIndex));
   const captions = doc ? (getTrack(doc, 'text').items as TextItem[]).filter((item) => item.role === 'caption') : [];
@@ -645,7 +668,7 @@ export default function EditorScreen() {
       ) : null;
       case 'text': return (
         <>
-          <TextAddTool onAdd={addText} />
+          <TextAddTool onAdd={addText} onAddTitle={addTitle} />
           <SectionLabel>Captions</SectionLabel>
           <CaptionsTool count={captions.length} available={captionCandidates.length} onAdd={addCaptions} onRemove={removeCaptions} />
         </>

@@ -11,7 +11,7 @@ import { isLoaded as isFontLoaded } from 'expo-font';
 import { CLIP_FILTERS, LOOKS, presetCss } from '@/src/editor/looks';
 import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/editor/textAnim';
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
-import { TEXT_LOOKS, TEXT_STYLES } from '@/src/editor/textStyles';
+import { TEXT_LOOKS, TEXT_STYLES, TITLE_LAYOUTS } from '@/src/editor/textStyles';
 import { sharedCompositor } from '@/src/editor/glRenderer';
 import { SOUND_EFFECTS } from '@/src/editor/sfx';
 import { MAX_SCALE, MOTION_PRESETS, motionAt, panLimit, presetFor, removeKeyAt, setKeyAt, type MotionKey } from '@/src/editor/motion';
@@ -339,10 +339,26 @@ function TimeRow({ label, value, onSet, onNudge }: { label: string; value: numbe
   );
 }
 
-export function TextAddTool({ onAdd }: { onAdd: () => void }) {
+export function TextAddTool({ onAdd, onAddTitle }: { onAdd: () => void; onAddTitle: (layoutId: string) => void }) {
+  const [, setLazyReady] = useState(0);
+  useEffect(() => { void loadLazyFonts().then((loaded) => { if (loaded) setLazyReady((n) => n + 1); }); }, []);
+  const family = (id: string) => { const name = expoFontFamily(id, 700); return isFontLoaded(name) ? name : undefined; };
   return (
     <>
       <ActionButton icon="add" label="Add text at the playhead" onPress={onAdd} tone="brand" />
+      <SectionLabel>Titles</SectionLabel>
+      <View style={styles.titleGrid}>
+        {TITLE_LAYOUTS.map((layout) => (
+          <Pressable key={layout.id} onPress={() => onAddTitle(layout.id)} style={styles.titleTile} accessibilityRole="button" accessibilityLabel={`Add title: ${layout.label}`}>
+            {layout.parts.map((part, index) => (
+              <Text key={index} numberOfLines={1} style={[index ? styles.titleSub : styles.titleMain, { fontFamily: family(part.fontId), color: part.color },
+                part.effect === 'box' ? styles.lookBox : part.effect === 'soft' ? styles.lookSoft : part.effect === 'outline' ? styles.lookOutline : part.effect === 'shadow' ? styles.lookShadow : null]}>
+                {part.text}
+              </Text>
+            ))}
+          </Pressable>
+        ))}
+      </View>
     </>
   );
 }
@@ -817,6 +833,13 @@ const styles = StyleSheet.create({
   effectThumb: { width: '100%', aspectRatio: 3 / 4, borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black, alignItems: 'center', justifyContent: 'center' },
   effectNone: { backgroundColor: theme.color.surface3 },
   lookTile: { backgroundColor: theme.color.surface3 },
+  titleGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: theme.space.sm },
+  titleTile: {
+    width: '48.5%', height: 78, borderRadius: theme.radius.md, backgroundColor: theme.color.surface3, alignItems: 'center',
+    justifyContent: 'center', gap: 2, paddingHorizontal: 6, overflow: 'hidden',
+  },
+  titleMain: { fontSize: 20, maxWidth: '100%' },
+  titleSub: { fontSize: 10, maxWidth: '100%' },
   lookOutline: { textShadowColor: theme.color.black, textShadowRadius: 2, textShadowOffset: { width: 0, height: 0 } },
   lookShadow: { textShadowColor: theme.color.scrim, textShadowRadius: 4, textShadowOffset: { width: 0, height: 2 } },
   lookBox: { backgroundColor: theme.color.scrimStrong, paddingHorizontal: 4, borderRadius: 4 },

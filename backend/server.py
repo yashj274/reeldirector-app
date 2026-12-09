@@ -210,6 +210,8 @@ class TextItemIn(BaseModel):
     animation: str = "fade"  # in
     animation_out: str = "none"
     effect: Optional[str] = None  # none|outline|shadow|box|soft; None = the role's original look
+    size_pct: Optional[float] = None  # exact size, % of the shorter edge (newer apps); `size` is the fallback
+    color_hex: Optional[str] = None  # exact colour '#RRGGBB' (newer apps); `color` is the fallback
 
 
 class AudioItemIn(BaseModel):
@@ -3647,7 +3649,8 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         else:
             element = {"width": "90%", "height": "20%",
                        "font_weight": 400 if item["font"] in {"playfair", "fraunces", "dm-serif", "caveat"} else 700,
-                       "font_size": {"small": "4.2 vmin", "medium": "5.8 vmin", "large": "7.4 vmin"}.get(item["size"], "5.8 vmin"),
+                       "font_size": (f"{item['size_pct']:.2f} vmin" if item.get("size_pct") else
+                                     {"small": "4.2 vmin", "medium": "5.8 vmin", "large": "7.4 vmin"}.get(item["size"], "5.8 vmin")),
                        "background_color": "rgba(255,255,255,0.75)" if item["color"] == "black" else "rgba(0,0,0,0.28)",
                        "background_x_padding": "8%", "background_y_padding": "12%"}
         element.update({
@@ -3655,7 +3658,7 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
             "time": round(item["start"], 3), "duration": round(duration, 3), "text": item["text"],
             "x": f"{item['x']:.2f}%", "y": f"{item['y']:.2f}%", "x_anchor": "50%", "y_anchor": "50%",
             "x_alignment": "50%", "y_alignment": "50%", "font_family": font_families.get(item["font"], "Inter"),
-            "fill_color": title_colors.get(item["color"], "#ffffff"),
+            "fill_color": item.get("color_hex") or title_colors.get(item["color"], "#ffffff"),
         })
         effect = item.get("effect")
         if effect in {"none", "outline", "shadow"}:
@@ -4096,8 +4099,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     normalized_edits: Dict[int, Dict[str, Any]] = {}
     normalized_splits: Dict[int, List[float]] = {}
     normalized_captions: Dict[int, Dict[str, Any]] = {}
-    supported_fonts = {"sans", "serif", "mono", "bold", "condensed", "serif_bold", "inter", "montserrat", "space-grotesk",
-                       "bebas", "anton", "archivo-black", "fraunces", "playfair", "dm-serif", "caveat", "marker"}
+    supported_fonts = set(render_text.FONTS) | set(render_text.ALIASES)
     for clip in ([] if use_segments else clips):
         shot_index = int(clip.get("shot_index", -1))
         edit = clip_edits.get(shot_index, ClipEditIn(shot_index=shot_index))
@@ -4302,9 +4304,11 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "font": item.font, "size": item.size, "color": item.color,
                 "x": float(item.x), "y": float(item.y), "animation": item.animation,
                 "animation_out": item.animation_out, "effect": render_text.resolve_effect(item.effect, item.kind),
+                **({"size_pct": float(item.size_pct)} if item.size_pct and 1 <= float(item.size_pct) <= 25 else {}),
+                **({"color_hex": item.color_hex.upper()} if render_text.hex_bgr(item.color_hex) else {}),
             })
 
-    if body.title_font not in {"sans", "serif", "mono", "bold", "condensed", "serif_bold", "inter", "montserrat", "space-grotesk", "bebas", "anton", "archivo-black", "fraunces", "playfair", "dm-serif", "caveat", "marker"}:
+    if body.title_font not in set(render_text.FONTS) | set(render_text.ALIASES):
         raise HTTPException(400, "Choose a supported title font.")
     if body.title_animation not in {"none", "fade", "pop", "slide-up", "typewriter", "word-by-word"}:
         raise HTTPException(400, "Choose a supported text animation.")
