@@ -32,8 +32,9 @@ import render_transitions
 import reference_library as reflib
 import reference_seed
 import analytics
+import alerts
 from supabase import AsyncClient, create_async_client
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -1264,17 +1265,102 @@ async def flush_server_events_forever() -> None:
         await _insert_events(analytics.take_buffer())
 
 
+ANONYMOUS_EVENTS = {"app_open", "screen", "js_error", "api_unreachable"}
+
+
+async def optional_user(request: Request, authorization: Optional[str] = Header(None)) -> Optional[Dict[str, Any]]:
+    """The signed-in user, or None for visitors who have not signed in yet."""
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    try:
+        return await current_user(authorization)
+    except HTTPException:
+        return None
+
+
 @api.post("/events")
-async def collect_events(body: EventsIn, user=Depends(current_user)):
-    """Usage events from the app (screens, steps of the reel flow, errors)."""
+async def collect_events(body: EventsIn, request: Request, user=Depends(optional_user)):
+    """Usage events from the app (screens, steps of the reel flow, errors). Visitors who
+    have not signed in may send visits, screens and errors only."""
+    key = user["id"] if user else f"ip:{request.client.host if request.client else '?'}"
     now = time.time()
-    recent = [t for t in _event_limits.get(user["id"], []) if now - t < 600]
-    if len(recent) >= 60:  # 60 batches (up to 1,500 events) per user per 10 minutes
+    recent = [t for t in _event_limits.get(key, []) if now - t < 600]
+    if len(recent) >= (60 if user else 20):  # batches per 10 minutes
         return {"stored": 0, "limited": True}
-    _event_limits[user["id"]] = [*recent, now]
-    rows = analytics.clean_client_events(body.events, user_id=user["id"], session_id=body.session_id, platform=body.platform)
+    _event_limits[key] = [*recent, now]
+    if len(_event_limits) > 20000:
+        _event_limits.clear()
+    events = body.events if user else [e for e in body.events if isinstance(e, dict) and e.get("name") in ANONYMOUS_EVENTS]
+    rows = analytics.clean_client_events(events, user_id=user["id"] if user else None,
+                                         session_id=body.session_id, platform=body.platform)
     await _insert_events(rows)
     return {"stored": len(rows)}
+
+
+# ---------------- Alerts ----------------
+ALERT_CHECK_SECONDS = 300
+PUBLIC_APP_URL = os.environ.get("PUBLIC_APP_URL", "https://reeldirector-web.vercel.app").rstrip("/")
+_sent_alerts: Dict[str, datetime] = {}  # kind → when, in case the events table is missing
+
+
+async def _deliver_alert(alert: Dict[str, Any]) -> Dict[str, Optional[str]]:
+    results = await asyncio.to_thread(alerts.send, alert, PUBLIC_APP_URL)
+    sent = sorted(channel for channel, error in results.items() if error is None)
+    for channel, error in results.items():
+        if error:
+            log.warning("Alert via %s failed: %s", channel, error)
+    await _insert_events([{
+        "at": datetime.now(timezone.utc).isoformat(), "name": "alert", "platform": "server", "session_id": "server",
+        "user_id": None, "props": {**alert, "sent": sent}, "ms": None, "ok": True,
+    }])
+    _sent_alerts[alert["kind"]] = datetime.now(timezone.utc)
+    return results
+
+
+async def check_alerts_once() -> List[Dict[str, Any]]:
+    now = datetime.now(timezone.utc)
+    await _insert_events(analytics.take_buffer())
+    try:
+        events = await _read_all(analytics.EVENT_TABLE, "at,user_id,session_id,platform,name,props,ms,ok",
+                                 (now - timedelta(hours=1)).isoformat(), limit=20000)
+        old_alerts = await get_supabase().table(analytics.EVENT_TABLE).select("at,name,props").eq("name", "alert").gte(
+            "at", (now - timedelta(days=7)).isoformat()).limit(500).execute()
+        recent_alerts = old_alerts.data or []
+    except Exception:
+        events, recent_alerts = [], []
+    recent_alerts += [{"at": at.isoformat(), "props": {"kind": kind}} for kind, at in _sent_alerts.items()]
+    for row in [*events, *recent_alerts]:
+        row["_at"] = analytics._parse_time(row.get("at")) or now
+    try:
+        failed = await get_supabase().table("render_jobs").select("id,error,updated_at").eq("status", "failed").gte(
+            "updated_at", (now - timedelta(hours=6)).isoformat()).limit(20).execute()
+        failed_jobs = failed.data or []
+    except Exception:
+        failed_jobs = []
+    new_alerts = alerts.evaluate(events, failed_jobs, now, recent_alerts)
+    for alert in new_alerts:
+        await _deliver_alert(alert)
+    return new_alerts
+
+
+async def check_alerts_forever() -> None:
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await check_alerts_once()
+        except Exception:
+            log.exception("Alert check failed")
+        await asyncio.sleep(ALERT_CHECK_SECONDS)
+
+
+@api.post("/admin/alerts/test")
+async def test_alert(_user=Depends(require_admin)):
+    channels = alerts.channels()
+    if not any(channels.values()):
+        raise HTTPException(400, "No alert channel is set up yet. Add the Telegram or email settings on Render.")
+    results = await _deliver_alert({"kind": f"test:{uuid.uuid4().hex[:6]}", "level": "medium",
+                                    "title": "Test alert", "detail": "Alerts from ReelDirector will arrive here."})
+    return {"channels": channels, "errors": {k: v for k, v in results.items() if v}}
 
 
 async def _read_all(table: str, columns: str, since: Optional[str] = None, limit: int = 100_000) -> List[Dict[str, Any]]:
@@ -1314,7 +1400,7 @@ async def admin_analytics(days: int = Query(7, ge=1, le=90), _user=Depends(requi
         users: List[Dict[str, Any]] = []
         for page in range(1, 51):
             batch = await get_supabase().auth.admin.list_users(page=page, per_page=1000)
-            users.extend({"id": str(u.id), "created_at": u.created_at} for u in batch or [])
+            users.extend({"id": str(u.id), "created_at": u.created_at, "plan": account_plan(u)} for u in batch or [])
             if len(batch or []) < 1000:
                 break
     except Exception as exc:
@@ -1323,6 +1409,7 @@ async def admin_analytics(days: int = Query(7, ge=1, le=90), _user=Depends(requi
     report = analytics.build_report(events=events, users=users, projects=projects, jobs=jobs, days=days,
                                     now=now, server_started_at=SERVER_STARTED_AT)
     report["events_table_ready"] = events_ready
+    report["alert_channels"] = alerts.channels()
     return report
 
 
@@ -4512,6 +4599,7 @@ async def _startup():
     supabase = await create_async_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
     analytics.record("server_start")
     asyncio.create_task(flush_server_events_forever())
+    asyncio.create_task(check_alerts_forever())
     if os.environ.get("RENDER_WORKER_AUTOSTART", "1") == "1":
         render_worker_supervisor = asyncio.create_task(supervise_render_worker())
 

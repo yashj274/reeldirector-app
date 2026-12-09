@@ -32,6 +32,44 @@ FUNNEL = [
 ]
 ERROR_EVENTS = {"api_error", "api_unreachable", "js_error"}
 
+# Where visitors came from: referrer host (or utm_source) → label. AI assistants first.
+AI_SOURCES = [
+    ("ChatGPT", ("chatgpt.com", "chat.openai.com", "openai.com", "chatgpt")),
+    ("Perplexity", ("perplexity.ai", "perplexity")),
+    ("Claude", ("claude.ai", "anthropic.com", "claude")),
+    ("Gemini", ("gemini.google.com", "bard.google.com", "gemini")),
+    ("Copilot", ("copilot.microsoft.com", "copilot")),
+    ("DeepSeek", ("deepseek.com", "chat.deepseek.com", "deepseek")),
+    ("Meta AI", ("meta.ai",)),
+    ("Grok", ("grok.com", "x.ai", "grok")),
+    ("Poe", ("poe.com",)),
+    ("You.com", ("you.com",)),
+]
+OTHER_SOURCES = [
+    ("Google", ("google.",)), ("Instagram", ("instagram.com", "l.instagram.com", "instagram")),
+    ("Facebook", ("facebook.com", "fb.com", "l.facebook.com", "facebook")), ("YouTube", ("youtube.com", "youtu.be", "youtube")),
+    ("WhatsApp", ("whatsapp.com", "wa.me", "whatsapp")), ("X / Twitter", ("t.co", "twitter.com", "x.com", "twitter")),
+    ("LinkedIn", ("linkedin.com", "lnkd.in", "linkedin")), ("Bing", ("bing.com",)), ("TikTok", ("tiktok.com", "tiktok")),
+    ("Reddit", ("reddit.com", "reddit")),
+]
+
+
+def traffic_source(props: Dict[str, Any]) -> tuple:
+    """(label, is_ai) for an app_open event's referrer / utm_source."""
+    utm = str(props.get("utm_source") or "").lower().strip()
+    ref = str(props.get("referrer") or "").lower().strip()
+    for label, keys in AI_SOURCES:
+        if any(k == utm or (("." in k) and (ref == k or ref.endswith("." + k))) for k in keys):
+            return label, True
+    for label, keys in OTHER_SOURCES:
+        if any(k == utm or (("." in k) and (k in ref)) for k in keys):
+            return label, False
+    if utm:
+        return utm[:30], False
+    if ref and "reeldirector" not in ref:
+        return ref[:40], False
+    return "Direct / app", False
+
 # ---------------- server-side buffer (flushed by server.py) ----------------
 _buffer: List[Dict[str, Any]] = []
 _lock = threading.Lock()
@@ -300,7 +338,62 @@ def build_report(*, events: List[Dict[str, Any]], users: List[Dict[str, Any]], p
     ai_usage = {"calls": sum(r["calls"] for r in by_model.values()), "tokens_in": tokens_in,
                 "tokens_out": tokens_out, "cost_usd": cost, "models": models}
 
+    # ---- traffic sources and AI traffic (visits = app opens) ----
+    source_counts: Counter = Counter()
+    ai_counts: Counter = Counter()
+    ai_by_day: Counter = Counter()
+    for e in client:
+        if e.get("name") != "app_open":
+            continue
+        label, is_ai = traffic_source(e.get("props") or {})
+        source_counts[label] += 1
+        if is_ai:
+            ai_counts[label] += 1
+            ai_by_day[_day(e["_at"])] += 1
+    visits = sum(source_counts.values())
+    traffic = {
+        "visits": visits, "sources": source_counts.most_common(12),
+        "ai_visits": sum(ai_counts.values()),
+        "ai_share": round(100 * sum(ai_counts.values()) / visits) if visits else 0,
+        "ai_sources": ai_counts.most_common(),
+        "ai_days": [{"day": d, "visits": ai_by_day.get(d, 0)} for d in day_keys],
+    }
+
+    # ---- revenue: plans now; payments once a provider records `payment` events ----
+    plans = Counter(str(u.get("plan") or "free") for u in users)
+    payments = [e for e in server if e.get("name") == "payment" and e.get("ok") is not False]
+    by_currency: Dict[str, float] = defaultdict(float)
+    revenue_days: Dict[str, float] = defaultdict(float)
+    payers = set()
+    for e in payments:
+        props = e.get("props") or {}
+        try:
+            amount = float(props.get("amount") or 0)
+        except (TypeError, ValueError):
+            continue
+        currency = str(props.get("currency") or "INR").upper()
+        by_currency[currency] += amount
+        if currency == "INR":
+            revenue_days[_day(e["_at"])] += amount
+        if e.get("user_id"):
+            payers.add(e["user_id"])
+    revenue = {
+        "payments_enabled": bool(os.environ.get("PAYMENTS_PROVIDER")),
+        "plans": sorted(plans.items(), key=lambda kv: -kv[1]),
+        "paid_users": sum(v for k, v in plans.items() if k != "free"),
+        "totals": {k: round(v, 2) for k, v in by_currency.items()},
+        "payments": len(payments), "paying_users": len(payers),
+        "days": [{"day": d, "amount": round(revenue_days.get(d, 0), 2)} for d in day_keys],
+    }
+
+    # ---- alerts ----
+    alert_rows = [
+        {"at": e["_at"].isoformat(), **{k: (e.get("props") or {}).get(k) for k in ("kind", "level", "title", "detail", "sent")}}
+        for e in sorted((e for e in events if e.get("name") == "alert"), key=lambda e: e["_at"], reverse=True)[:50]
+    ]
+
     return {
+        "traffic": traffic, "revenue": revenue, "alerts": alert_rows,
         "days": days, "generated_at": now.isoformat(), "overview": overview, "realtime": realtime,
         "visitors": visitors, "funnel": steps, "retention": cohorts, "events": event_counts,
         "health": {"errors": errors, "performance": performance, "uptime": uptime}, "ai_usage": ai_usage,

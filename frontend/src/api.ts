@@ -586,7 +586,9 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
   if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await trackBackendCall(() => fetch(`${BASE}/api${path}`, { ...opts, headers }));
+    // Analytics never shows the "waking up the server" banner.
+    const call = () => fetch(`${BASE}/api${path}`, { ...opts, headers });
+    res = path === '/events' ? await call() : await trackBackendCall(call);
   } catch {
     if (path !== '/events') track('api_unreachable', { path: path.split('?')[0] });
     throw friendlyServiceError('The service did not respond.');
@@ -606,10 +608,8 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
   return data;
 }
 
-setAnalyticsSender(async (body) => {
-  if (!(await getToken())) throw Object.assign(new Error('signed out'), { status: 401 });
-  return request('/events', { method: 'POST', body: JSON.stringify(body), keepalive: true });
-});
+// Visitors who have not signed in yet send visits and screens only (the server checks).
+setAnalyticsSender((body) => request('/events', { method: 'POST', body: JSON.stringify(body), keepalive: true }));
 
 /** A clip's preview copies (smooth slow motion, voice clean-up), for clean-up. */
 function previewFiles(clip: any): string[] {
@@ -829,6 +829,7 @@ export const api = {
   adminAccess: async () => request('/auth/me'),
   adminOverview: async () => request('/admin/overview'),
   adminAnalytics: async (days = 7) => request(`/admin/analytics?days=${days}`),
+  adminTestAlert: async () => request('/admin/alerts/test', { method: 'POST' }),
   adminUsers: async (page = 1) => request(`/admin/users?page=${page}&per_page=20`),
   adminProjects: async (page = 1) => request(`/admin/projects?page=${page}&per_page=20`),
   deleteAccount: async () => request('/account', { method: 'DELETE' }),
