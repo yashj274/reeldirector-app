@@ -33,6 +33,7 @@ import reference_library as reflib
 import reference_seed
 import analytics
 import alerts
+import telegram_bot
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -1010,6 +1011,7 @@ CLAUDE_TASKS: Dict[str, Dict[str, str]] = {
     "auto_edit": {"tier": "smart", "thinking": "adaptive", "effort": "low"},
     "reference_breakdown": {"tier": "smart", "thinking": "off", "effort": "low"},
     "studio_chat": {"tier": "smart", "thinking": "off", "effort": "low"},
+    "ops_chat": {"tier": "fast", "thinking": "off", "effort": "low"},
 }
 DEFAULT_CLAUDE_TASK = {"tier": "smart", "thinking": "adaptive", "effort": "low"}
 # Thinking tokens count toward max_tokens, so reasoning tasks get this much extra room.
@@ -1380,6 +1382,10 @@ async def _read_all(table: str, columns: str, since: Optional[str] = None, limit
 
 @api.get("/admin/analytics")
 async def admin_analytics(days: int = Query(7, ge=1, le=90), _user=Depends(require_admin)):
+    return await build_admin_report(days)
+
+
+async def build_admin_report(days: int) -> Dict[str, Any]:
     now = datetime.now(timezone.utc)
     # Retention looks back six weeks, so read at least that much activity.
     since = (now - timedelta(days=max(days, 42))).isoformat()
@@ -1411,6 +1417,70 @@ async def admin_analytics(days: int = Query(7, ge=1, le=90), _user=Depends(requi
     report["events_table_ready"] = events_ready
     report["alert_channels"] = alerts.channels()
     return report
+
+
+# ---------------- Telegram bot (owner only) ----------------
+PUBLIC_API_URL = os.environ.get("PUBLIC_API_URL", "https://reeldirector-api.onrender.com").rstrip("/")
+_telegram_questions: List[float] = []
+
+
+async def _answer_telegram(chat_id: str, text: str) -> None:
+    try:
+        command = telegram_bot.command_of(text)
+        periods = telegram_bot.needs(command)
+        if periods:
+            await asyncio.to_thread(telegram_bot.send_typing, chat_id)
+        reports = {days: await build_admin_report(days) for days in periods}
+        if command is not None:
+            reply = telegram_bot.reply_for_command(command, reports.get(1) or {}, reports.get(7) or {})
+        else:
+            now = time.time()
+            _telegram_questions[:] = [t for t in _telegram_questions if now - t < 3600]
+            if len(_telegram_questions) >= 60:
+                reply = "That's a lot of questions this hour. Try again a bit later, or use /status."
+            else:
+                _telegram_questions.append(now)
+                raw = await chat_once(
+                    telegram_bot.ASK_SYSTEM,
+                    f"Analytics report (last 7 days, generated {datetime.now(timezone.utc).isoformat()}):\n"
+                    f"{telegram_bot.compact_report(reports[7])}\n\nOwner's question: {text}",
+                    task="ops_chat", max_output_tokens=400, max_attempts=2, timeout=(5, 30),
+                )
+                reply = raw.strip() or "I couldn't work that out. Try /status."
+    except Exception:
+        log.exception("Telegram reply failed")
+        reply = "Something went wrong while checking. Try /status in a minute."
+    try:
+        await asyncio.to_thread(telegram_bot.send_message, reply, chat_id)
+    except Exception:
+        log.exception("Telegram send failed")
+
+
+@api.post("/telegram/webhook")
+async def telegram_webhook(request: Request, x_telegram_bot_api_secret_token: Optional[str] = Header(None)):
+    """Messages to the bot. Only the owner's chat is answered; replies run in the background
+    so Telegram gets its 200 at once."""
+    if not telegram_bot.enabled() or x_telegram_bot_api_secret_token != telegram_bot.webhook_secret():
+        raise HTTPException(403, "Forbidden")
+    try:
+        update = await request.json()
+    except Exception:
+        return {"ok": True}
+    message = telegram_bot.parse_update(update)
+    if message:
+        asyncio.create_task(_answer_telegram(message["chat_id"], message["text"]))
+    return {"ok": True}
+
+
+async def register_telegram_webhook() -> None:
+    if not telegram_bot.enabled():
+        return
+    try:
+        result = await asyncio.to_thread(telegram_bot.register_webhook, PUBLIC_API_URL)
+        if not result.get("ok"):
+            log.warning("Telegram webhook not set: %s", result.get("description"))
+    except Exception as exc:
+        log.warning("Telegram webhook not set: %s", exc)
 
 
 @api.get("/admin/overview")
@@ -4600,6 +4670,7 @@ async def _startup():
     analytics.record("server_start")
     asyncio.create_task(flush_server_events_forever())
     asyncio.create_task(check_alerts_forever())
+    asyncio.create_task(register_telegram_webhook())
     if os.environ.get("RENDER_WORKER_AUTOSTART", "1") == "1":
         render_worker_supervisor = asyncio.create_task(supervise_render_worker())
 
