@@ -632,5 +632,21 @@ export const EFFECT_DATA = [
   "icon": "invert-mode-outline",
   "span": "whole",
   "style": "invert"
+ },
+ {
+  "id": "style_glitch",
+  "label": "Glitch",
+  "category": "Styles",
+  "icon": "pulse-outline",
+  "span": "whole",
+  "style": "glitch"
+ },
+ {
+  "id": "style_film_burn",
+  "label": "Film burn",
+  "category": "Styles",
+  "icon": "flame-outline",
+  "span": "whole",
+  "style": "film_burn"
  }
 ] as const;

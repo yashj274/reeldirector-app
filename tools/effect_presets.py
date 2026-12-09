@@ -65,6 +65,8 @@ EFFECTS = [
     {"id": "style_duotone", "label": "Duotone", "category": "Styles", "icon": "color-palette-outline", "span": "whole", "style": "duotone"},
     {"id": "style_posterize", "label": "Posterize", "category": "Styles", "icon": "layers-outline", "span": "whole", "style": "posterize"},
     {"id": "style_invert", "label": "Invert", "category": "Styles", "icon": "invert-mode-outline", "span": "whole", "style": "invert"},
+    {"id": "style_glitch", "label": "Glitch", "category": "Styles", "icon": "pulse-outline", "span": "whole", "style": "glitch"},
+    {"id": "style_film_burn", "label": "Film burn", "category": "Styles", "icon": "flame-outline", "span": "whole", "style": "film_burn"},
 ]
 
 
