@@ -9,7 +9,7 @@ works like Edits, on the app and the web alike. Status: ✅ done · 🟡 partly 
 | Header: ✕ · "New project ▾" (rename) · resolution chip "4K" · white **Next ›** pill | Back · title · Format icon · Export | 🟡 restyle header like Edits (Next pill, resolution chip) |
 | Under preview: ▶ · compare icon · `00:04 / 00:58` centred · undo/redo | Same pieces, plus zoom +/− on web | ✅ |
 | Timeline: ruler, tracks with eye (hide) / speaker (mute) icons on the left; main clip filmstrip with "Reel" badge; **+** at the end | Filmstrip, ruler, playhead, + | 🟡 add track hide/mute icons |
-| Layers as coloured bars above the main track: effects orange, text purple, selected bar gets yellow trim handles | Separate overlay/text/audio rows | 🟡 colour bars per layer type + yellow handles |
+| Layers as coloured bars above the main track: effects orange, text purple, selected bar gets yellow trim handles | ✅ Text purple, overlays blue, audio green, effects orange (PR #73, #76) | 🟡 yellow handles (waiting on the owner: keep pink/white?) |
 | Transition square between clips on the filmstrip | Same | ✅ |
 | Bottom row, scrolls sideways: Audio, Text, Voice, Links, Captions, Doodles, Filters, … | Audio, Text, Voice, Overlay, Filters, Transitions, Looks (scrolls) | ✅ (Links/Doodles/Captions not planned yet, see questions) |
 
@@ -88,7 +88,7 @@ Retro · Playful · Elegant; ✅ 12 one-tap Styles (font + colour + finish: Head
 pop, Minimal, Boxed, Classic, Bubble, Script, Loud, Magazine, Note); colours, outline/shadow/box,
 align, animations, captions. ✅ Titles (PR #75): 8 title + subtitle layouts (Big & small, Classic,
 Location, Script, Headline, Magazine, Retro, Neon). ✅ Export uses each text's exact size and colour.
-⬜ Even more fonts, size slider on the preview.
+✅ Size slider 2–16% (PR #76). ⬜ Even more fonts.
 
 ## 7. Questions for the owner
 1. Links, Doodles, Captions (auto captions were "not wanted yet"), Text to speech: which do you want, and when?
