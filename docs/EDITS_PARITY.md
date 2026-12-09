@@ -58,9 +58,13 @@ horizontal/vertical, Kaleidoscope, Rainbow; Outlines: White frame.
 length slider: Zoom in, Fade in, Zoom fade in, Punch in, Zoom out, Fade out, Zoom fade out,
 Fade in & out, Slow zoom, Slow zoom out, Pulse zoom, Push & hold (`frontend/src/editor/effects.ts`).
 Zooms become motion keys merged with the clip's keyframes; fades are FFmpeg `fade` to black.
-⬜ Next batches: blur in/out, flash, spin, shake/handheld, slide, B&W pulse (need new preview
-CSS + export filters), then Styles (glitch, film grain, prism, mirror, kaleidoscope…), then the
-orange effect bar on the timeline.
+✅ Batch 2 (PR #71): Blur in/out, Blur fade in, Flash in/out, B&W fade in, Spin in, Super shake,
+Handheld, B&W pulse, Light pulse, Blur pulse. One data source: `tools/effect_presets.py` →
+`frontend/src/editor/effectsData.ts` + `backend/effects_data.json`; per-frame looks in
+`effects.ts fxAt` (preview CSS) and `backend/render_effects.py` (sendcmd on rotate /
+colorchannelmixer / gblur, constant frame size).
+⬜ Next: Styles tab (glitch, film grain, prism/RGB split, mirror, kaleidoscope, VHS…; these need
+GPU-style per-pixel work like the pro transitions), slide in, and the orange effect bar on the timeline.
 
 ## 5. Colour
 | Edits | Ours |

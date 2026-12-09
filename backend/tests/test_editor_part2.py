@@ -455,3 +455,47 @@ class EffectRenderTests(unittest.TestCase):
             self.assertTrue(100 < luma(0.25) < 160)
             self.assertGreater(luma(1.0), 245)
             self.assertLess(luma(1.9), 80)
+
+
+class EffectFxTests(unittest.TestCase):
+    def test_app_and_export_share_the_effect_data(self):
+        import json
+        import re as _re
+        import render_effects
+        ts = (Path(__file__).resolve().parents[2] / 'frontend/src/editor/effectsData.ts').read_text()
+        data = json.loads(_re.search(r'EFFECT_DATA = (\[.*\]) as const', ts, _re.S).group(1))
+        self.assertEqual({e['id']: e for e in data}, render_effects.EFFECTS)
+
+    def test_fx_values_match_the_app(self):
+        import render_effects as fx
+        # The same numbers are asserted in frontend/tests/editorPart2.test.mjs (fxAt).
+        state = fx.fx_at({'id': 'flash_in', 'duration': 0.5}, 0.25, 3)
+        self.assertAlmostEqual(state['bright'], 2.5, places=6)
+        self.assertAlmostEqual(fx.fx_at({'id': 'blur_out', 'duration': 1}, 2.5, 3)['blur'], 1.5, places=6)
+        self.assertAlmostEqual(fx.fx_at({'id': 'spin_in', 'duration': 0.6}, 0.15, 3)['rotate'], -30 + 30 * 0.15625, places=6)
+        self.assertEqual(fx.fx_at({'id': 'bw_pulse'}, 0.6, 3)['gray'], 1)
+        self.assertIsNone(fx.clean({'id': 'nope'}))
+
+    def test_flash_bw_blur_spin_render(self):
+        ffmpeg = server._ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=30:d=2',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(work / 'src.mp4')], check=True)
+
+            def pixel(name, at, fmt='gray'):
+                return subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-ss', str(at), '-i', str(work / name), '-frames:v', '1',
+                                       '-vf', f'scale=1:1,format={fmt}', '-f', 'rawvideo', '-'], capture_output=True).stdout
+
+            subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x606060:s=180x320:r=30:d=2',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(work / 'grey.mp4')], check=True)
+            for effect in ('flash_in', 'bw_fade_in', 'blur_in', 'spin_in'):
+                source = 'grey.mp4' if effect == 'flash_in' else 'src.mp4'
+                server._normalize_video_clip(work / source, work / f'{effect}.mp4', 180, 320, 30, 0, 2.0,
+                                             effect={'id': effect, 'duration': 0.6})
+            self.assertGreater(pixel('flash_in.mp4', 0.0)[0], 240, 'starts near white')
+            self.assertLess(pixel('flash_in.mp4', 1.0)[0], 110, 'back to the clip after the flash')
+            r, g, b = pixel('bw_fade_in.mp4', 0.0, 'rgb24')
+            self.assertLess(max(abs(r - g), abs(g - b)), 6, 'starts black & white')
+            self.assertEqual(len(pixel('blur_in.mp4', 1.0)), 1)
+            self.assertEqual(len(pixel('spin_in.mp4', 1.0)), 1)

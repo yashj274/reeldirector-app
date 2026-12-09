@@ -176,7 +176,10 @@ what is missing, and open questions. Done in PR #64–#65: 67 named filters (one
 Adjust tab done in PR #67 (contrast, saturation, warmth, fade). Effects batch 1 (12 In & out /
 Motion effects) in PR #69; the same PR fixed keyframe export stalling FFmpeg 6 when a move zooms
 back out (render_motion now uses `perspective` with per-frame expressions).
-**Resume point:** Effects batch 2 (blur in/out, flash, spin, shake, slide, B&W pulse).
+Effects batch 2 (blur, flash, B&W, spin, shake, handheld, pulses) in PR #71; effects data has one
+source, `tools/effect_presets.py`.
+**Resume point:** Effects Styles tab (glitch, film grain, RGB split, mirror, kaleidoscope, VHS), then
+the orange effect bar on the timeline, then text styles/titles + font library.
 Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
 and font library, Edits-style header (Next pill) and coloured layer bars.
 
