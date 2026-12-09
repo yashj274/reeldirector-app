@@ -191,8 +191,9 @@ Adjust: tint, highlights, shadows, vignette, sharpen in PR #78 (GPU `grade()` in
 Adjust HSL (8 colours) in PR #79: shader `hslAdjust`, export bakes the same maths into a .cube LUT
 (`render_filters.hsl_lut`, lut3d).
 Effect Styles 13 (adds Prism, Light leak, Noir, Duotone, Posterize, Invert) in PR #80.
-**Resume point:** colour wheels / curves, more effect styles (glitch, film burn), Oval out / Reveal
-transitions. Waiting on the owner: Edits-style header (Next pill + resolution chip), pink vs yellow
+Oval out + Reveal transitions in PR #81 (47 total).
+**Resume point:** colour wheels / curves, more effect styles (glitch, film burn), transitions Pan around /
+Quick pan / Scanner. Waiting on the owner: Edits-style header (Next pill + resolution chip), pink vs yellow
 highlights, Links / Doodles / Text to speech.
 
 ## Owner's Mac setup
