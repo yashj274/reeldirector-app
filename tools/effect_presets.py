@@ -11,6 +11,7 @@ Curves are keys [share of the span 0-1, value], smoothstep between keys (like mo
   gray:   0 – 1 black & white amount (CSS grayscale)
   rotate: degrees, clockwise
   fade:   fade to black at the in/out edge (or both for 'whole')
+  style:  a per-pixel look for the whole clip (see glTransitions.ts STYLE bodies / render_effects.style_filter)
 """
 import json
 from pathlib import Path
@@ -49,6 +50,15 @@ EFFECTS = [
     {"id": "bw_pulse", "label": "B&W pulse", "category": "Motion", "icon": "invert-mode-outline", "span": "whole", "gray": [[0, 0], [0.2, 1], [0.4, 0], [0.6, 1], [0.8, 0], [1, 0]]},
     {"id": "light_pulse", "label": "Light pulse", "category": "Motion", "icon": "bulb-outline", "span": "whole", "bright": [[0, 1], [0.25, 1.5], [0.5, 1], [0.75, 1.5], [1, 1]]},
     {"id": "blur_pulse", "label": "Blur pulse", "category": "Motion", "icon": "aperture-outline", "span": "whole", "blur": [[0, 0], [0.25, 1.2], [0.5, 0], [0.75, 1.2], [1, 0]]},
+    # ---- Styles: a per-pixel look on the whole clip (preview: GPU shader in glTransitions.ts;
+    # export: FFmpeg filters in backend/render_effects.py style_filter) ----
+    {"id": "style_rgb_split", "label": "RGB split", "category": "Styles", "icon": "color-filter-outline", "span": "whole", "style": "rgb_split"},
+    {"id": "style_mirror", "label": "Mirror", "category": "Styles", "icon": "swap-horizontal-outline", "span": "whole", "style": "mirror"},
+    {"id": "style_mirror_v", "label": "Mirror vertical", "category": "Styles", "icon": "swap-vertical-outline", "span": "whole", "style": "mirror_v"},
+    {"id": "style_kaleido", "label": "Kaleidoscope", "category": "Styles", "icon": "grid-outline", "span": "whole", "style": "kaleido"},
+    {"id": "style_pixelate", "label": "Pixelate", "category": "Styles", "icon": "apps-outline", "span": "whole", "style": "pixelate"},
+    {"id": "style_grain", "label": "Film grain", "category": "Styles", "icon": "film-outline", "span": "whole", "style": "grain"},
+    {"id": "style_vhs", "label": "VHS", "category": "Styles", "icon": "tv-outline", "span": "whole", "style": "vhs"},
 ]
 
 

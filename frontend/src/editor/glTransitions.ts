@@ -12,7 +12,9 @@ export type GlTransitionType =
   | 'light_leak' | 'film_burn' | 'flare'
   | 'rgb_split' | 'glitch' | 'vhs'
   | 'ripple' | 'swirl' | 'wave' | 'fisheye'
-  | 'split' | 'feather' | 'clock' | 'diamond';
+  | 'split' | 'feather' | 'clock' | 'diamond'
+  // Clip styles (Effects → Styles): one clip, the whole clip; `p` = seconds into the clip.
+  | 'style_rgb_split' | 'style_mirror' | 'style_mirror_v' | 'style_kaleido' | 'style_pixelate' | 'style_grain' | 'style_vhs';
 
 export const GLITCH_BANDS = 20;
 export const GLITCH_STEPS = 14;
@@ -74,7 +76,32 @@ vec3 screen(vec3 base, vec3 light) { return 1.0 - (1.0 - base) * (1.0 - clamp(li
 `;
 
 /** One body per transition: computes `vec3 col` from vUv. */
+// Styles: the export makes the same picture with FFmpeg filters (backend/render_effects.py
+// style_filter): rgbashift, crop/flip/stack, neighbour scaling, noise, drawgrid.
+const GRAIN = `
+    vec2 cell = floor(vUv * vec2(asp * H, H)) + floor(p * 30.0) * vec2(17.0, 31.0);
+    float n = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453) * 2.0 - 1.0;`;
+const STYLE_BODIES = {
+  style_rgb_split: `
+    float k = 0.012;
+    col = vec3(A(clamp(vUv + vec2(k, 0.0), 0.0, 1.0)).r, A(vUv).g, A(clamp(vUv - vec2(k, 0.0), 0.0, 1.0)).b);`,
+  style_mirror: `col = A(vec2(min(vUv.x, 1.0 - vUv.x), vUv.y));`,
+  style_mirror_v: `col = A(vec2(vUv.x, min(vUv.y, 1.0 - vUv.y)));`,
+  style_kaleido: `col = A(vec2(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));`,
+  style_pixelate: `
+    vec2 b = vec2(1.0 / 48.0, 1.0 / floor(48.0 / asp + 0.5));
+    col = A((floor(vUv / b) + 0.5) * b);`,
+  style_grain: `${GRAIN}
+    col = A(vUv) + n * 18.0 / 255.0;`,
+  style_vhs: `${GRAIN}
+    float k = 0.006;
+    col = vec3(A(clamp(vUv + vec2(k, 0.0), 0.0, 1.0)).r, A(vUv).g, A(clamp(vUv - vec2(k, 0.0), 0.0, 1.0)).b);
+    if (mod(floor(vUv.y * H), 4.0) < 1.0) col *= 0.75;
+    col += n * 8.0 / 255.0;`,
+};
+
 const BODIES: Record<GlTransitionType, string> = {
+  ...STYLE_BODIES,
   zoom_blur: `
     float e = ease(p); float k = 0.3 * bump(p); float m = smoothstep(0.35, 0.65, p);
     vec2 c = vec2(0.5); vec3 a = vec3(0.0); vec3 b = vec3(0.0);
@@ -205,7 +232,10 @@ const BODIES: Record<GlTransitionType, string> = {
     col = mix(A(vUv), B(vUv), 1.0 - smoothstep(r - 0.02, r + 0.02, dd));`,
 };
 
-export const GL_TYPES = Object.keys(BODIES) as GlTransitionType[];
+/** Pro transitions (the parity test compares these with backend/render_fx.py). */
+export const GL_TYPES = (Object.keys(BODIES) as GlTransitionType[]).filter((type) => !type.startsWith('style_'));
+/** Clip styles (compared with FFmpeg's render_effects.style_filter). */
+export const GL_STYLE_TYPES = Object.keys(STYLE_BODIES) as GlTransitionType[];
 
 export function isGlType(type: string | null | undefined): type is GlTransitionType {
   return !!type && type in BODIES;

@@ -581,6 +581,9 @@ export function EffectsTool({ item, frame, onChange, onStart }: {
                     opacity: look.gain,
                   }, Platform.OS === 'web' ? ({ filter: fxCss(look.fx, 110).filter || 'none' } as any) : null]} />
                 ) : <Ionicons name={effect.icon as any} size={22} color={theme.color.onSurface2} />}
+                {frame && effect.style ? (
+                  <View style={styles.styleBadge}><Ionicons name={effect.icon as any} size={20} color={theme.color.white} /></View>
+                ) : null}
               </View>
               <Text style={[styles.fontName, on && { color: theme.color.onBrandTint }]} numberOfLines={1}>{effect.label}</Text>
             </Pressable>
@@ -596,7 +599,7 @@ export function EffectsTool({ item, frame, onChange, onStart }: {
             onChange={(value) => onChange({ id: current.id, duration: Math.round((EFFECT_MIN_SECONDS + (value / 100) * (EFFECT_MAX_SECONDS - EFFECT_MIN_SECONDS)) * 10) / 10 }, false)} />
         </>
       ) : null}
-      <Hint>{current ? `${current.label} on this clip. Play to see it; the export matches.` : 'Pick an effect for this clip.'}</Hint>
+      <Hint>{current ? `${current.label} on this clip. Play to see it; the export matches.` : category === 'Styles' ? 'Styles change the whole clip\'s look; you see them live in the preview.' : 'Pick an effect for this clip.'}</Hint>
     </>
   );
 }
@@ -779,5 +782,6 @@ const styles = StyleSheet.create({
   clipEffectTile: { width: '31.5%', alignItems: 'center', gap: theme.space.xs, padding: 4, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent },
   effectThumb: { width: '100%', aspectRatio: 3 / 4, borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black, alignItems: 'center', justifyContent: 'center' },
   effectNone: { backgroundColor: theme.color.surface3 },
+  styleBadge: { position: 'absolute', width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.scrim },
   noneThumb: { width: 54, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface3 },
 });

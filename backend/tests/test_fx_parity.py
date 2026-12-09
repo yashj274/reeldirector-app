@@ -50,9 +50,9 @@ JS = """async ([S, ua, ub, W, H, glitch]) => {
 }"""
 
 
-def shaders():
-    script = ("import { GL_TYPES, fragmentShader, VERTEX_SHADER } from './src/editor/glTransitions.ts';"
-              "console.log(JSON.stringify({ v: VERTEX_SHADER, f: Object.fromEntries(GL_TYPES.map(t => [t, fragmentShader(t)])) }));")
+def shaders(names='GL_TYPES'):
+    script = (f"import {{ {names}, fragmentShader, VERTEX_SHADER }} from './src/editor/glTransitions.ts';"
+              f"console.log(JSON.stringify({{ v: VERTEX_SHADER, f: Object.fromEntries({names}.map(t => [t, fragmentShader(t)])) }}));")
     out = subprocess.run(['node', '--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script],
                          cwd=FRONTEND, capture_output=True, text=True, check=True).stdout
     return json.loads(out)
@@ -108,6 +108,47 @@ class Parity(unittest.TestCase):
                 with self.subTest(kind=kind, p=p):
                     self.assertLess(diff.mean(), 9 if loose else 3)
                     self.assertLess((diff.max(axis=2) > 40).mean(), 0.15 if loose else 0.02)
+
+
+    @unittest.skipUnless(CHROME and shutil.which('node'), 'needs Chrome and Node')
+    def test_clip_styles_match_ffmpeg(self):
+        """Effects → Styles: the preview shader and the export's FFmpeg filters draw the same picture."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('needs Playwright')
+        import os
+        import tempfile
+        import render_effects
+        W, H = 180, 320
+        a, _b = frames(W, H)
+        url = lambda img: 'data:image/png;base64,' + base64.b64encode(cv2.imencode('.png', cv2.cvtColor(img, cv2.COLOR_RGB2BGR))[1]).decode()
+        glitch = {str(p): render_fx.glitch_bands(p) for p in (0.3, 0.5, 0.7)}
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=CHROME, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+            page = browser.new_page()
+            page.goto('about:blank')
+            rendered = page.evaluate(JS, [shaders('GL_STYLE_TYPES'), url(a), url(a), W, H, glitch])
+            browser.close()
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, 'a.png')
+            cv2.imwrite(source, cv2.cvtColor(a, cv2.COLOR_RGB2BGR))
+            for style in sorted(render_effects.STYLES):
+                raw = base64.b64decode(rendered[f'style_{style}']['0.5'].split(',', 1)[1])
+                gpu = cv2.cvtColor(cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB).astype(int)
+                out = os.path.join(folder, f'{style}.png')
+                subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', source, '-vf',
+                                'format=rgb24,' + render_effects.style_filter(style, W, H) + ',format=rgb24', '-frames:v', '1', out], check=True)
+                export = cv2.cvtColor(cv2.imread(out), cv2.COLOR_BGR2RGB).astype(int)
+                diff = np.abs(gpu - export)
+                noisy = style in ('grain', 'vhs')  # random grain differs pixel by pixel, not on average
+                with self.subTest(style=style):
+                    self.assertEqual(gpu.shape, export.shape)
+                    self.assertLess(diff.mean(), 14 if noisy else 3)
+                    if not noisy:
+                        # Pixelate: FFmpeg's nearest pixel inside a block can sit one pixel off the
+                        # shader's block centre, which shows only on sharp stripes.
+                        self.assertLess((diff.max(axis=2) > 40).mean(), 0.06 if style == 'pixelate' else 0.03)
 
 
 if __name__ == '__main__':

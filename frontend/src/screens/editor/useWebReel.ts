@@ -14,7 +14,7 @@ import { Animated } from 'react-native';
 
 import { GlCompositor } from '@/src/editor/glRenderer';
 import { motionAt, motionCss, type MotionKey } from '@/src/editor/motion';
-import { fadeGain, fxAt, fxCss } from '@/src/editor/effects';
+import { effectInfo, fadeGain, fxAt, fxCss } from '@/src/editor/effects';
 import { layerCss, maskCss, NONE, transitionFrame, transitionInfo } from '@/src/editor/transitions';
 import type { TransitionType } from '@/src/editor/types';
 import type { PlayItem } from './useReelPlayback';
@@ -282,6 +282,29 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
         drewGpu = gpu.current.draw(bItem.transition, progress, aSlot.el, bSlot.el, stageWidth * scale, stageHeight * scale, fitRef.current, moves);
       }
       if (drewGpu) gpu.current.canvas.style.filter = (progress < 0.5 ? list[aIndex].look : bItem.look) || 'none';
+    }
+    // A clip style (Effects → Styles): draw the clip on screen through its shader.
+    const styleItem = !drewGpu ? list[aIndex] : null;
+    const style = styleItem ? effectInfo(styleItem.effect?.id)?.style : undefined;
+    if (styleItem && style && gpu.current?.ready && bIndex < 0) {
+      const slot = slots.current.find((entry) => entry.index === aIndex);
+      const scale = Math.min(2, window.devicePixelRatio || 1);
+      const { width: stageWidth, height: stageHeight } = size.current;
+      if (slot && slot.el.readyState >= 2) {
+        const local = t - styleItem.start;
+        const move = motionAt(styleItem.motion, local / Math.max(0.01, styleItem.duration));
+        try {
+          drewGpu = gpu.current.draw(`style_${style}`, local, slot.el, slot.el, stageWidth * scale, stageHeight * scale, fitRef.current, [move, move]);
+        } catch {
+          drewGpu = false; // a shader that does not compile on this device: show the plain clip
+        }
+        if (drewGpu) {
+          gpu.current.canvas.style.filter = styleItem.look || 'none';
+          gpu.current.canvas.style.opacity = String(clamp(styleItem.opacity ?? 1, 0, 1) * fadeGain(styleItem.fades, local, styleItem.duration));
+        }
+      }
+    } else if (gpu.current) {
+      gpu.current.canvas.style.opacity = '1';
     }
     if (gpu.current) gpu.current.canvas.style.display = drewGpu ? 'block' : 'none';
     const nowActive = bIndex >= 0 && progress >= 0.5 ? bIndex : aIndex;

@@ -114,3 +114,41 @@ def fx_filter(effect: Any, clip_seconds: float, fps: int, width: int, commands_f
     if use_blur:
         chain.append("gblur@fx=sigma=0")
     return ",".join(chain)
+
+
+# ---------------- Styles (per-pixel looks on the whole clip) ----------------
+# The preview draws the same pictures with the GPU shaders in frontend/src/editor/glTransitions.ts
+# (STYLE_BODIES); tests/test_fx_parity.py compares them.
+STYLES = {"rgb_split", "mirror", "mirror_v", "kaleido", "pixelate", "grain", "vhs"}
+
+
+def style_of(effect: Any) -> Optional[str]:
+    effect = clean(effect)
+    style = EFFECTS[effect["id"]].get("style") if effect else None
+    return style if style in STYLES else None
+
+
+def style_filter(style: Optional[str], width: int, height: int) -> str:
+    """Filtergraph text for a style at width x height (one input, one output), or ''."""
+    half_w, half_h = width // 2, height // 2
+    if style == "rgb_split":
+        k = max(1, round(0.012 * width))
+        return f"rgbashift=rh=-{k}:bh={k}:edge=smear"
+    if style == "mirror":
+        return (f"split[sa][sb];[sa]crop={half_w}:{height}:0:0[sl];[sb]crop={half_w}:{height}:0:0,hflip[sr];"
+                f"[sl][sr]hstack,scale={width}:{height}")
+    if style == "mirror_v":
+        return (f"split[sa][sb];[sa]crop={width}:{half_h}:0:0[st];[sb]crop={width}:{half_h}:0:0,vflip[sd];"
+                f"[st][sd]vstack,scale={width}:{height}")
+    if style == "kaleido":
+        return (f"crop={half_w}:{half_h}:0:0,split[ka][kb];[kb]hflip[kc];[ka][kc]hstack,split[kd][ke];[ke]vflip[kf];"
+                f"[kd][kf]vstack,scale={width}:{height}")
+    if style == "pixelate":
+        rows = max(1, int(48 * height / width + 0.5))
+        return f"scale=48:{rows}:flags=neighbor,scale={width}:{height}:flags=neighbor"
+    if style == "grain":
+        return "noise=alls=18:allf=t+u"
+    if style == "vhs":
+        k = max(1, round(0.006 * width))
+        return f"rgbashift=rh=-{k}:bh={k}:edge=smear,drawgrid=w=iw:h=4:t=1:c=black@0.25,noise=alls=8:allf=t+u"
+    return ""
