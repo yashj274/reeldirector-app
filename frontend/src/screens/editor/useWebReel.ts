@@ -39,6 +39,8 @@ export type WebPlayItem = PlayItem & {
   grade?: number[];
   /** Adjust → HSL: 24 values, or null when unchanged. */
   hsl?: number[] | null;
+  /** Adjust → colour wheels: 6 values, or null when unchanged. */
+  wheels?: number[] | null;
 };
 
 type Slot = {
@@ -290,7 +292,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
     // A clip style (Effects → Styles): draw the clip on screen through its shader.
     const styleItem = !drewGpu ? list[aIndex] : null;
     const style = styleItem ? effectInfo(styleItem.effect?.id)?.style : undefined;
-    const graded = !!styleItem?.grade?.some((value) => value !== 0) || !!styleItem?.hsl;
+    const graded = !!styleItem?.grade?.some((value) => value !== 0) || !!styleItem?.hsl || !!styleItem?.wheels;
     if (styleItem && (style || graded) && gpu.current?.ready && bIndex < 0) {
       const slot = slots.current.find((entry) => entry.index === aIndex);
       const scale = Math.min(2, window.devicePixelRatio || 1);
@@ -300,7 +302,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
         const move = motionAt(styleItem.motion, local / Math.max(0.01, styleItem.duration));
         try {
           drewGpu = gpu.current.draw(`style_${style || 'none'}`, local, slot.el, slot.el, stageWidth * scale, stageHeight * scale, fitRef.current,
-            [move, move], styleItem.grade, styleItem.hsl || undefined);
+            [move, move], styleItem.grade, styleItem.hsl || undefined, styleItem.wheels || undefined);
         } catch {
           drewGpu = false; // a shader that does not compile on this device: show the plain clip
         }

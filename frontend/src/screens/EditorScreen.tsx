@@ -20,7 +20,7 @@ import { initialEstimate } from '@/src/editor/exportEstimate';
 import { EDITOR_FONT_ASSETS, loadLazyFonts } from '@/src/editor/fontAssets';
 import { expoFontFamily, getFont } from '@/src/editor/fonts';
 import { TITLE_LAYOUTS } from '@/src/editor/textStyles';
-import { gradeValues, hslValues } from '@/src/editor/looks';
+import { gradeValues, hslValues, wheelValues } from '@/src/editor/looks';
 import { ANIMATION_SECONDS } from '@/src/editor/textAnim';
 import { addSoundEffect, whooshEveryTransition } from '@/src/editor/sfx';
 import { beatAlignedOutPoints, cutTimes, snapTime } from '@/src/editor/snap';
@@ -160,7 +160,7 @@ export default function EditorScreen() {
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
-    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(item.motion, item.effect, item.duration), fades: effectFades(item.effect, item.duration), effect: item.effect, grade: gradeValues(item.adjust), hsl: hslValues(item.adjust?.hsl), opacity: item.opacity ?? 1 };
+    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(item.motion, item.effect, item.duration), fades: effectFades(item.effect, item.duration), effect: item.effect, grade: gradeValues(item.adjust), hsl: hslValues(item.adjust?.hsl), wheels: wheelValues(item.adjust?.wheels), opacity: item.opacity ?? 1 };
   }), [main, clipFor, doc, previewUri]);
 
   const refreshMedia = useCallback(() => {

@@ -12,7 +12,7 @@ import { CLIP_FILTERS, LOOKS, presetCss } from '@/src/editor/looks';
 import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/editor/textAnim';
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
 import { TEXT_LOOKS, TEXT_STYLES, TITLE_LAYOUTS } from '@/src/editor/textStyles';
-import { HSL_COLORS, type HslColor } from '@/src/editor/looks';
+import { HSL_COLORS, WHEELS, type HslColor } from '@/src/editor/looks';
 import { sharedCompositor } from '@/src/editor/glRenderer';
 import { SOUND_EFFECTS } from '@/src/editor/sfx';
 import { MAX_SCALE, MOTION_PRESETS, motionAt, panLimit, presetFor, removeKeyAt, setKeyAt, type MotionKey } from '@/src/editor/motion';
@@ -138,7 +138,7 @@ function FilterSwatches({ options, selected, intensity, frame, onSelect, onInten
 }
 
 // Adjust sliders like Edits: centre = no change. Fade only goes one way.
-const ADJUST_SLIDERS: [Exclude<keyof Adjust, 'hsl'>, string, boolean][] = [
+const ADJUST_SLIDERS: [Exclude<keyof Adjust, 'hsl' | 'wheels'>, string, boolean][] = [
   ['contrast', 'Contrast', true], ['saturation', 'Saturation', true], ['warmth', 'Warmth', true], ['tint', 'Tint', true],
   ['highlights', 'Highlights', true], ['shadows', 'Shadows', true], ['fade', 'Fade', false], ['vignette', 'Vignette', false],
   ['sharpen', 'Sharpen', false],
@@ -148,14 +148,37 @@ export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, o
   item: VideoItem; frame: any; onFilter: (id: string) => void; onIntensity: (value: number) => void; onBrightness: (value: number) => void;
   onAdjust: (adjust: Adjust) => void; onStart: () => void; onRetake: () => void; retaking: boolean; preview: 'full' | 'approximate';
 }) {
-  const [tab, setTab] = useState<'filters' | 'adjust' | 'hsl'>('filters');
+  const [tab, setTab] = useState<'filters' | 'adjust' | 'hsl' | 'wheels'>('filters');
   const [hslColor, setHslColor] = useState<HslColor>('red');
   const adjust = item.adjust || {};
-  const changed = !!item.brightness || Object.entries(adjust).some(([key, value]) => key !== 'hsl' && Boolean(value));
+  const changed = !!item.brightness || Object.entries(adjust).some(([key, value]) => key !== 'hsl' && key !== 'wheels' && Boolean(value));
   return (
     <>
-      <PanelTabs tabs={[['filters', 'Filters'], ['adjust', 'Adjust'], ['hsl', 'HSL']]} value={tab} onChange={setTab} />
-      {tab === 'hsl' ? (
+      <PanelTabs tabs={[['filters', 'Filters'], ['adjust', 'Adjust'], ['hsl', 'HSL'], ['wheels', 'Wheels']]} value={tab} onChange={setTab} />
+      {tab === 'wheels' ? (
+        <>
+          {WHEELS.map((name) => {
+            const [hue, amount] = adjust.wheels?.[name] || [210, 0];
+            const set = (next: [number, number]) => {
+              const wheels = { ...(adjust.wheels || {}), [name]: next };
+              if (!next[1]) delete wheels[name];
+              onAdjust({ ...adjust, wheels: Object.keys(wheels).length ? wheels : undefined });
+            };
+            return (
+              <View key={name} style={styles.wheelRow}>
+                <View style={styles.wheelHead}>
+                  <View style={[styles.wheelDot, { backgroundColor: `hsl(${Math.round(hue)}, 85%, 55%)`, opacity: 0.35 + 0.65 * (amount / 100) }]} />
+                  <Text style={styles.fontName}>{name[0].toUpperCase() + name.slice(1)}</Text>
+                </View>
+                <LevelSlider label={`${name} colour`} step={1} value={Math.round((hue / 360) * 100)}
+                  format={() => `${Math.round(hue)}°`} onStart={onStart} onChange={(v) => set([Math.round((v / 100) * 360), amount || 30])} />
+                <LevelSlider label={`${name} amount`} step={2} value={Math.round(amount)} onStart={onStart} onChange={(v) => set([hue, Math.round(v)])} />
+              </View>
+            );
+          })}
+          <Hint>Colour the shadows, midtones and highlights separately, like a colourist (e.g. teal shadows, warm highlights).</Hint>
+        </>
+      ) : tab === 'hsl' ? (
         <>
           <View style={styles.hslDots}>
             {HSL_COLORS.map((color) => {
@@ -874,6 +897,9 @@ const styles = StyleSheet.create({
   effectThumb: { width: '100%', aspectRatio: 3 / 4, borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black, alignItems: 'center', justifyContent: 'center' },
   effectNone: { backgroundColor: theme.color.surface3 },
   lookTile: { backgroundColor: theme.color.surface3 },
+  wheelRow: { gap: theme.space.xs, marginBottom: theme.space.md },
+  wheelHead: { flexDirection: 'row', alignItems: 'center', gap: theme.space.sm },
+  wheelDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: theme.color.borderStrong },
   hslDots: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: theme.space.sm },
   hslDot: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderColor: theme.color.transparent, alignItems: 'center', justifyContent: 'center' },
   hslDotOn: { borderColor: theme.color.white, transform: [{ scale: 1.12 }] },

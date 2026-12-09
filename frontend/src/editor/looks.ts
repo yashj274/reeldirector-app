@@ -236,3 +236,19 @@ export function hslValues(hsl?: HslAdjust) {
   }
   return any ? out : null;
 }
+
+/** Adjust → colour wheels: shadows / midtones / highlights, each [hue 0 – 360, amount 0 – 100]. */
+export const WHEELS = ['shadows', 'midtones', 'highlights'] as const;
+export type WheelsAdjust = Partial<Record<typeof WHEELS[number], [number, number]>>;
+export function wheelValues(wheels?: WheelsAdjust) {
+  const out: number[] = [];
+  let any = false;
+  for (const name of WHEELS) {
+    const [hue, amount] = wheels?.[name] || [0, 0];
+    const h = Number.isFinite(Number(hue)) ? ((Number(hue) % 360) + 360) % 360 / 360 : 0;
+    const a = Number.isFinite(Number(amount)) ? Math.max(0, Math.min(100, Number(amount))) / 100 : 0;
+    if (a) any = true;
+    out.push(h, a);
+  }
+  return any ? out : null;
+}
