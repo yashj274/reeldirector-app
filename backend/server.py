@@ -34,6 +34,7 @@ import reference_seed
 import analytics
 import alerts
 import telegram_bot
+import render_effects
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -192,6 +193,7 @@ class SegmentIn(BaseModel):
     adjust: Optional[Dict[str, float]] = None  # Adjust sliders: contrast, saturation, warmth, fade
     fade_in: float = 0.0   # clip effect: seconds fading up from black at the start
     fade_out: float = 0.0  # clip effect: seconds fading to black at the end
+    effect: Optional[Dict[str, Any]] = None  # clip effect {id, duration}: blur / flash / B&W / spin
 
 
 class TextItemIn(BaseModel):
@@ -843,7 +845,8 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           stabilization: Optional[Dict[str, Any]] = None,
                           motion: Optional[List[Dict[str, Any]]] = None, smooth_slow_motion: bool = False,
                           opacity: float = 1.0, adjust: Optional[Dict[str, Any]] = None,
-                          fade_in: float = 0.0, fade_out: float = 0.0) -> None:
+                          fade_in: float = 0.0, fade_out: float = 0.0,
+                          effect: Optional[Dict[str, Any]] = None) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
@@ -907,6 +910,11 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
     exposure = max(-0.5, min(0.5, float(brightness or 0)))
     if abs(exposure) >= 0.01:
         video_filter = video_filter.replace(",format=yuv420p", f",format=rgb24,{render_filters.brightness(1 + exposure)},format=yuv420p")
+    if clip_seconds and render_effects.has_fx(render_effects.clean(effect)):
+        # Per-frame blur / flash / black & white / spin, after the move and the colour looks
+        # (the preview applies the clip's look first, then the effect).
+        fx = render_effects.fx_filter(effect, clip_seconds, fps, width, output_file.with_suffix(".fx.txt"))
+        video_filter = video_filter.replace(",format=yuv420p", f",{fx},format=yuv420p")
     alpha = max(0.0, min(1.0, float(opacity)))
     if alpha < 0.995:  # the preview shows a see-through clip over black
         video_filter = video_filter.replace(",format=yuv420p", f",format=rgb24,{render_filters.brightness(alpha)},format=yuv420p")
@@ -4197,6 +4205,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "adjust": {k: segment.adjust.get(k) for k in render_filters.ADJUST_KEYS} if isinstance(segment.adjust, dict) else None,
                 "fade_in": max(0.0, min(2.0, float(segment.fade_in))) if math.isfinite(float(segment.fade_in)) else 0.0,
                 "fade_out": max(0.0, min(2.0, float(segment.fade_out))) if math.isfinite(float(segment.fade_out)) else 0.0,
+                "effect": render_effects.clean(segment.effect),
                 # Legacy per-shot captions (only used without text_items) start at the segment's start.
                 "caption_offset": 0.0, "caption": None,
             })
@@ -4463,7 +4472,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     stabilization=plan["clip"].get("stabilization") if plan["clip"].get("stabilized") else None,
                     motion=plan.get("motion"), smooth_slow_motion=bool(plan.get("smooth_slow_motion")),
                     opacity=plan.get("opacity", 1.0), adjust=plan.get("adjust"),
-                    fade_in=plan.get("fade_in", 0.0), fade_out=plan.get("fade_out", 0.0),
+                    fade_in=plan.get("fade_in", 0.0), fade_out=plan.get("fade_out", 0.0), effect=plan.get("effect"),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

@@ -18,7 +18,7 @@ import {
   layerCss, maskCss, MAX_TRANSITION, MIN_TRANSITION, normalizeTransition, TRANSITION_CATEGORIES, TRANSITION_LIBRARY, transitionFrame, transitionInfo, TRENDING,
   type LayerFx, type TransitionCategory,
 } from '@/src/editor/transitions';
-import { EFFECTS, EFFECT_CATEGORIES, EFFECT_MAX_SECONDS, EFFECT_MIN_SECONDS, effectInfo, effectPreview, effectSeconds, type ClipEffect, type EffectCategory } from '@/src/editor/effects';
+import { EFFECTS, EFFECT_CATEGORIES, EFFECT_MAX_SECONDS, EFFECT_MIN_SECONDS, effectInfo, effectPreview, effectSeconds, fxCss, type ClipEffect, type EffectCategory } from '@/src/editor/effects';
 import type { Adjust, AudioItem, EditMeta, EditProject, ImageItem, TextItem, Transition, TransitionType, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { ActionButton, ChoiceRow, ErrorText, Hint, LevelSlider, SectionLabel, Swatch } from './controls';
@@ -576,7 +576,10 @@ export function EffectsTool({ item, frame, onChange, onStart }: {
               style={[styles.clipEffectTile, on && styles.tileOn]} accessibilityRole="button" accessibilityLabel={effect.label} accessibilityState={{ selected: on }}>
               <View style={styles.effectThumb}>
                 {frame ? (
-                  <Image source={frame} contentFit="cover" style={[StyleSheet.absoluteFill, { transform: [{ scale: look.scale }], opacity: look.gain }]} />
+                  <Image source={frame} contentFit="cover" style={[StyleSheet.absoluteFill, {
+                    transform: [{ rotate: `${look.fx.rotate}deg` }, { scale: look.scale }, { translateX: `${-look.x * 100}%` as any }, { translateY: `${-look.y * 100}%` as any }],
+                    opacity: look.gain,
+                  }, Platform.OS === 'web' ? ({ filter: fxCss(look.fx, 110).filter || 'none' } as any) : null]} />
                 ) : <Ionicons name={effect.icon as any} size={22} color={theme.color.onSurface2} />}
               </View>
               <Text style={[styles.fontName, on && { color: theme.color.onBrandTint }]} numberOfLines={1}>{effect.label}</Text>

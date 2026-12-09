@@ -294,3 +294,15 @@ test('clip effects: zoom becomes motion keys on top of the clip keyframes, fades
   assert.equal(fadeGain({ fadeIn: 0.5, fadeOut: 0 }, 0.25, 3), 0.5);
   assert.equal(fadeGain({ fadeIn: 0, fadeOut: 1 }, 2.5, 3), 0.5);
 });
+
+test('effect looks per frame: same numbers as the export (render_effects.fx_at)', async () => {
+  const { fxAt, fxCss, effectMotion } = await import('../src/editor/effects.ts');
+  close(fxAt({ id: 'flash_in', duration: 0.5 }, 0.25, 3).bright, 2.5);
+  close(fxAt({ id: 'blur_out', duration: 1 }, 2.5, 3).blur, 1.5);
+  close(fxAt({ id: 'spin_in', duration: 0.6 }, 0.15, 3).rotate, -30 + 30 * 0.15625);
+  assert.equal(fxAt({ id: 'bw_pulse' }, 0.6, 3).gray, 1);
+  assert.deepEqual(fxAt({ id: 'zoom_in' }, 0.1, 3), { blur: 0, bright: 1, gray: 0, rotate: 0 });
+  assert.deepEqual(fxCss({ blur: 1.5, bright: 2, gray: 1, rotate: -10 }, 400), { filter: 'grayscale(1) brightness(2) blur(6px)', transform: 'rotate(-10deg)' });
+  const shake = effectMotion(undefined, { id: 'super_shake', duration: 0.6 }, 3);
+  assert.ok(shake.some((key) => key.x !== 0), 'shake moves the frame');
+});

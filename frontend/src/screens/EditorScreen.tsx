@@ -157,7 +157,7 @@ export default function EditorScreen() {
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
-    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(item.motion, item.effect, item.duration), fades: effectFades(item.effect, item.duration), opacity: item.opacity ?? 1 };
+    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(item.motion, item.effect, item.duration), fades: effectFades(item.effect, item.duration), effect: item.effect, opacity: item.opacity ?? 1 };
   }), [main, clipFor, doc, previewUri]);
 
   const refreshMedia = useCallback(() => {

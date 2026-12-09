@@ -14,7 +14,7 @@ import { Animated } from 'react-native';
 
 import { GlCompositor } from '@/src/editor/glRenderer';
 import { motionAt, motionCss, type MotionKey } from '@/src/editor/motion';
-import { fadeGain } from '@/src/editor/effects';
+import { fadeGain, fxAt, fxCss } from '@/src/editor/effects';
 import { layerCss, maskCss, NONE, transitionFrame, transitionInfo } from '@/src/editor/transitions';
 import type { TransitionType } from '@/src/editor/types';
 import type { PlayItem } from './useReelPlayback';
@@ -33,6 +33,8 @@ export type WebPlayItem = PlayItem & {
   opacity?: number;
   /** Effect fades to black at the clip's start/end, in seconds (editor/effects.ts). */
   fades?: { fadeIn: number; fadeOut: number };
+  /** The clip effect, for its per-frame blur / flash / black & white / spin. */
+  effect?: { id: string; duration?: number };
 };
 
 type Slot = {
@@ -312,8 +314,9 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
       const layer = effect ? (role === 'a' ? effect.a : effect.b) : NONE;
       const css = layerCss(layer, width, height, item.look);
       const move = motionAt(item.motion, (t - item.start) / Math.max(0.01, item.duration));
-      el.style.transform = css.transform + motionCss(move, width, height) + stabilizeCss(item, slot, width, height, fitMode);
-      el.style.filter = css.filter;
+      const fx = fxCss(fxAt(item.effect, t - item.start, item.duration), width);
+      el.style.transform = css.transform + fx.transform + motionCss(move, width, height) + stabilizeCss(item, slot, width, height, fitMode);
+      el.style.filter = [css.filter, fx.filter].filter((part) => part && part !== 'none').join(' ') || 'none';
       el.style.opacity = String(Number(css.opacity) * clamp(item.opacity ?? 1, 0, 1) * fadeGain(item.fades, t - item.start, item.duration));
       el.style.clipPath = role === 'b' && effect ? maskCss(effect.mask, width, height) : 'none';
 

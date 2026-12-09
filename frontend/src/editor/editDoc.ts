@@ -3,7 +3,7 @@
 import { animationIn, animationOut } from './textAnim.ts';
 import { textEffect } from './textEffects.ts';
 import { cleanMotion } from './motion.ts';
-import { effectFades, effectMotion } from './effects.ts';
+import { effectFades, effectMotion, effectSeconds, hasFx } from './effects.ts';
 import { jointOverlap, normalizeTransition, transitionPayload } from './transitions.ts';
 import type {
   AudioItem, EditMeta, EditProject, ImageItem, TextItem, Track, TrackItem, TrackKind, Transition, VideoItem,
@@ -531,6 +531,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     ...(cleanMotion(effectMotion(item.motion, item.effect, item.duration)) ? { motion: cleanMotion(effectMotion(item.motion, item.effect, item.duration)) } : {}),
     ...(effectFades(item.effect, item.duration).fadeIn ? { fade_in: effectFades(item.effect, item.duration).fadeIn } : {}),
     ...(effectFades(item.effect, item.duration).fadeOut ? { fade_out: effectFades(item.effect, item.duration).fadeOut } : {}),
+    ...(hasFx(item.effect) ? { effect: { id: item.effect!.id, duration: effectSeconds(item.effect, item.duration) } } : {}),
     ...(item.smoothSlowMo && item.speed < 1 ? { smooth_slow_motion: true } : {}),
     ...((item.opacity ?? 1) < 1 ? { opacity: round(clamp(item.opacity ?? 1, 0, 1), 2) } : {}),
     ...(item.adjust && Object.values(item.adjust).some(Boolean) ? { adjust: item.adjust } : {}),
