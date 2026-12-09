@@ -65,6 +65,7 @@ Handheld, B&W pulse, Light pulse, Blur pulse. One data source: `tools/effect_pre
 `effects.ts fxAt` (preview CSS) and `backend/render_effects.py` (sendcmd on rotate /
 colorchannelmixer / gblur, constant frame size).
 ✅ Styles tab (PR #72): RGB split, Mirror, Mirror vertical, Kaleidoscope, Pixelate, Film grain, VHS.
+✅ Glitch + Film burn styles (PR #83) → 15 styles.
 Preview: GPU shaders (`STYLE_BODIES` in glTransitions.ts) drawn by the web engine over the active
 clip; export: FFmpeg filters (`render_effects.style_filter`); `test_fx_parity` renders both and
 compares. 31 effects in total.

@@ -120,7 +120,7 @@ def fx_filter(effect: Any, clip_seconds: float, fps: int, width: int, commands_f
 # The preview draws the same pictures with the GPU shaders in frontend/src/editor/glTransitions.ts
 # (STYLE_BODIES); tests/test_fx_parity.py compares them.
 STYLES = {"rgb_split", "mirror", "mirror_v", "kaleido", "pixelate", "grain", "vhs",
-          "prism", "light_leak", "noir", "duotone", "posterize", "invert"}
+          "prism", "light_leak", "noir", "duotone", "posterize", "invert", "glitch", "film_burn"}
 
 
 def style_of(effect: Any) -> Optional[str]:
@@ -132,18 +132,25 @@ def style_of(effect: Any) -> Optional[str]:
 LUMA = "0.2126:0.7152:0.0722"
 
 
-def _light_leak_image(width: int, height: int, path: Path) -> None:
-    """The shader's glow: orange * (1 - smoothstep(0, 0.85, d)) * 0.85 from the top-right corner."""
+GLOWS = {  # style: (centre uv, radius, strength, colour) — the shaders' numbers
+    "light_leak": ((1.0, 0.0), 0.85, 0.85, (1.0, 0.55, 0.2)),
+    "film_burn": ((0.0, 0.75), 0.8, 0.95, (1.0, 0.35, 0.08)),
+}
+
+
+def _light_leak_image(width: int, height: int, path: Path, style: str = "light_leak") -> None:
+    """The shader's glow: colour * (1 - smoothstep(0, radius, d)) * strength around a centre."""
     import cv2
     import numpy as np
+    (cx, cy), radius, strength, colour = GLOWS[style]
     asp = width / height
     ys, xs = np.mgrid[0:height, 0:width]
-    u = ((xs + 0.5) / width - 1.0) * asp
-    v = (ys + 0.5) / height
+    u = ((xs + 0.5) / width - cx) * asp
+    v = (ys + 0.5) / height - cy
     d = np.sqrt(u * u + v * v) / math.hypot(asp, 1.0)
-    t = np.clip(d / 0.85, 0, 1)
-    g = (1 - t * t * (3 - 2 * t)) * 0.85
-    rgb = np.stack([g * 1.0, g * 0.55, g * 0.2], axis=-1)
+    t = np.clip(d / radius, 0, 1)
+    g = (1 - t * t * (3 - 2 * t)) * strength
+    rgb = np.stack([g * colour[0], g * colour[1], g * colour[2]], axis=-1)
     cv2.imwrite(str(path), cv2.cvtColor(np.round(rgb * 255).astype(np.uint8), cv2.COLOR_RGB2BGR))
 
 
@@ -177,10 +184,10 @@ def style_filter(style: Optional[str], width: int, height: int, work: Optional[P
                 f"[pb]lutrgb=r=0:b=0[pg];"
                 f"[pc]lutrgb=r=0:g=0,scale={small_w}:{small_h},pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black[pbl];"
                 f"[pr][pg]blend=all_mode=addition[prg];[prg][pbl]blend=all_mode=addition")
-    if style == "light_leak":
-        path = (work or Path("/tmp")) / f"leak_{width}x{height}.png"
+    if style in GLOWS:
+        path = (work or Path("/tmp")) / f"{style}_{width}x{height}.png"
         if not path.exists():
-            _light_leak_image(width, height, path)
+            _light_leak_image(width, height, path, style)
         escaped = str(path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
         return f"format=rgb24[lm];movie='{escaped}',format=rgb24[lg];[lm][lg]blend=all_mode=screen"
     if style == "noir":
@@ -196,6 +203,19 @@ def style_filter(style: Optional[str], width: int, height: int, work: Optional[P
         return f"format=rgb24,lutrgb=r='{curve}':g='{curve}':b='{curve}'"
     if style == "invert":
         return "negate"
+    if style == "glitch":
+        k = max(1, round(0.015 * width))
+        chain = [f"format=rgb24,rgbashift=rh=-{k}:bh={k}:edge=smear,split=3[g0][g1][g2]"]
+        last = "g0"
+        for index, (top, bottom, shift) in enumerate(((0.30, 0.36, 0.06), (0.62, 0.66, -0.04))):
+            y0 = math.floor(top * height - 0.5) + 1
+            rows = math.ceil(bottom * height - 0.5) - y0
+            offset = round(abs(shift) * width)
+            crop_x, at_x = (offset, 0) if shift > 0 else (0, offset)
+            chain.append(f"[g{index + 1}]crop={width - offset}:{rows}:{crop_x}:{y0}[t{index}];"
+                         f"[{last}][t{index}]overlay={at_x}:{y0}:format=gbrp[o{index}]")
+            last = f"o{index}"
+        return ";".join(chain).rsplit(f"[{last}]", 1)[0] + ",format=rgb24"
     if style == "vhs":
         k = max(1, round(0.006 * width))
         return f"rgbashift=rh=-{k}:bh={k}:edge=smear,drawgrid=w=iw:h=4:t=1:c=black@0.25,noise=alls=8:allf=t+u"

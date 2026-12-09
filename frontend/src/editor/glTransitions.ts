@@ -15,7 +15,7 @@ export type GlTransitionType =
   | 'split' | 'feather' | 'clock' | 'diamond'
   // Clip styles (Effects → Styles): one clip, the whole clip; `p` = seconds into the clip.
   | 'style_none' | 'style_rgb_split' | 'style_mirror' | 'style_mirror_v' | 'style_kaleido' | 'style_pixelate' | 'style_grain' | 'style_vhs'
-  | 'style_prism' | 'style_light_leak' | 'style_noir' | 'style_duotone' | 'style_posterize' | 'style_invert';
+  | 'style_prism' | 'style_light_leak' | 'style_noir' | 'style_duotone' | 'style_posterize' | 'style_invert' | 'style_glitch' | 'style_film_burn';
 
 export const GLITCH_BANDS = 20;
 export const GLITCH_STEPS = 14;
@@ -176,6 +176,17 @@ const STYLE_BODIES = {
     col = mix(vec3(0.16, 0.08, 0.45), vec3(1.0, 0.62, 0.32), l);`,
   style_posterize: `col = floor(A(vUv) * 3.999) / 3.0;`,
   style_invert: `col = 1.0 - A(vUv);`,
+  // Two torn bands slid sideways over an RGB split (export: rgbashift, then the bands cropped and overlaid).
+  style_glitch: `
+    float s = 0.0;
+    if (vUv.y > 0.30 && vUv.y < 0.36) s = 0.06; else if (vUv.y > 0.62 && vUv.y < 0.66) s = -0.04;
+    vec2 q = vec2(clamp(vUv.x + s, 0.0, 1.0), vUv.y); float k = 0.015;
+    col = vec3(A(clamp(q + vec2(k, 0.0), 0.0, 1.0)).r, A(q).g, A(clamp(q - vec2(k, 0.0), 0.0, 1.0)).b);`,
+  // A red-orange burn from the left edge, screened over the clip (export: the same image, blend=screen).
+  style_film_burn: `
+    float d = length((vUv - vec2(0.0, 0.75)) * vec2(asp, 1.0)) / length(vec2(asp, 1.0));
+    float g = 1.0 - smoothstep(0.0, 0.8, d);
+    col = screen(A(vUv), vec3(1.0, 0.35, 0.08) * g * 0.95);`,
   style_vhs: `${GRAIN}
     float k = 0.006;
     col = vec3(A(clamp(vUv + vec2(k, 0.0), 0.0, 1.0)).r, A(vUv).g, A(clamp(vUv - vec2(k, 0.0), 0.0, 1.0)).b);
