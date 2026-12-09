@@ -12,6 +12,7 @@ import { CLIP_FILTERS, LOOKS, presetCss } from '@/src/editor/looks';
 import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/editor/textAnim';
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
 import { TEXT_LOOKS, TEXT_STYLES, TITLE_LAYOUTS } from '@/src/editor/textStyles';
+import { HSL_COLORS, type HslColor } from '@/src/editor/looks';
 import { sharedCompositor } from '@/src/editor/glRenderer';
 import { SOUND_EFFECTS } from '@/src/editor/sfx';
 import { MAX_SCALE, MOTION_PRESETS, motionAt, panLimit, presetFor, removeKeyAt, setKeyAt, type MotionKey } from '@/src/editor/motion';
@@ -137,7 +138,7 @@ function FilterSwatches({ options, selected, intensity, frame, onSelect, onInten
 }
 
 // Adjust sliders like Edits: centre = no change. Fade only goes one way.
-const ADJUST_SLIDERS: [keyof Adjust & string, string, boolean][] = [
+const ADJUST_SLIDERS: [Exclude<keyof Adjust, 'hsl'>, string, boolean][] = [
   ['contrast', 'Contrast', true], ['saturation', 'Saturation', true], ['warmth', 'Warmth', true], ['tint', 'Tint', true],
   ['highlights', 'Highlights', true], ['shadows', 'Shadows', true], ['fade', 'Fade', false], ['vignette', 'Vignette', false],
   ['sharpen', 'Sharpen', false],
@@ -147,13 +148,47 @@ export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, o
   item: VideoItem; frame: any; onFilter: (id: string) => void; onIntensity: (value: number) => void; onBrightness: (value: number) => void;
   onAdjust: (adjust: Adjust) => void; onStart: () => void; onRetake: () => void; retaking: boolean; preview: 'full' | 'approximate';
 }) {
-  const [tab, setTab] = useState<'filters' | 'adjust'>('filters');
+  const [tab, setTab] = useState<'filters' | 'adjust' | 'hsl'>('filters');
+  const [hslColor, setHslColor] = useState<HslColor>('red');
   const adjust = item.adjust || {};
-  const changed = !!item.brightness || Object.values(adjust).some(Boolean);
+  const changed = !!item.brightness || Object.entries(adjust).some(([key, value]) => key !== 'hsl' && Boolean(value));
   return (
     <>
-      <PanelTabs tabs={[['filters', 'Filters'], ['adjust', 'Adjust']]} value={tab} onChange={setTab} />
-      {tab === 'filters' ? (
+      <PanelTabs tabs={[['filters', 'Filters'], ['adjust', 'Adjust'], ['hsl', 'HSL']]} value={tab} onChange={setTab} />
+      {tab === 'hsl' ? (
+        <>
+          <View style={styles.hslDots}>
+            {HSL_COLORS.map((color) => {
+              const on = color === hslColor;
+              const changed = (adjust.hsl?.[color] || []).some(Boolean);
+              return (
+                <Pressable key={color} onPress={() => setHslColor(color)} accessibilityRole="button" accessibilityLabel={`${color} colours`}
+                  accessibilityState={{ selected: on }} style={[styles.hslDot, { backgroundColor: theme.hslSwatch[color] }, on && styles.hslDotOn]}>
+                  {changed ? <View style={styles.hslChanged} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+          {(['Hue', 'Saturation', 'Lightness'] as const).map((label, index) => {
+            const entry = adjust.hsl?.[hslColor] || [0, 0, 0];
+            return (
+              <View key={label}>
+                <SectionLabel>{label}</SectionLabel>
+                <LevelSlider label={`${hslColor} ${label}`} step={2} value={Math.round(((entry[index] || 0) + 100) / 2)}
+                  format={(v) => `${Math.round(v * 2 - 100)}`} onStart={onStart}
+                  onChange={(v) => {
+                    const next = [...entry] as [number, number, number];
+                    next[index] = Math.round(v * 2 - 100);
+                    const hsl = { ...(adjust.hsl || {}), [hslColor]: next };
+                    if (!next.some(Boolean)) delete hsl[hslColor];
+                    onAdjust({ ...adjust, hsl: Object.keys(hsl).length ? hsl : undefined });
+                  }} />
+              </View>
+            );
+          })}
+          <Hint>Change one colour only, like making skies bluer or greens softer.</Hint>
+        </>
+      ) : tab === 'filters' ? (
         <FilterSwatches options={CLIP_FILTERS} selected={item.filter?.presetId || 'original'} intensity={item.filter?.intensity ?? 1}
           frame={frame} onSelect={onFilter} onIntensity={onIntensity} onStart={onStart} grid />
       ) : (
@@ -839,6 +874,10 @@ const styles = StyleSheet.create({
   effectThumb: { width: '100%', aspectRatio: 3 / 4, borderRadius: theme.radius.sm, overflow: 'hidden', backgroundColor: theme.color.black, alignItems: 'center', justifyContent: 'center' },
   effectNone: { backgroundColor: theme.color.surface3 },
   lookTile: { backgroundColor: theme.color.surface3 },
+  hslDots: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: theme.space.sm },
+  hslDot: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderColor: theme.color.transparent, alignItems: 'center', justifyContent: 'center' },
+  hslDotOn: { borderColor: theme.color.white, transform: [{ scale: 1.12 }] },
+  hslChanged: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.color.white },
   titleGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: theme.space.sm },
   titleTile: {
     width: '48.5%', height: 78, borderRadius: theme.radius.md, backgroundColor: theme.color.surface3, alignItems: 'center',

@@ -1,5 +1,6 @@
 """Apply the web preview's CSS filter operations in RGB when exporting."""
 import math
+from pathlib import Path
 import re
 
 # These values mirror FILTERS in the editor; a regression test checks them together.
@@ -222,10 +223,13 @@ def vignette_mask(width, height, amount):
 def grade_filter(adjust, width, height, mask_path):
     """Filtergraph text (one input, one output) for the GPU-drawn Adjust sliders, or ''."""
     tint, highlights, shadows, vignette, sharpen = grade_values(adjust)
+    hsl = hsl_values(adjust.get('hsl') if isinstance(adjust, dict) else None)
     parts = []
     if sharpen > 0:
         # Before the colour work, as the preview sharpens the clip it samples.
         parts.append(f"unsharp=lx=3:ly=3:la={sharpen * 1.5:.4f}:cx=3:cy=3:ca={sharpen * 1.5:.4f}")
+    if hsl:  # first in grade(), like the shader
+        parts += ['format=rgb24', hsl_lut(hsl, Path(mask_path).with_suffix('.hsl.cube'))]
     if tint:
         parts += ['format=rgb24', f"colorchannelmixer=rr={1 + 0.08 * tint:.5f}:gg={1 - 0.12 * tint:.5f}:bb={1 + 0.08 * tint:.5f}"]
     if highlights or shadows:
@@ -240,3 +244,68 @@ def grade_filter(adjust, width, height, mask_path):
         chain = (chain + ',' if chain else '') + (
             f"format=rgb24[gm];movie='{path}',format=rgb24[gv];[gm][gv]blend=all_mode=multiply")
     return chain
+
+
+# ---------------- Adjust → HSL (per-colour hue / saturation / lightness) ----------------
+# Twin of hslAdjust() in glTransitions.ts, baked into a 3D LUT for FFmpeg's lut3d.
+HSL_COLORS = ('red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta')
+HSL_CENTRES = (0, 30, 60, 120, 180, 225, 270, 315)
+
+
+def hsl_values(hsl):
+    """24 numbers (-1 – 1) in the shader's order, or None when nothing changes."""
+    if not isinstance(hsl, dict):
+        return None
+    out = []
+    for color in HSL_COLORS:
+        entry = hsl.get(color) if isinstance(hsl.get(color), (list, tuple)) else [0, 0, 0]
+        for k in range(3):
+            try:
+                n = float(entry[k]) if k < len(entry) else 0.0
+            except (TypeError, ValueError):
+                n = 0.0
+            out.append(max(-100.0, min(100.0, n)) / 100 if n == n else 0.0)
+    return out if any(out) else None
+
+
+def hsl_apply(rgb, values):
+    """rgb: float array (..., 3) in 0-1. The shader's maths, vectorised."""
+    import numpy as np
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    mx, mn = np.maximum(r, np.maximum(g, b)), np.minimum(r, np.minimum(g, b))
+    l = (mx + mn) / 2
+    d = mx - mn
+    grey = d < 1e-5
+    safe = np.where(grey, 1, d)
+    s = np.where(l > 0.5, d / np.where(grey, 1, 2 - mx - mn), d / np.where(grey, 1, mx + mn))
+    h = np.where(mx == r, (g - b) / safe + np.where(g < b, 6, 0), np.where(mx == g, (b - r) / safe + 2, (r - g) / safe + 4)) / 6
+    h, s = np.where(grey, 0, h), np.where(grey, 0, s)
+    dh = np.zeros_like(h); ds = np.zeros_like(h); dl = np.zeros_like(h)
+    for i, centre in enumerate(HSL_CENTRES):
+        dist = np.abs(np.mod(h * 360 - centre + 540, 360) - 180)
+        w = np.clip(1 - dist / 45, 0, 1)
+        dh += w * values[i * 3]; ds += w * values[i * 3 + 1]; dl += w * values[i * 3 + 2]
+    h2 = np.mod(h + dh * 30 / 360, 1)
+    s2 = np.clip(s * (1 + ds), 0, 1)
+    l2 = np.clip(l + dl * 0.25 * s, 0, 1)
+    q = np.where(l2 < 0.5, l2 * (1 + s2), l2 + s2 - l2 * s2)
+    p = 2 * l2 - q
+
+    def channel(t):
+        t = np.mod(t, 1)
+        return np.where(t < 1 / 6, p + (q - p) * 6 * t, np.where(t < 0.5, q, np.where(t < 2 / 3, p + (q - p) * (2 / 3 - t) * 6, p)))
+    out = np.stack([channel(h2 + 1 / 3), channel(h2), channel(h2 - 1 / 3)], axis=-1)
+    out = np.where((s2 < 1e-5)[..., None], l2[..., None], out)
+    return np.where(grey[..., None], rgb, out)  # greys are untouched (as the shader: sat 0 → no change)
+
+
+def hsl_lut(values, path, size=33):
+    """Write a .cube 3D LUT for the HSL values; returns the lut3d filter text."""
+    import numpy as np
+    steps = np.linspace(0, 1, size)
+    b, g, r = np.meshgrid(steps, steps, steps, indexing='ij')  # .cube order: red changes fastest
+    table = hsl_apply(np.stack([r, g, b], axis=-1).reshape(-1, 3), values)
+    lines = [f'LUT_3D_SIZE {size}'] + [f'{x:.6f} {y:.6f} {z:.6f}' for x, y, z in table]
+    Path(path).write_text('\n'.join(lines) + '\n')
+    escaped = str(path).replace('\\', '/').replace(':', '\\:').replace("'", "\\'")
+    return f"lut3d=file='{escaped}':interp=tetrahedral"

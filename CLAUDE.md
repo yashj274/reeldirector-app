@@ -188,7 +188,10 @@ Text size slider and Edits-style layer colours (theme `layer*`) in PR #76.
 6 transitions (Wipe up, Oval, Blink, Flicker, Zoom bounce, Slide bounce) in PR #77 → 45 total.
 Adjust: tint, highlights, shadows, vignette, sharpen in PR #78 (GPU `grade()` in glTransitions.ts,
 `render_filters.grade_filter` in export, Chrome parity test). Export order: style → grade → colour looks.
-**Resume point:** Adjust HSL (per-colour hue/saturation/lightness), then
+Adjust HSL (8 colours) in PR #79: shader `hslAdjust`, export bakes the same maths into a .cube LUT
+(`render_filters.hsl_lut`, lut3d).
+**Resume point:** Edits-style header (Next pill + resolution chip; owner question 3 still open), then
+colour wheels / curves, more effect styles (glitch, prism, film burn), Oval out / Reveal transitions, then
 the Edits-style header (Next pill) and coloured layer bars.
 Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
 and font library, Edits-style header (Next pill) and coloured layer bars.

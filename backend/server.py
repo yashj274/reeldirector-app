@@ -4212,7 +4212,9 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "filter_intensity": intensity, "transition_in": transition_in,
                 "motion": render_motion.clean(segment.motion), "smooth_slow_motion": bool(segment.smooth_slow_motion),
                 "opacity": max(0.0, min(1.0, float(segment.opacity))) if math.isfinite(float(segment.opacity)) else 1.0,
-                "adjust": {k: segment.adjust.get(k) for k in render_filters.ADJUST_KEYS} if isinstance(segment.adjust, dict) else None,
+                "adjust": ({**{k: segment.adjust.get(k) for k in render_filters.ADJUST_KEYS},
+                            **({"hsl": segment.adjust["hsl"]} if isinstance(segment.adjust.get("hsl"), dict) else {})}
+                           if isinstance(segment.adjust, dict) else None),
                 "fade_in": max(0.0, min(2.0, float(segment.fade_in))) if math.isfinite(float(segment.fade_in)) else 0.0,
                 "fade_out": max(0.0, min(2.0, float(segment.fade_out))) if math.isfinite(float(segment.fade_out)) else 0.0,
                 "effect": render_effects.clean(segment.effect),

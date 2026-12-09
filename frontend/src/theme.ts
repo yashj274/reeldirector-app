@@ -67,6 +67,11 @@ export const theme = {
     black: '#101114',
   } as Record<string, string>,
   // Rough native stand-ins for the CSS filters used on web preview.
+  // Adjust → HSL colour dots.
+  hslSwatch: {
+    red: '#E5484D', orange: '#F76B15', yellow: '#FFD60A', green: '#30A46C',
+    aqua: '#12A594', blue: '#3E63DD', purple: '#8E4EC6', magenta: '#D6409F',
+  } as Record<string, string>,
   filterTint: {
     warm: 'rgba(233,139,65,0.15)', cool: 'rgba(62,129,220,0.15)', vintage: 'rgba(185,139,78,0.17)',
     film: 'rgba(125,92,58,0.10)', soft: 'rgba(255,255,255,0.08)', luxury: 'rgba(38,24,13,0.15)',

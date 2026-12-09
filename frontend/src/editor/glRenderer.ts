@@ -20,6 +20,8 @@ export function fitScale(sourceWidth: number, sourceHeight: number, width: numbe
     : [Math.max(1, frame / media), Math.max(1, media / frame)];
 }
 
+const HSL_NONE: readonly number[] = new Array(24).fill(0);
+
 export class GlCompositor {
   readonly canvas: HTMLCanvasElement;
   private gl: WebGLRenderingContext | null;
@@ -76,6 +78,8 @@ export class GlCompositor {
     motion: [MotionState, MotionState] = [IDENTITY, IDENTITY],
     /** Adjust: [tint, highlights, shadows, vignette, sharpen], each -1 – 1 (vignette, sharpen 0 – 1). */
     grade: readonly number[] = [0, 0, 0, 0, 0],
+    /** Adjust → HSL: 8 colours × [hue, saturation, lightness], each -1 – 1. */
+    hsl: readonly number[] = HSL_NONE,
   ) {
     const gl = this.gl;
     if (!gl || !isGlType(type)) return false;
@@ -112,6 +116,7 @@ export class GlCompositor {
     gl.uniform1f(at('H'), height);
     gl.uniform4f(at('uGrade'), grade[0] || 0, grade[1] || 0, grade[2] || 0, grade[3] || 0);
     gl.uniform1f(at('uSharp'), grade[4] || 0);
+    gl.uniform1fv(at('uHsl[0]'), new Float32Array(hsl.length === 24 ? hsl : HSL_NONE));
     if (type === 'glitch') {
       const bands = glitchBands(progress);
       gl.uniform1fv(at('uOff[0]'), new Float32Array(bands.offsets));

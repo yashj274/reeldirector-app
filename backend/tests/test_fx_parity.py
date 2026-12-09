@@ -168,11 +168,15 @@ class Parity(unittest.TestCase):
             'tint': {'tint': 60}, 'cool_tint': {'tint': -50}, 'highlights': {'highlights': -60}, 'shadows': {'shadows': 70},
             'vignette': {'vignette': 80}, 'mix': {'tint': 30, 'shadows': 40, 'highlights': 30, 'vignette': 50},
             'sharpen': {'sharpen': 60},
+            'hsl_blue': {'hsl': {'blue': [0, -100, 0]}},
+            'hsl_mix': {'hsl': {'red': [40, 30, -20], 'green': [-30, 0, 40], 'purple': [20, 50, 10]}},
+            'hsl_and_grade': {'hsl': {'yellow': [-25, 60, 0]}, 'tint': 20, 'vignette': 40},
         }
         grades = {name: render_filters.grade_values(adj) for name, adj in cases.items()}
+        hsls = {name: render_filters.hsl_values(adj.get('hsl')) or [0] * 24 for name, adj in cases.items()}
         js = JS.replace("for (const p of [0.3, 0.5, 0.7]) {", "for (const p of [0.5]) {").replace(
             "gl.uniform1f(at('H'), H);",
-            "gl.uniform1f(at('H'), H); const gv = window.__grade || [0,0,0,0,0]; gl.uniform4f(at('uGrade'), gv[0], gv[1], gv[2], gv[3]); gl.uniform1f(at('uSharp'), gv[4]);")
+            "gl.uniform1f(at('H'), H); const gv = window.__grade || [0,0,0,0,0]; gl.uniform4f(at('uGrade'), gv[0], gv[1], gv[2], gv[3]); gl.uniform1f(at('uSharp'), gv[4]); gl.uniform1fv(at('uHsl[0]'), new Float32Array(window.__hsl || new Array(24).fill(0)));")
         source = shaders('GL_STYLE_TYPES')
         none = {'v': source['v'], 'f': {'style_none': source['f']['style_none']}}
         with sync_playwright() as pw:
@@ -182,7 +186,7 @@ class Parity(unittest.TestCase):
             rendered = {}
             glitch = {'0.5': render_fx.glitch_bands(0.5)}
             for name, values in grades.items():
-                page.evaluate(f'window.__grade = {json.dumps(values)}')
+                page.evaluate(f'window.__grade = {json.dumps(values)}; window.__hsl = {json.dumps(hsls[name])}')
                 rendered[name] = page.evaluate(js, [none, url, url, W, H, glitch])['style_none']['0.5']
             browser.close()
         with tempfile.TemporaryDirectory() as folder:
