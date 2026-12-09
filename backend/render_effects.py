@@ -119,7 +119,8 @@ def fx_filter(effect: Any, clip_seconds: float, fps: int, width: int, commands_f
 # ---------------- Styles (per-pixel looks on the whole clip) ----------------
 # The preview draws the same pictures with the GPU shaders in frontend/src/editor/glTransitions.ts
 # (STYLE_BODIES); tests/test_fx_parity.py compares them.
-STYLES = {"rgb_split", "mirror", "mirror_v", "kaleido", "pixelate", "grain", "vhs"}
+STYLES = {"rgb_split", "mirror", "mirror_v", "kaleido", "pixelate", "grain", "vhs",
+          "prism", "light_leak", "noir", "duotone", "posterize", "invert"}
 
 
 def style_of(effect: Any) -> Optional[str]:
@@ -128,8 +129,27 @@ def style_of(effect: Any) -> Optional[str]:
     return style if style in STYLES else None
 
 
-def style_filter(style: Optional[str], width: int, height: int) -> str:
-    """Filtergraph text for a style at width x height (one input, one output), or ''."""
+LUMA = "0.2126:0.7152:0.0722"
+
+
+def _light_leak_image(width: int, height: int, path: Path) -> None:
+    """The shader's glow: orange * (1 - smoothstep(0, 0.85, d)) * 0.85 from the top-right corner."""
+    import cv2
+    import numpy as np
+    asp = width / height
+    ys, xs = np.mgrid[0:height, 0:width]
+    u = ((xs + 0.5) / width - 1.0) * asp
+    v = (ys + 0.5) / height
+    d = np.sqrt(u * u + v * v) / math.hypot(asp, 1.0)
+    t = np.clip(d / 0.85, 0, 1)
+    g = (1 - t * t * (3 - 2 * t)) * 0.85
+    rgb = np.stack([g * 1.0, g * 0.55, g * 0.2], axis=-1)
+    cv2.imwrite(str(path), cv2.cvtColor(np.round(rgb * 255).astype(np.uint8), cv2.COLOR_RGB2BGR))
+
+
+def style_filter(style: Optional[str], width: int, height: int, work: Optional[Path] = None) -> str:
+    """Filtergraph text for a style at width x height (one input, one output), or ''.
+    `work` is where a style can write a helper image (light leak)."""
     half_w, half_h = width // 2, height // 2
     if style == "rgb_split":
         k = max(1, round(0.012 * width))
@@ -148,6 +168,34 @@ def style_filter(style: Optional[str], width: int, height: int) -> str:
         return f"scale=48:{rows}:flags=neighbor,scale={width}:{height}:flags=neighbor"
     if style == "grain":
         return "noise=alls=18:allf=t+u"
+    if style == "prism":
+        # Red sampled from a frame 2.5% larger, blue from one 2.5% smaller (black around it), green as is.
+        big_w, big_h = round(width * 1.025), round(height * 1.025)
+        small_w, small_h = round(width / 1.025) // 2 * 2, round(height / 1.025) // 2 * 2
+        return (f"format=rgb24,split=3[pa][pb][pc];"
+                f"[pa]lutrgb=g=0:b=0,scale={big_w}:{big_h},crop={width}:{height}[pr];"
+                f"[pb]lutrgb=r=0:b=0[pg];"
+                f"[pc]lutrgb=r=0:g=0,scale={small_w}:{small_h},pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black[pbl];"
+                f"[pr][pg]blend=all_mode=addition[prg];[prg][pbl]blend=all_mode=addition")
+    if style == "light_leak":
+        path = (work or Path("/tmp")) / f"leak_{width}x{height}.png"
+        if not path.exists():
+            _light_leak_image(width, height, path)
+        escaped = str(path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        return f"format=rgb24[lm];movie='{escaped}',format=rgb24[lg];[lm][lg]blend=all_mode=screen"
+    if style == "noir":
+        curve = "clip(255*((val/255-0.5)*1.35+0.5),0,255)"
+        return (f"format=rgb24,colorchannelmixer={LUMA}:0:{LUMA}:0:{LUMA}:0,"
+                f"lutrgb=r='{curve}':g='{curve}':b='{curve}'")
+    if style == "duotone":
+        low, high = (0.16, 0.08, 0.45), (1.0, 0.62, 0.32)
+        parts = ":".join(f"{c}='clip(255*({lo}+({hi}-{lo})*val/255),0,255)'" for c, lo, hi in zip("rgb", low, high))
+        return f"format=rgb24,colorchannelmixer={LUMA}:0:{LUMA}:0:{LUMA}:0,lutrgb={parts}"
+    if style == "posterize":
+        curve = "floor(val/255*3.999)/3*255"
+        return f"format=rgb24,lutrgb=r='{curve}':g='{curve}':b='{curve}'"
+    if style == "invert":
+        return "negate"
     if style == "vhs":
         k = max(1, round(0.006 * width))
         return f"rgbashift=rh=-{k}:bh={k}:edge=smear,drawgrid=w=iw:h=4:t=1:c=black@0.25,noise=alls=8:allf=t+u"

@@ -67,6 +67,7 @@ colorchannelmixer / gblur, constant frame size).
 Preview: GPU shaders (`STYLE_BODIES` in glTransitions.ts) drawn by the web engine over the active
 clip; export: FFmpeg filters (`render_effects.style_filter`); `test_fx_parity` renders both and
 compares. 31 effects in total.
+✅ 6 more styles (PR #80): Prism, Light leak, Noir, Duotone, Posterize, Invert → 13 styles, 37 effects.
 ✅ Orange effect bar on timeline clips (PR #73).
 ⬜ Next: more styles (glitch, prism, film burn), slide in.
 

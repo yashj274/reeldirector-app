@@ -902,7 +902,7 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         video_filter = video_filter.replace(",format=yuv420p", ",tpad=stop_mode=clone:stop_duration=1,format=yuv420p")
     # The GPU part of the preview first (style, then Adjust grade), then the colour looks, as the
     # preview applies the clip's CSS filters to the shader's output.
-    style = render_effects.style_filter(render_effects.style_of(effect), width, height)
+    style = render_effects.style_filter(render_effects.style_of(effect), width, height, output_file.parent)
     if style:  # per-pixel style (mirror, RGB split, …)
         video_filter = video_filter.replace(",format=yuv420p", f",{style},format=yuv420p")
     graded = render_filters.grade_filter(adjust, width, height, output_file.with_suffix(".vignette.png"))

@@ -14,7 +14,8 @@ export type GlTransitionType =
   | 'ripple' | 'swirl' | 'wave' | 'fisheye'
   | 'split' | 'feather' | 'clock' | 'diamond'
   // Clip styles (Effects → Styles): one clip, the whole clip; `p` = seconds into the clip.
-  | 'style_none' | 'style_rgb_split' | 'style_mirror' | 'style_mirror_v' | 'style_kaleido' | 'style_pixelate' | 'style_grain' | 'style_vhs';
+  | 'style_none' | 'style_rgb_split' | 'style_mirror' | 'style_mirror_v' | 'style_kaleido' | 'style_pixelate' | 'style_grain' | 'style_vhs'
+  | 'style_prism' | 'style_light_leak' | 'style_noir' | 'style_duotone' | 'style_posterize' | 'style_invert';
 
 export const GLITCH_BANDS = 20;
 export const GLITCH_STEPS = 14;
@@ -147,6 +148,22 @@ const STYLE_BODIES = {
     col = A((floor(vUv / b) + 0.5) * b);`,
   style_grain: `${GRAIN}
     col = A(vUv) + n * 18.0 / 255.0;`,
+  style_prism: `
+    float k = 0.025;
+    col = vec3(A(0.5 + (vUv - 0.5) / (1.0 + k)).r, A(vUv).g, A(0.5 + (vUv - 0.5) / (1.0 - k)).b);`,
+  // A warm glow from the top-right corner, screened over the clip (export: the same glow image, blend=screen).
+  style_light_leak: `
+    float d = length((vUv - vec2(1.0, 0.0)) * vec2(asp, 1.0)) / length(vec2(asp, 1.0));
+    float g = 1.0 - smoothstep(0.0, 0.85, d);
+    col = screen(A(vUv), vec3(1.0, 0.55, 0.2) * g * 0.85);`,
+  style_noir: `
+    float l = dot(A(vUv), vec3(0.2126, 0.7152, 0.0722));
+    col = vec3(clamp((l - 0.5) * 1.35 + 0.5, 0.0, 1.0));`,
+  style_duotone: `
+    float l = dot(A(vUv), vec3(0.2126, 0.7152, 0.0722));
+    col = mix(vec3(0.16, 0.08, 0.45), vec3(1.0, 0.62, 0.32), l);`,
+  style_posterize: `col = floor(A(vUv) * 3.999) / 3.0;`,
+  style_invert: `col = 1.0 - A(vUv);`,
   style_vhs: `${GRAIN}
     float k = 0.006;
     col = vec3(A(clamp(vUv + vec2(k, 0.0), 0.0, 1.0)).r, A(vUv).g, A(clamp(vUv - vec2(k, 0.0), 0.0, 1.0)).b);
