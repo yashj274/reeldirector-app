@@ -25,6 +25,7 @@ LAYER_TYPES = (
     "push_left", "push_right", "push_up", "push_down", "wipe_left", "wipe_right",
     "circle", "stretch_v", "stretch_h",
     "wipe_up", "oval", "blink", "flicker", "zoom_bounce", "slide_bounce", "oval_out", "reveal",
+    "quick_pan", "pan_around", "scanner",
 )
 # Pro, drawn per pixel (render_fx.py)
 PRO_TYPES = (
@@ -165,6 +166,15 @@ def transition_frame(kind: str, progress: float) -> Dict[str, Any]:
         return _frame({}, {}, mask={"kind": "oval_out", "amount": r(e)})
     if kind == "reveal":
         return _frame({"y": r(-e)}, {}, mask={"kind": "wipe", "from": "down", "amount": r(e)})
+    if kind == "quick_pan":
+        zoom = r(1.1 - 0.1 * e)
+        return _frame({"x": r(-e), "blur": r(0.06 * _bump(p))}, {"x": r(1 - e), "sx": zoom, "sy": zoom, "blur": r(0.06 * _bump(p))})
+    if kind == "pan_around":
+        return _frame({"x": r(e), "rot": r(8 * e), "blur": r(0.035 * _bump(p))},
+                      {"x": r(e - 1), "rot": r(-8 * (1 - e)), "blur": r(0.035 * _bump(p))})
+    if kind == "scanner":
+        glow = r(1 + 0.5 * _bump(p))
+        return _frame({"bright": glow}, {"bright": glow}, mask={"kind": "wipe", "from": "up", "amount": r(e)})
     if kind == "stretch_v":
         return _frame({"sy": r(1 + 2 * e), "blur": r(0.015 * _bump(p))},
                       {"opacity": _window(p, 0.3, 0.7), "sy": r(3 - 2 * e), "blur": r(0.015 * _bump(p))})

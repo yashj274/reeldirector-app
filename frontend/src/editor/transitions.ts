@@ -65,6 +65,9 @@ export const TRANSITION_LIBRARY: TransitionInfo[] = [
   { id: 'slide_bounce', label: 'Slide bounce', category: 'Slide', seconds: 0.55, icon: 'return-down-back-outline' },
   { id: 'oval_out', label: 'Oval out', category: 'Shape', seconds: 0.6, icon: 'ellipse-outline' },
   { id: 'reveal', label: 'Reveal', category: 'Slide', seconds: 0.55, icon: 'arrow-up-outline' },
+  { id: 'quick_pan', label: 'Quick pan', category: 'Camera', seconds: 0.3, icon: 'arrow-back-circle-outline' },
+  { id: 'pan_around', label: 'Pan around', category: 'Camera', seconds: 0.6, icon: 'refresh-circle-outline' },
+  { id: 'scanner', label: 'Scanner', category: 'Light', seconds: 0.6, icon: 'barcode-outline' },
   // Pro: drawn per pixel.
   { id: 'zoom_blur', label: 'Zoom blur', category: 'Camera', seconds: 0.5, icon: 'scan-outline', engine: 'gl' },
   { id: 'whip_blur', label: 'Whip pan', category: 'Camera', seconds: 0.4, icon: 'arrow-forward-circle-outline', engine: 'gl' },
@@ -224,6 +227,20 @@ export function transitionFrame(type: TransitionType, progress: number): Transit
     case 'oval_out': return frame({}, {}, { mask: { kind: 'oval_out', amount: round(e) } });
     // A slides up and away; B shows exactly where A has left (it looks like B was underneath).
     case 'reveal': return frame({ y: round(-e) }, {}, { mask: { kind: 'wipe', from: 'down', amount: round(e) } });
+    // A fast, heavily blurred pan to the left; B settles from a slight zoom.
+    case 'quick_pan': {
+      const zoom = round(1.1 - 0.1 * e);
+      return frame({ x: round(-e), blur: round(0.06 * bump(p)) }, { x: round(1 - e), sx: zoom, sy: zoom, blur: round(0.06 * bump(p)) });
+    }
+    // The camera swings right with a little roll; B swings in from the left and levels out.
+    case 'pan_around':
+      return frame({ x: round(e), rot: round(8 * e), blur: round(0.035 * bump(p)) },
+        { x: round(e - 1), rot: round(-8 * (1 - e)), blur: round(0.035 * bump(p)) });
+    // B scans in from the top behind a bright line (both layers glow while it passes).
+    case 'scanner': {
+      const glow = round(1 + 0.5 * bump(p));
+      return frame({ bright: glow }, { bright: glow }, { mask: { kind: 'wipe', from: 'up', amount: round(e) } });
+    }
     case 'stretch_v':
       return frame({ sy: round(1 + 2 * e), blur: round(0.015 * bump(p)) },
         { opacity: window01(p, 0.3, 0.7), sy: round(3 - 2 * e), blur: round(0.015 * bump(p)) });

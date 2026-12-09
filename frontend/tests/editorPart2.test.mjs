@@ -38,8 +38,8 @@ test('old transition names open as the closest new one', () => {
 });
 
 test('every transition starts on clip A and ends on clip B', () => {
-  assert.equal(TRANSITION_LIBRARY.length, 47);
-  assert.equal(new Set(TRANSITION_LIBRARY.map((item) => item.id)).size, 47, 'ids are unique');
+  assert.equal(TRANSITION_LIBRARY.length, 50);
+  assert.equal(new Set(TRANSITION_LIBRARY.map((item) => item.id)).size, 50, 'ids are unique');
   for (const { id } of TRANSITION_LIBRARY.filter((item) => item.engine !== 'gl')) {
     const start = transitionFrame(id, 0);
     const end = transitionFrame(id, 1);
