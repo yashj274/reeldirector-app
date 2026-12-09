@@ -190,6 +190,8 @@ class SegmentIn(BaseModel):
     smooth_slow_motion: bool = False  # generate in-between frames for slowed clips
     opacity: float = 1.0  # 0-1; below 1 the clip fades toward the black background
     adjust: Optional[Dict[str, float]] = None  # Adjust sliders: contrast, saturation, warmth, fade
+    fade_in: float = 0.0   # clip effect: seconds fading up from black at the start
+    fade_out: float = 0.0  # clip effect: seconds fading to black at the end
 
 
 class TextItemIn(BaseModel):
@@ -840,7 +842,8 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           look_intensity: float = 1.0, keyframes: Optional[List[float]] = None,
                           stabilization: Optional[Dict[str, Any]] = None,
                           motion: Optional[List[Dict[str, Any]]] = None, smooth_slow_motion: bool = False,
-                          opacity: float = 1.0, adjust: Optional[Dict[str, Any]] = None) -> None:
+                          opacity: float = 1.0, adjust: Optional[Dict[str, Any]] = None,
+                          fade_in: float = 0.0, fade_out: float = 0.0) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
@@ -874,6 +877,16 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         clip_length = ((trim_end_seconds - trim_start_seconds) / rate) if trim_end_seconds is not None else 60.0
         move = render_motion.crop_filter(keys, clip_length, fps, width, height, output_file.with_suffix(".move.txt"))
         video_filter = video_filter.replace(f",fps={fps},", f",fps={fps},{move},", 1)
+    # Clip effect fades (to black, like the preview's opacity over the black stage).
+    clip_seconds = ((trim_end_seconds - trim_start_seconds) / rate) if trim_end_seconds is not None else None
+    fades = []
+    if fade_in and fade_in > 0.01:
+        fades.append(f"fade=t=in:st=0:d={min(float(fade_in), 2.0):.3f}")
+    if fade_out and fade_out > 0.01 and clip_seconds:
+        length = min(float(fade_out), 2.0, clip_seconds)
+        fades.append(f"fade=t=out:st={max(0.0, clip_seconds - length):.3f}:d={length:.3f}")
+    if fades:
+        video_filter = video_filter.replace(f",fps={fps},", f",fps={fps},{','.join(fades)},", 1)
     steady = render_stabilize.valid(stabilization)
     if steady:
         # Remove the measured shake first, on the clip's own frames.
@@ -4182,6 +4195,8 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "motion": render_motion.clean(segment.motion), "smooth_slow_motion": bool(segment.smooth_slow_motion),
                 "opacity": max(0.0, min(1.0, float(segment.opacity))) if math.isfinite(float(segment.opacity)) else 1.0,
                 "adjust": {k: segment.adjust.get(k) for k in render_filters.ADJUST_KEYS} if isinstance(segment.adjust, dict) else None,
+                "fade_in": max(0.0, min(2.0, float(segment.fade_in))) if math.isfinite(float(segment.fade_in)) else 0.0,
+                "fade_out": max(0.0, min(2.0, float(segment.fade_out))) if math.isfinite(float(segment.fade_out)) else 0.0,
                 # Legacy per-shot captions (only used without text_items) start at the segment's start.
                 "caption_offset": 0.0, "caption": None,
             })
@@ -4448,6 +4463,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     stabilization=plan["clip"].get("stabilization") if plan["clip"].get("stabilized") else None,
                     motion=plan.get("motion"), smooth_slow_motion=bool(plan.get("smooth_slow_motion")),
                     opacity=plan.get("opacity", 1.0), adjust=plan.get("adjust"),
+                    fade_in=plan.get("fade_in", 0.0), fade_out=plan.get("fade_out", 0.0),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

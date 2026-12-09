@@ -279,3 +279,18 @@ test('Adjust sliders make the same filter text as the export (render_filters.adj
   assert.equal(adjustCss({ warmth: -50 }), 'hue-rotate(7deg)');
   assert.equal(adjustCss({ contrast: 900, fade: -5, saturation: 'x' }), 'contrast(1.5)');
 });
+
+test('clip effects: zoom becomes motion keys on top of the clip keyframes, fades match FFmpeg', async () => {
+  const { effectKeys, effectMotion, effectFades, fadeGain, effectSeconds } = await import('../src/editor/effects.ts');
+  assert.deepEqual(effectKeys({ id: 'zoom_in' }, 4), [{ t: 0, scale: 1.35, x: 0, y: 0 }, { t: 0.15, scale: 1, x: 0, y: 0 }]);
+  assert.deepEqual(effectKeys({ id: 'zoom_out', duration: 1 }, 4).map((k) => k.t), [0.75, 1]);
+  assert.equal(effectSeconds({ id: 'zoom_in', duration: 5 }, 2), 1, 'at most half the clip');
+  const merged = effectMotion([{ t: 0, scale: 1.2, x: 0.05, y: 0 }, { t: 1, scale: 1.2, x: 0.05, y: 0 }], { id: 'zoom_in' }, 4);
+  assert.deepEqual(merged.map((k) => k.scale), [1.62, 1.2, 1.2], 'scales multiply');
+  assert.equal(merged[0].x, 0.05);
+  assert.equal(effectMotion(undefined, undefined, 4), undefined);
+  assert.deepEqual(effectFades({ id: 'fade_in_out', duration: 0.5 }, 3), { fadeIn: 0.5, fadeOut: 0.5 });
+  assert.deepEqual(effectFades({ id: 'zoom_in' }, 3), { fadeIn: 0, fadeOut: 0 });
+  assert.equal(fadeGain({ fadeIn: 0.5, fadeOut: 0 }, 0.25, 3), 0.5);
+  assert.equal(fadeGain({ fadeIn: 0, fadeOut: 1 }, 2.5, 3), 0.5);
+});

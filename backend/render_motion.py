@@ -59,22 +59,30 @@ def motion_at(keys: Optional[List[Dict[str, float]]], u: float) -> Dict[str, flo
     return {name: a[name] + (b[name] - a[name]) * k for name in ("scale", "x", "y")}
 
 
+def _curve(keys: List[Dict[str, float]], name: str, u: str) -> str:
+    """FFmpeg expression for motion_at(keys, u)[name]: the same smoothstep between keys."""
+    expr = f"{keys[-1][name]:.5f}"
+    for a, b in reversed(list(zip(keys, keys[1:]))):
+        span = max(1e-6, b["t"] - a["t"])
+        k = f"clip(({u}-{a['t']:.5f})/{span:.6f},0,1)"
+        segment = f"({a[name]:.5f}+({b[name] - a[name]:.5f})*{k}*{k}*(3-2*{k}))"
+        expr = f"if(lt({u},{b['t']:.5f}),{segment},{expr})"
+    return expr
+
+
 def crop_filter(keys: List[Dict[str, float]], duration: float, fps: int, width: int, height: int, commands_file: Path) -> str:
-    """Filters (after the clip is framed at width x height and fps) that apply the move."""
-    lines = []
-    frames = max(1, int(math.ceil(duration * fps)) + 1)
-    for index in range(frames + 1):
-        state = motion_at(keys, (index / fps) / max(0.01, duration))
-        w = max(2, int(round(width / state["scale"] / 2)) * 2)
-        h = max(2, int(round(height / state["scale"] / 2)) * 2)
-        x = min(width - w, max(0, int(round((0.5 + state["x"]) * width - w / 2))))
-        y = min(height - h, max(0, int(round((0.5 + state["y"]) * height - h / 2))))
-        at = max(0.0, (index - 0.5) / fps)
-        lines.append(f"{at:.4f} crop@move w {w}, crop@move h {h}, crop@move x {x}, crop@move y {y};")
-    commands_file.write_text("\n".join(lines) + "\n")
-    path = commands_file.as_posix().replace(":", "\\:").replace("'", "\\'")
-    first = motion_at(keys, 0)
-    w0 = max(2, int(round(width / first["scale"] / 2)) * 2)
-    h0 = max(2, int(round(height / first["scale"] / 2)) * 2)
-    return (f"sendcmd=f='{path}',crop@move=w={w0}:h={h0}:x=(iw-ow)/2:y=(ih-oh)/2:exact=1,"
-            f"scale={width}:{height}:flags=bicubic,setsar=1")
+    """Filter (after the clip is framed at width x height and fps) that applies the move.
+
+    Uses `perspective` with per-frame expressions: the output size never changes. (The
+    earlier crop-size commands stalled FFmpeg 6 whenever a move zoomed back out.)
+    `commands_file` is kept for the call sites; nothing is written to it.
+    """
+    del commands_file
+    u = f"clip(on/{max(0.01, duration) * fps:.6f},0,1)"
+    scale, x, y = (_curve(keys, name, u) for name in ("scale", "x", "y"))
+    left = f"(W*(0.5+{x})-W/(2*{scale}))"
+    right = f"(W*(0.5+{x})+W/(2*{scale}))"
+    top = f"(H*(0.5+{y})-H/(2*{scale}))"
+    bottom = f"(H*(0.5+{y})+H/(2*{scale}))"
+    return (f"perspective=x0='{left}':y0='{top}':x1='{right}':y1='{top}':x2='{left}':y2='{bottom}':"
+            f"x3='{right}':y3='{bottom}':interpolation=linear:sense=source:eval=frame,setsar=1")
