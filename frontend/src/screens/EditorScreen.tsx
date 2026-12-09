@@ -190,7 +190,7 @@ export default function EditorScreen() {
   }, [previewJoint, main, playRange]);
 
   // Swatches show the frame under the playhead (the selected clip's first frame if the playhead is elsewhere).
-  const swatchClip = tool === 'filter' && selected?.type === 'video' ? selected : tool === 'looks' ? activeItem : null;
+  const swatchClip = (tool === 'filter' || tool === 'effects') && selected?.type === 'video' ? selected : tool === 'looks' ? activeItem : null;
   const swatchTime = swatchClip && doc ? (() => {
     const found = locate(doc, playback.time);
     return found?.item.id === swatchClip.id ? found.sourceTime : swatchClip.inPoint;
