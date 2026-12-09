@@ -6,7 +6,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { activeAt, getTrack, TEXT_PLACEHOLDER } from '@/src/editor/editDoc';
 import { expoFontFamily } from '@/src/editor/fonts';
-import { presetCss } from '@/src/editor/looks';
+import { adjustCss, presetCss } from '@/src/editor/looks';
 import { animationSpans, textFrameAt } from '@/src/editor/textAnim';
 import type { EditProject, ImageItem, TextItem, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
@@ -45,6 +45,7 @@ export function clipCss(item: VideoItem | null, doc: EditProject) {
   const look = doc.meta?.look || 'original';
   return [
     presetCss(item?.filter?.presetId, item?.filter?.intensity ?? 1),
+    adjustCss(item?.adjust),
     presetCss(look, doc.meta?.lookIntensity ?? 1),
     item?.brightness ? `brightness(${1 + item.brightness})` : '',
   ].filter(Boolean).join(' ');

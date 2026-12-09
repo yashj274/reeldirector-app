@@ -5,7 +5,7 @@ import {
 } from '../src/editor/transitions.ts';
 import { animationSpans, textFrameAt } from '../src/editor/textAnim.ts';
 import { effectMetrics, textEffect } from '../src/editor/textEffects.ts';
-import { presetCss, scaleCss } from '../src/editor/looks.ts';
+import { adjustCss, presetCss, scaleCss } from '../src/editor/looks.ts';
 import { beatMarks, fadeSpans, gainAt } from '../src/editor/audioMix.ts';
 import { etaLabel, formatRemaining, initialEstimate, nextEta, rawRemainingSeconds } from '../src/editor/exportEstimate.ts';
 import { docDuration, overlapBefore, reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
@@ -270,4 +270,12 @@ test('sound effects: added at the playhead, whooshes per transition, sent to the
   const payload = toExportPayload(doc, { clips: [] }, {});
   assert.deepEqual(payload.audio_items.map((item) => [item.role, item.sfx]), [['sfx', 'impact'], ['sfx', 'whoosh']]);
   assert.equal(payload.clean_voice, true);
+});
+
+test('Adjust sliders make the same filter text as the export (render_filters.adjust_css)', () => {
+  assert.equal(adjustCss({}), '');
+  assert.equal(adjustCss({ contrast: 50, saturation: -40, warmth: 60, fade: 30 }),
+    'contrast(1.25) saturate(0.6) sepia(0.21) contrast(0.895) brightness(1.024)');
+  assert.equal(adjustCss({ warmth: -50 }), 'hue-rotate(7deg)');
+  assert.equal(adjustCss({ contrast: 900, fade: -5, saturation: 'x' }), 'contrast(1.5)');
 });

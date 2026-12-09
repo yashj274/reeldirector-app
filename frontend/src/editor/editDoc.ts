@@ -529,6 +529,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     ...(cleanMotion(item.motion) ? { motion: cleanMotion(item.motion) } : {}),
     ...(item.smoothSlowMo && item.speed < 1 ? { smooth_slow_motion: true } : {}),
     ...((item.opacity ?? 1) < 1 ? { opacity: round(clamp(item.opacity ?? 1, 0, 1), 2) } : {}),
+    ...(item.adjust && Object.values(item.adjust).some(Boolean) ? { adjust: item.adjust } : {}),
   }));
   const text_items = (getTrack(doc, 'text').items as TextItem[])
     .filter((item) => item.text.trim() && item.start < duration)

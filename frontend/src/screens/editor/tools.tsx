@@ -18,7 +18,7 @@ import {
   layerCss, maskCss, MAX_TRANSITION, MIN_TRANSITION, normalizeTransition, TRANSITION_CATEGORIES, TRANSITION_LIBRARY, transitionFrame, transitionInfo, TRENDING,
   type LayerFx, type TransitionCategory,
 } from '@/src/editor/transitions';
-import type { AudioItem, EditMeta, EditProject, ImageItem, TextItem, Transition, TransitionType, VideoItem } from '@/src/editor/types';
+import type { Adjust, AudioItem, EditMeta, EditProject, ImageItem, TextItem, Transition, TransitionType, VideoItem } from '@/src/editor/types';
 import { theme, type } from '@/src/theme';
 import { ActionButton, ChoiceRow, ErrorText, Hint, LevelSlider, SectionLabel, Swatch } from './controls';
 import { ReelText } from './ReelText';
@@ -133,19 +133,45 @@ function FilterSwatches({ options, selected, intensity, frame, onSelect, onInten
   );
 }
 
-export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, onStart, onRetake, retaking, preview }: {
-  item: VideoItem; frame: any; onFilter: (id: string) => void; onIntensity: (value: number) => void; onBrightness: (value: number) => void; onStart: () => void;
-  onRetake: () => void; retaking: boolean; preview: 'full' | 'approximate';
+// Adjust sliders like Edits: centre = no change. Fade only goes one way.
+const ADJUST_SLIDERS: ['contrast' | 'saturation' | 'warmth' | 'fade', string, boolean][] = [
+  ['contrast', 'Contrast', true], ['saturation', 'Saturation', true], ['warmth', 'Warmth', true], ['fade', 'Fade', false],
+];
+
+export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, onAdjust, onStart, onRetake, retaking, preview }: {
+  item: VideoItem; frame: any; onFilter: (id: string) => void; onIntensity: (value: number) => void; onBrightness: (value: number) => void;
+  onAdjust: (adjust: Adjust) => void; onStart: () => void; onRetake: () => void; retaking: boolean; preview: 'full' | 'approximate';
 }) {
+  const [tab, setTab] = useState<'filters' | 'adjust'>('filters');
+  const adjust = item.adjust || {};
+  const changed = !!item.brightness || Object.values(adjust).some(Boolean);
   return (
     <>
-      <SectionLabel>Filter for this clip</SectionLabel>
-      <FilterSwatches options={CLIP_FILTERS} selected={item.filter?.presetId || 'original'} intensity={item.filter?.intensity ?? 1}
-        frame={frame} onSelect={onFilter} onIntensity={onIntensity} onStart={onStart} grid />
-      <SectionLabel>Brightness</SectionLabel>
-      <LevelSlider label="Brightness" value={Math.round(((item.brightness || 0) + 0.5) * 100)} onStart={onStart} onChange={(value) => onBrightness(Math.round((value / 100 - 0.5) * 100) / 100)} />
+      <PanelTabs tabs={[['filters', 'Filters'], ['adjust', 'Adjust']]} value={tab} onChange={setTab} />
+      {tab === 'filters' ? (
+        <FilterSwatches options={CLIP_FILTERS} selected={item.filter?.presetId || 'original'} intensity={item.filter?.intensity ?? 1}
+          frame={frame} onSelect={onFilter} onIntensity={onIntensity} onStart={onStart} grid />
+      ) : (
+        <>
+          <SectionLabel>Brightness</SectionLabel>
+          <LevelSlider label="Brightness" value={Math.round(((item.brightness || 0) + 0.5) * 100)} format={(v) => `${Math.round((v - 50) * 2)}`}
+            onStart={onStart} onChange={(value) => onBrightness(Math.round((value / 100 - 0.5) * 100) / 100)} />
+          {ADJUST_SLIDERS.map(([key, label, twoWay]) => (
+            <View key={key}>
+              <SectionLabel>{label}</SectionLabel>
+              <LevelSlider label={label} step={2}
+                value={twoWay ? Math.round(((adjust[key] || 0) + 100) / 2) : Math.round(adjust[key] || 0)}
+                format={(v) => `${twoWay ? Math.round(v * 2 - 100) : Math.round(v)}`}
+                onStart={onStart} onChange={(v) => onAdjust({ ...adjust, [key]: twoWay ? Math.round(v * 2 - 100) : Math.round(v) })} />
+            </View>
+          ))}
+          {changed ? (
+            <ActionButton icon="refresh-outline" label="Reset adjustments" onPress={() => { onStart(); onBrightness(0); onAdjust({}); }} />
+          ) : null}
+        </>
+      )}
       {preview === 'approximate' ? <Hint>Your phone shows a simplified filter preview. The exported video applies the full effect.</Hint> : null}
-      <ActionButton icon="refresh-outline" label="Retake this shot" onPress={onRetake} loading={retaking} />
+      {tab === 'filters' ? <ActionButton icon="refresh-outline" label="Retake this shot" onPress={onRetake} loading={retaking} /> : null}
     </>
   );
 }

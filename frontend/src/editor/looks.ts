@@ -178,3 +178,30 @@ export function presetCss(presetId: string | undefined, intensity = 1) {
   const css = presetId ? CSS_FILTERS[presetId] : '';
   return css && intensity > 0 ? scaleCss(css, intensity) : '';
 }
+
+
+// ---------------- Adjust (backend/render_filters.py adjust_css is the twin) ----------------
+const adjustNum = (value: number) => {
+  const text = String(Number(value.toFixed(3)));
+  return text === '-0' ? '0' : text;
+};
+
+/** CSS filter ops for the Adjust sliders, '' when neutral. Same maths as the export. */
+export function adjustCss(adjust?: { contrast?: number; saturation?: number; warmth?: number; fade?: number }) {
+  if (!adjust) return '';
+  const value = (raw: unknown, low = -100) => {
+    const number = Number(raw ?? 0);
+    return Number.isFinite(number) ? Math.max(low, Math.min(100, number)) / 100 : 0;
+  };
+  const contrast = value(adjust.contrast);
+  const saturation = value(adjust.saturation);
+  const warmth = value(adjust.warmth);
+  const fade = value(adjust.fade, 0);
+  const ops: string[] = [];
+  if (contrast) ops.push(`contrast(${adjustNum(1 + contrast * 0.5)})`);
+  if (saturation) ops.push(`saturate(${adjustNum(1 + saturation)})`);
+  if (warmth > 0) ops.push(`sepia(${adjustNum(warmth * 0.35)})`);
+  else if (warmth < 0) ops.push(`hue-rotate(${adjustNum(-warmth * 14)}deg)`);
+  if (fade) ops.push(`contrast(${adjustNum(1 - fade * 0.35)}) brightness(${adjustNum(1 + fade * 0.08)})`);
+  return ops.join(' ');
+}

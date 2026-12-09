@@ -613,7 +613,8 @@ export default function EditorScreen() {
           preview={Platform.OS === 'web' ? 'full' : 'approximate'}
           onFilter={(presetId) => edit(updateItem(doc, selected.id, { filter: presetId === 'original' ? undefined : { presetId, intensity: selected.filter?.intensity ?? 1 } } as Partial<VideoItem>))}
           onIntensity={(intensity) => selected.filter && commit(updateItem(doc, selected.id, { filter: { ...selected.filter, intensity } } as Partial<VideoItem>), false)}
-          onBrightness={(brightness) => commit(updateItem(doc, selected.id, { brightness } as Partial<VideoItem>), false)} />
+          onBrightness={(brightness) => commit(updateItem(doc, selected.id, { brightness } as Partial<VideoItem>), false)}
+          onAdjust={(adjust) => commit(updateItem(doc, selected.id, { adjust: Object.values(adjust).some(Boolean) ? adjust : undefined } as Partial<VideoItem>), false)} />
       ) : null;
       case 'replace': return selected?.type === 'video' ? (
         <ClipPicker clips={projectClips} currentSrc={selected.src} busy={busy === 'retake'} recordLabel="Retake this shot with the camera"
