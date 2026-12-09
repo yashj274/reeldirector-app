@@ -113,3 +113,11 @@ class TestBuiltinLibrary:
         hint = reflib.shot_technique(picked, {"purpose": "hook", "camera_movement": "static"})
         assert "macro" in hint
         assert reflib.shot_technique(picked, {"purpose": "nothing", "camera_movement": ""}) == ""
+
+
+def test_overlay_opacity_is_clamped():
+    import server
+    assert server._overlay_opacity({"opacity": 0.4}) == 0.4
+    assert server._overlay_opacity({"opacity": 7}) == 1.0
+    assert server._overlay_opacity({"opacity": "x"}) == 1.0
+    assert server._overlay_opacity({}) == 1.0

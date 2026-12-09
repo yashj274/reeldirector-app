@@ -188,6 +188,7 @@ class SegmentIn(BaseModel):
     transition_in: Optional[Dict[str, Any]] = None  # {type, duration} from the previous segment
     motion: Optional[List[Dict[str, Any]]] = None  # keyframed zoom/position: [{t (0-1 of the clip), scale, x, y}]
     smooth_slow_motion: bool = False  # generate in-between frames for slowed clips
+    opacity: float = 1.0  # 0-1; below 1 the clip fades toward the black background
 
 
 class TextItemIn(BaseModel):
@@ -573,6 +574,14 @@ def is_project_media_path(path: Any, prefix: str) -> bool:
     ) and all(part not in {"", ".", ".."} for part in path.split("/"))
 
 
+def _overlay_opacity(item: Dict[str, Any]) -> float:
+    try:
+        value = float(item.get("opacity", 1))
+    except (TypeError, ValueError):
+        return 1.0
+    return max(0.0, min(1.0, value)) if math.isfinite(value) else 1.0
+
+
 def broll_items(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     tracks = (doc.get("edit_json") or {}).get("tracks", [])
     return [item for track in tracks if track.get("kind") == "overlay" for item in track.get("items", [])]
@@ -713,7 +722,7 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
             f"scale={image_w}:{image_h}:force_original_aspect_ratio=increase,"
             f"crop={image_w}:{image_h},setsar=1,format=rgba,"
             f"drawbox=x=0:y=0:w=iw:h=ih:color=white:t={max(1, round(width*.004))},"
-            f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*({mask})/255',format=rgba"
+            f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*({mask})/255*{_overlay_opacity(item):.3f}',format=rgba"
         )
         # Rounded corners and borders on a still image only need to be computed once.
         prepared_image = concat_file.parent / f"prepared-overlay-{index}.png"
@@ -829,7 +838,8 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           audio_volume: float = 1.0, *, filter_intensity: float = 1.0,
                           look_intensity: float = 1.0, keyframes: Optional[List[float]] = None,
                           stabilization: Optional[Dict[str, Any]] = None,
-                          motion: Optional[List[Dict[str, Any]]] = None, smooth_slow_motion: bool = False) -> None:
+                          motion: Optional[List[Dict[str, Any]]] = None, smooth_slow_motion: bool = False,
+                          opacity: float = 1.0) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
@@ -880,6 +890,9 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
     exposure = max(-0.5, min(0.5, float(brightness or 0)))
     if abs(exposure) >= 0.01:
         video_filter = video_filter.replace(",format=yuv420p", f",format=rgb24,{render_filters.brightness(1 + exposure)},format=yuv420p")
+    alpha = max(0.0, min(1.0, float(opacity)))
+    if alpha < 0.995:  # the preview shows a see-through clip over black
+        video_filter = video_filter.replace(",format=yuv420p", f",format=rgb24,{render_filters.brightness(alpha)},format=yuv420p")
     if captions_file and captions_file.is_file() and captions_file.read_text(encoding="utf-8").strip():
         font_file = _escape_filter_path(_title_font_path(caption_font))
         size_ratio = {"small": 0.034, "medium": 0.046, "large": 0.062}.get(caption_size, 0.046)
@@ -4051,7 +4064,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
     if requested_style not in supported_styles:
         raise HTTPException(400, "Choose a supported visual style for the export.")
 
-    supported_clip_filters = {"original", "warm", "cool", "mono", "vivid", "vintage", "soft", "film"}
+    supported_clip_filters = set(render_filters.CSS_FILTERS) | {"original"}
     normalized_edits: Dict[int, Dict[str, Any]] = {}
     normalized_splits: Dict[int, List[float]] = {}
     normalized_captions: Dict[int, Dict[str, Any]] = {}
@@ -4163,6 +4176,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "brightness": max(-0.5, min(0.5, brightness)),
                 "filter_intensity": intensity, "transition_in": transition_in,
                 "motion": render_motion.clean(segment.motion), "smooth_slow_motion": bool(segment.smooth_slow_motion),
+                "opacity": max(0.0, min(1.0, float(segment.opacity))) if math.isfinite(float(segment.opacity)) else 1.0,
                 # Legacy per-shot captions (only used without text_items) start at the segment's start.
                 "caption_offset": 0.0, "caption": None,
             })
@@ -4428,6 +4442,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     keyframes=render_transitions.keyframe_times(index, segment_durations[index], joints, body.fps),
                     stabilization=plan["clip"].get("stabilization") if plan["clip"].get("stabilized") else None,
                     motion=plan.get("motion"), smooth_slow_motion=bool(plan.get("smooth_slow_motion")),
+                    opacity=plan.get("opacity", 1.0),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

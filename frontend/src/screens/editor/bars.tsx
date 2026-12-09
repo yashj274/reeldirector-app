@@ -61,25 +61,28 @@ export function TransportBar({ playing, time, duration, onToggle, zoom, onZoom, 
 
 
 export type ToolName = 'audio' | 'text' | 'voice' | 'captions' | 'broll' | 'looks' | 'format' | 'addClip'
-  | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'stabilize' | 'motion' | 'export';
+  | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'stabilize' | 'motion' | 'opacity' | 'export';
 
+// Like Instagram Edits: one row that scrolls sideways when it does not fit.
 const TOOLS: { name: ToolName; icon: string; label: string }[] = [
-  { name: 'transition', icon: 'git-compare-outline', label: 'Transitions' },
   { name: 'audio', icon: 'musical-notes-outline', label: 'Audio' },
   { name: 'text', icon: 'text-outline', label: 'Text' },
+  { name: 'voice', icon: 'mic-outline', label: 'Voice' },
   { name: 'broll', icon: 'images-outline', label: 'Overlay' },
-  { name: 'looks', icon: 'color-filter-outline', label: 'Looks' },
+  { name: 'filter', icon: 'color-filter-outline', label: 'Filters' },
+  { name: 'transition', icon: 'git-compare-outline', label: 'Transitions' },
+  { name: 'looks', icon: 'sparkles-outline', label: 'Looks' },
 ];
 
 export function ToolBar({ onOpen }: { onOpen: (tool: ToolName) => void }) {
   return (
-    <View style={styles.toolRow}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow} style={styles.toolScroll}>
       {TOOLS.map((tool) => <BarButton key={tool.name} icon={tool.icon} label={tool.label} onPress={() => onOpen(tool.name)} />)}
-    </View>
+    </ScrollView>
   );
 }
 
-export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'motion' | 'stabilize' | 'duplicate' | 'replace' | 'delete' | 'editText';
+export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'motion' | 'stabilize' | 'opacity' | 'duplicate' | 'replace' | 'delete' | 'editText';
 
 const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; label: string }[]> = {
   video: [
@@ -89,12 +92,14 @@ const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; lab
     { action: 'filter', icon: 'color-wand-outline', label: 'Filter' },
     { action: 'motion', icon: 'move-outline', label: 'Motion' },
     { action: 'stabilize', icon: 'hand-left-outline', label: 'Stabilize' },
+    { action: 'opacity', icon: 'contrast-outline', label: 'Opacity' },
     { action: 'duplicate', icon: 'copy-outline', label: 'Duplicate' },
     { action: 'replace', icon: 'swap-horizontal-outline', label: 'Replace' },
     { action: 'delete', icon: 'trash-outline', label: 'Delete' },
   ],
   image: [
     { action: 'split', icon: 'cut-outline', label: 'Split' },
+    { action: 'opacity', icon: 'contrast-outline', label: 'Opacity' },
     { action: 'duplicate', icon: 'copy-outline', label: 'Duplicate' },
     { action: 'replace', icon: 'swap-horizontal-outline', label: 'Replace' },
     { action: 'delete', icon: 'trash-outline', label: 'Delete' },
@@ -139,7 +144,8 @@ function BarButton({ icon, label, onPress, danger = false }: { icon: string; lab
 }
 
 const styles = StyleSheet.create({
-  toolRow: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingHorizontal: theme.space.sm, paddingVertical: theme.space.xs },
+  toolScroll: { flexGrow: 0, flexShrink: 0 },
+  toolRow: { flexGrow: 1, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingHorizontal: theme.space.sm, paddingVertical: theme.space.xs },
   header: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: theme.space.sm, gap: theme.space.sm },
   headerCenter: { flex: 1, alignItems: 'center' },
   headerTitle: { ...type.heading, maxWidth: '100%' },

@@ -1,0 +1,81 @@
+# ReelDirector editor vs Instagram Edits
+
+Source: the owner's six screen recordings of Edits (9 Dec 2026). Goal: our editor looks and
+works like Edits, on the app and the web alike. Status: ✅ done · 🟡 partly · ⬜ to do.
+
+## 1. Main screen layout
+| Edits | Ours | Status |
+|---|---|---|
+| Header: ✕ · "New project ▾" (rename) · resolution chip "4K" · white **Next ›** pill | Back · title · Format icon · Export | 🟡 restyle header like Edits (Next pill, resolution chip) |
+| Under preview: ▶ · compare icon · `00:04 / 00:58` centred · undo/redo | Same pieces, plus zoom +/− on web | ✅ |
+| Timeline: ruler, tracks with eye (hide) / speaker (mute) icons on the left; main clip filmstrip with "Reel" badge; **+** at the end | Filmstrip, ruler, playhead, + | 🟡 add track hide/mute icons |
+| Layers as coloured bars above the main track: effects orange, text purple, selected bar gets yellow trim handles | Separate overlay/text/audio rows | 🟡 colour bars per layer type + yellow handles |
+| Transition square between clips on the filmstrip | Same | ✅ |
+| Bottom row, scrolls sideways: Audio, Text, Voice, Links, Captions, Doodles, Filters, … | Audio, Text, Voice, Overlay, Filters, Transitions, Looks (scrolls) | ✅ (Links/Doodles/Captions not planned yet, see questions) |
+
+## 2. Selected clip / layer toolbar
+Edits (text layer selected): ‹ back · Split · Edit · Text to speech · Copy · Delete · Duplicate · Opacity · …
+
+| Action | Ours |
+|---|---|
+| Split, Duplicate, Delete, Replace, Speed, Volume, Filter, Motion, Stabilize | ✅ |
+| **Opacity** (clip, overlay) | ✅ new: preview + export |
+| Opacity for text | ⬜ |
+| Copy / paste style between clips | ⬜ |
+| Text to speech | ⬜ (needs a TTS service; ask) |
+| Adjust, Effects, Crop, Reverse, Freeze frame, Extract audio | ⬜ (see 4, 5) |
+
+## 3. Transitions panel
+Bottom sheet: "Apply to all transitions" radio, ✓; 3-column grid of animated previews; duration
+slider (yellow, default 0.5 s).
+Edits list: None, Dissolve, Zoom, Fade, Reveal, Flicker, Pan up/down/left/right, Zoom out, Blur,
+Shake, Flare, Wipe up, Clock wipe, Circle in/out, Spin, Swirl, Slide up/down/left/right, Slide
+bounce, Zoom bounce, Horizontal stretch, Pan around, Oval in/out, Cube, Quick pan, Datamosh,
+Scanner horizontal, Blink, Morph, …
+Ours: 39 (Dissolve, Black, White, Flash, Blur, Pull in/out, Spin, Whip L/R, Shake, Push ×4,
+Wipe L/R, Circle, Stretch V/H + 19 GPU: Zoom blur, Whip blur, Spin blur, Cube, Flip, Light
+leak, Film burn, Flare, RGB split, Glitch, VHS, Ripple, Swirl, Wave, Fisheye, Split, Feather,
+Clock, Diamond). Apply-to-all ✅.
+⬜ Missing vs Edits: Reveal, Flicker, Wipe up, Oval in/out, Slide/Zoom bounce, Pan around, Quick
+pan, Datamosh, Scanner, Blink, Morph. ⬜ 3-column grid layout instead of the scrolling row.
+
+## 4. Effects (clip effects, Edits' biggest feature)
+Sheet with search, tabs **For you · In & out · Motion · Styles · Outlines**; tile shows an
+adjust (sliders) icon and a bookmark (save) when selected; applied effect appears as an orange
+bar on the timeline above the clip (can be trimmed).
+Seen: Zoom, Zoom out, Handheld flash, Fade in/out, Blur in/out, Grid collage, Horizontal open,
+Infinite rotate, Frame flip, Steady in/out, Light pulse, Flash pulse, Spin, Soft flicker, Blur fade
+in/out, Frame tilt, Bounce, Roulette, Exposure stretch, Infinite scale, B&W pulse, Handheld, Stack
+collapse, Super shake, Flashing lights, Flash, Pixel in/out, Pulse zoom, Zoom shake, Particles
+in/out, Infinite grid, Echo, Zoom bounce, B&W zoom, B&W fade, Prism, Pan around, Push zoom, Roll,
+Color shutter, Glitch, Swipe up, Film grain, Slice, Soft mask in/out, Swerve, Handheld zoom, Blur
+pulse, White frame, Hue shift, Blackout, Color echo, Flip, Tunnel vision, Color pulse, Drift down,
+Path, Displace in, Glitch in, Flare, Color shift, Fisheye, Super cut, Tilt, Grid expand, Dust,
+Scale bump in/out, Slam bump in, Slam in/out, Mirror frames, Infinite scale, Stack, Light ray,
+Exposure pulse, Color wipe, Crafty, Sparkle, Slow shutter, Focus switch, Grid, Mirror
+horizontal/vertical, Kaleidoscope, Rainbow; Outlines: White frame.
+Ours: Motion presets + keyframes only. ⬜ Build an effects layer (preview shader + export mirror,
+like transitions) — start with In & out and Motion (~30), then Styles.
+
+## 5. Colour
+| Edits | Ours |
+|---|---|
+| **Filters**: ~60 named, 3-column grid with live previews, strength | ✅ new: 67 filters (Edits names: Saudade, Cafuné, Oslo, Paris, Jakarta, Toasty, …, BlueHour) in a 3-column grid, preview = export |
+| **Adjust** sheet: Adjust · WB · HSL · Style · Wheels (Global/Shadows/Midtones/Highlights) · Curves; "Save adjustment"; Reset | Brightness only | ⬜ Adjust (brightness, contrast, saturation, warmth, tint, highlights, shadows, fade, vignette, sharpen) first, then HSL / wheels / curves |
+
+## 6. Text editor
+Top: "Apply to track" radio · Done. Toolbar: edit ✎ · styles · **Aa** fonts · colour · align ·
+size/spacing · animation. Styles tab (presets like SUNDAY MORNING, Doodle art, SLIME TIME, Bronze
+medal, FIRST DRAFT, Starry nights, Hot glue, Strictly business, Secret society, Book smart, EPIC
+FABLE, Valentine's day, Fuzzy logic) and **Titles** tab (title + subtitle layouts). Fonts tab:
+All · Simple · Bold · Retro · Playful + saved/recent; ~100 Google fonts. Vertical size slider on
+the left of the preview.
+Ours: 8–10 fonts, colours, effects (outline/shadow/box), align, animations in/out, captions. ⬜
+Style presets + Titles, font categories and a much larger font list, size slider on the preview.
+
+## 7. Questions for the owner
+1. Links, Doodles, Captions (auto captions were "not wanted yet"), Text to speech: which do you want, and when?
+2. Effects are a big build (each needs a preview shader and an export mirror). OK to do them in
+   batches of ~20, starting with In & out + Motion?
+3. Should the header say **Next** (opens export) like Edits, and show the resolution (1080p) as a chip?
+4. Edits uses yellow for the active slider/handles; we use our brand pink. Keep pink?

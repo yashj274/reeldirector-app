@@ -80,6 +80,16 @@ export function MotionTool({ item, playhead, onChange, onStart }: {
   );
 }
 
+export function OpacityTool({ value, onStart, onChange }: { value: number; onStart: () => void; onChange: (opacity: number) => void }) {
+  return (
+    <>
+      <SectionLabel>Opacity</SectionLabel>
+      <LevelSlider label="Opacity" value={Math.round(value * 100)} onStart={onStart} onChange={(next) => onChange(next / 100)} />
+      <Hint>Lower it to see through this layer. A see-through main clip fades toward black.</Hint>
+    </>
+  );
+}
+
 export function VolumeTool({ item, onStart, onVolume, masterVolume, onMaster }: {
   item: VideoItem | AudioItem; onStart: () => void; onVolume: (volume: number) => void; masterVolume?: number; onMaster?: (volume: number) => void;
 }) {
@@ -99,25 +109,26 @@ export function VolumeTool({ item, onStart, onVolume, masterVolume, onMaster }: 
 }
 
 /** Filter swatches of the current frame, with a strength slider for the chosen one. */
-function FilterSwatches({ options, selected, intensity, frame, onSelect, onIntensity, onStart }: {
+function FilterSwatches({ options, selected, intensity, frame, onSelect, onIntensity, onStart, grid = false }: {
   options: [string, string][]; selected: string; intensity: number; frame: any;
-  onSelect: (id: string) => void; onIntensity: (value: number) => void; onStart: () => void;
+  onSelect: (id: string) => void; onIntensity: (value: number) => void; onStart: () => void; grid?: boolean;
 }) {
-  return (
+  const tiles = options.map(([id, label]) => (
+    <Swatch key={id} source={frame} label={label} active={selected === id} onPress={() => onSelect(id)} grid={grid}
+      css={presetCss(id, selected === id ? intensity : 1)}
+      tint={{ color: theme.filterTint[id], opacity: selected === id ? intensity : 1 }} />
+  ));
+  const strength = selected !== 'original' ? (
     <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatches}>
-        {options.map(([id, label]) => (
-          <Swatch key={id} source={frame} label={label} active={selected === id} onPress={() => onSelect(id)}
-            css={presetCss(id, selected === id ? intensity : 1)}
-            tint={{ color: theme.filterTint[id], opacity: selected === id ? intensity : 1 }} />
-        ))}
-      </ScrollView>
-      {selected !== 'original' ? (
-        <>
-          <SectionLabel>Strength</SectionLabel>
-          <LevelSlider label="Filter strength" value={Math.round(intensity * 100)} step={5} onStart={onStart} onChange={(value) => onIntensity(value / 100)} />
-        </>
-      ) : null}
+      <SectionLabel>Strength</SectionLabel>
+      <LevelSlider label="Filter strength" value={Math.round(intensity * 100)} step={5} onStart={onStart} onChange={(value) => onIntensity(value / 100)} />
+    </>
+  ) : null;
+  // In the grid the strength sits on top, so it stays reachable above a long list.
+  return grid ? <>{strength}<View style={styles.swatchGrid}>{tiles}</View></> : (
+    <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatches}>{tiles}</ScrollView>
+      {strength}
     </>
   );
 }
@@ -130,7 +141,7 @@ export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, o
     <>
       <SectionLabel>Filter for this clip</SectionLabel>
       <FilterSwatches options={CLIP_FILTERS} selected={item.filter?.presetId || 'original'} intensity={item.filter?.intensity ?? 1}
-        frame={frame} onSelect={onFilter} onIntensity={onIntensity} onStart={onStart} />
+        frame={frame} onSelect={onFilter} onIntensity={onIntensity} onStart={onStart} grid />
       <SectionLabel>Brightness</SectionLabel>
       <LevelSlider label="Brightness" value={Math.round(((item.brightness || 0) + 0.5) * 100)} onStart={onStart} onChange={(value) => onBrightness(Math.round((value / 100 - 0.5) * 100) / 100)} />
       {preview === 'approximate' ? <Hint>Your phone shows a simplified filter preview. The exported video applies the full effect.</Hint> : null}
@@ -637,6 +648,7 @@ const styles = StyleSheet.create({
   recordButton: { width: 60, height: 60, borderRadius: 30, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
   recording: { backgroundColor: theme.color.error },
   swatches: { gap: theme.space.sm, paddingRight: theme.space.lg },
+  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: theme.space.md },
   tiles: { gap: theme.space.sm, paddingRight: theme.space.lg },
   tileOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
   fontTile: {
