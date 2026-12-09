@@ -61,6 +61,7 @@ export interface VideoItem extends BaseItem {
   transitionIn?: Transition; // the joint between the previous clip and this one
   motion?: import('./motion').MotionKey[]; // keyframed zoom and position
   smoothSlowMo?: boolean; // export slowed clips with generated in-between frames
+  opacity?: number; // 0 – 1, missing = 1; a see-through clip shows the black background
   frame?: Frame; // only for B-roll / picture-in-picture
 }
 
@@ -71,6 +72,7 @@ export interface ImageItem extends BaseItem {
   transitionIn?: Transition;
   frame?: Frame;
   kenBurns?: boolean;
+  opacity?: number; // 0 – 1, missing = 1
 }
 
 export type FontWeight = 400 | 500 | 600 | 700 | 800 | 900;

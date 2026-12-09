@@ -28,6 +28,8 @@ export type WebPlayItem = PlayItem & {
   stab: { fps: number; zoom: number; path: [number, number][] } | null;
   /** Keyframed zoom and position. */
   motion?: MotionKey[];
+  /** 0 – 1; the stage behind is black, like the export. */
+  opacity?: number;
 };
 
 type Slot = {
@@ -309,7 +311,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
       const move = motionAt(item.motion, (t - item.start) / Math.max(0.01, item.duration));
       el.style.transform = css.transform + motionCss(move, width, height) + stabilizeCss(item, slot, width, height, fitMode);
       el.style.filter = css.filter;
-      el.style.opacity = css.opacity;
+      el.style.opacity = String(Number(css.opacity) * clamp(item.opacity ?? 1, 0, 1));
       el.style.clipPath = role === 'b' && effect ? maskCss(effect.mask, width, height) : 'none';
 
       // Sound: the clip's level, crossfading through a transition.

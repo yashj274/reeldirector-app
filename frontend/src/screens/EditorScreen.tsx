@@ -33,7 +33,7 @@ import { clipCss, PreviewStage } from './editor/PreviewStage';
 import { Timeline } from './editor/Timeline';
 import {
   AudioTool, BrollTool, CaptionsTool, ClipPicker, FilterTool, FormatTool, LooksTool, SpeedTool, TextAddTool, TextTool,
-  MotionTool, PanelTabs, SoundsTool, StabilizeTool, TransitionTool, VoiceTool, VolumeTool, type ProjectClip,
+  MotionTool, PanelTabs, SoundsTool, StabilizeTool, TransitionTool, VoiceTool, OpacityTool, VolumeTool, type ProjectClip,
 } from './editor/tools';
 import { useEditDoc } from './editor/useEditDoc';
 import { useFrameGrab } from './editor/useFrameGrab';
@@ -63,7 +63,7 @@ function cutAtOverlaps(items: WebPlayItem[]): PlayItem[] {
 const TOOL_TITLES: Record<ToolName, string> = {
   audio: 'Audio', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'Overlay', looks: 'Looks & AI cut',
   format: 'Format', addClip: 'Add a clip', speed: 'Speed', volume: 'Volume', filter: 'Filter & adjust', replace: 'Replace', editText: 'Edit text',
-  transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', export: 'Export',
+  transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', opacity: 'Opacity', export: 'Export',
 };
 
 /** Play a sound effect once, so a tap gives immediate feedback (web). */
@@ -156,7 +156,7 @@ export default function EditorScreen() {
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
-    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: item.motion };
+    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: item.motion, opacity: item.opacity ?? 1 };
   }), [main, clipFor, doc, previewUri]);
 
   const refreshMedia = useCallback(() => {
@@ -232,7 +232,7 @@ export default function EditorScreen() {
 
   const select = useCallback((itemId: string | null) => {
     setSelectedId(itemId);
-    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize', 'motion'].includes(current) ? null : current));
+    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize', 'motion', 'opacity'].includes(current) ? null : current));
     if (itemId) Haptics.selectionAsync().catch(() => {});
   }, []);
 
@@ -246,6 +246,15 @@ export default function EditorScreen() {
     if (nearest) { setJointId(nearest.id); playback.seek(Math.max(0, nearest.start - 0.05)); }
     select(null);
     openTool('transition');
+  };
+
+  /** The Filters button: the clip under the playhead (like Edits). */
+  const openFilters = () => {
+    const now = playback.getTime();
+    const item = main.find((clip) => now >= clip.start && now < clip.start + clip.duration) ?? main[main.length - 1];
+    if (!item) { setNotice('Add a clip first, then choose a filter for it.'); return; }
+    select(item.id);
+    openTool('filter');
   };
 
   const saveBeforeLeaving = async () => { await editor.save(); };
@@ -591,6 +600,10 @@ export default function EditorScreen() {
         <MotionTool item={selected} playhead={playback.time} onStart={checkpoint}
           onChange={(motion, history = true) => { playback.pause(); commit(updateItem(doc, selected.id, { motion } as Partial<VideoItem>), history); }} />
       ) : null;
+      case 'opacity': return selected && (selected.type === 'video' || selected.type === 'image') ? (
+        <OpacityTool value={selected.opacity ?? 1} onStart={checkpoint}
+          onChange={(opacity) => commit(updateItem(doc, selected.id, { opacity: Math.round(opacity * 100) / 100 } as Partial<VideoItem>), false)} />
+      ) : null;
       case 'volume': return selected && (selected.type === 'video' || selected.type === 'audio') ? (
         <VolumeTool item={selected} onStart={checkpoint} onVolume={(volume) => commit(setVolume(doc, selected.id, volume), false)}
           masterVolume={meta.clipVolume} onMaster={(clipVolume) => commit(setMeta(doc, { clipVolume }), false)} />
@@ -774,7 +787,7 @@ export default function EditorScreen() {
               {selected ? (
                 <ActionBar item={selected} hint={selectionHint} onAction={onAction} onClose={() => select(null)} />
               ) : (
-                <ToolBar onOpen={(name) => (name === 'transition' ? openTransitions() : openTool(name))} />
+                <ToolBar onOpen={(name) => (name === 'transition' ? openTransitions() : name === 'filter' ? openFilters() : openTool(name))} />
               )}
             </>
           )}

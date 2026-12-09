@@ -95,15 +95,18 @@ export function PreviewStage(props: Props) {
   // While playing every text shows exactly as exported; when paused the selected one stays visible for editing.
   const shownTexts = texts.filter((item) => (!playing && item.id === selectedId) || (textTime >= item.start && textTime < item.start + item.duration));
 
+  // A see-through main clip shows black behind it, as in the export.
+  const clipOpacity = Math.max(0, Math.min(1, activeItem?.opacity ?? 1));
+
   return (
     <View style={[styles.stage, { width, height }]}>
       <Pressable onPress={props.onTogglePlay} style={[styles.media, { width: mediaWidth, height: mediaHeight }]} accessibilityLabel={playing ? 'Pause preview' : 'Play preview'}>
-        {clip?.frame_url ? <Image source={{ uri: clip.frame_url }} style={[StyleSheet.absoluteFill, IS_WEB && webFilter ? ({ filter: webFilter } as any) : null]} contentFit={doc.meta?.fitMode === 'fit' ? 'contain' : 'cover'} /> : null}
+        {clip?.frame_url && clipOpacity >= 1 ? <Image source={{ uri: clip.frame_url }} style={[StyleSheet.absoluteFill, IS_WEB && webFilter ? ({ filter: webFilter } as any) : null]} contentFit={doc.meta?.fitMode === 'fit' ? 'contain' : 'cover'} /> : null}
         {props.attachStage ? (
           // Web: every clip (two during a transition) is drawn here by the playback engine.
           <View ref={props.attachStage as any} pointerEvents="none" style={[StyleSheet.absoluteFill, styles.layers]} />
         ) : clip?.video_url && player ? (
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: clipOpacity }]}>
             <VideoView
               player={player}
               style={styles.video}
@@ -133,6 +136,7 @@ export function PreviewStage(props: Props) {
             width: `${item.frame?.width ?? 38}%`, height: `${item.frame?.height ?? 30}%`,
             borderRadius: (item.frame?.radius ?? 18) * mediaWidth / 1080,
             borderWidth: Math.max(1, mediaWidth * 0.004), borderColor: theme.color.white,
+            opacity: Math.max(0, Math.min(1, item.opacity ?? 1)),
           }} />
         ) : null)}
         {guides.x ? <View pointerEvents="none" style={[styles.guide, styles.guideVertical]} /> : null}

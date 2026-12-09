@@ -106,12 +106,14 @@ export function LevelSlider({ value, onChange, onStart, label, format, step = 1 
  * A filter or look shown on a picture: the current frame with the filter applied
  * (CSS on the web, a tint on phones, as in the preview).
  */
-export function Swatch({ source, css, tint, label, active, onPress }: {
+export function Swatch({ source, css, tint, label, active, onPress, grid = false }: {
   source: any; css?: string; tint?: { color?: string; opacity: number }; label: string; active: boolean; onPress: () => void;
+  /** Fill a grid cell (3 per row, like Edits' filter grid) instead of a fixed 64px tile. */
+  grid?: boolean;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.swatch} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }}>
-      <View style={[styles.swatchFrame, active && styles.swatchFrameOn]}>
+    <Pressable onPress={onPress} style={[styles.swatch, grid && styles.swatchGrid]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }}>
+      <View style={[styles.swatchFrame, grid && styles.swatchFrameGrid, active && styles.swatchFrameOn]}>
         {source ? <ExpoImage source={source} style={[StyleSheet.absoluteFill, Platform.OS === 'web' && css ? ({ filter: css } as any) : null]} contentFit="cover" /> : null}
         {Platform.OS !== 'web' && tint?.color ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint.color, opacity: tint.opacity }]} /> : null}
       </View>
@@ -164,6 +166,8 @@ const styles = StyleSheet.create({
     borderWidth: 2, borderColor: theme.color.transparent,
   },
   swatchFrameOn: { borderColor: theme.color.brand },
+  swatchGrid: { width: '31.5%' },
+  swatchFrameGrid: { width: '100%', height: undefined, aspectRatio: 3 / 4 },
   swatchLabel: { ...type.label, color: theme.color.onSurface2 },
   swatchLabelOn: { color: theme.color.onSurface, fontFamily: theme.font.textBold },
   iconButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
