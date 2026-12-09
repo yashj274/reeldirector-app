@@ -32,3 +32,32 @@ export const TEXT_LOOKS: { id: string; label: string; fontId: string; color: str
   { id: 'magazine', label: 'Magazine', fontId: 'abril', color: '#FFFFFF', effect: 'none' },
   { id: 'note', label: 'Note', fontId: 'comfortaa', color: '#111111', effect: 'soft' },
 ];
+
+/** Title + subtitle layouts (Text → Titles), like Edits' Titles tab. Sizes: % of the shorter edge. */
+export type TitlePart = { text: string; fontId: string; size: number; color: string; effect: 'none' | 'outline' | 'shadow' | 'box' | 'soft'; y: number };
+export const TITLE_LAYOUTS: { id: string; label: string; parts: [TitlePart, TitlePart] }[] = [
+  { id: 'big_small', label: 'Big & small', parts: [
+    { text: 'BIG TITLE', fontId: 'anton', size: 12, color: '#FFFFFF', effect: 'outline', y: 45 },
+    { text: 'a small subtitle', fontId: 'outfit', size: 4.4, color: '#FFFFFF', effect: 'shadow', y: 55 }] },
+  { id: 'classic', label: 'Classic', parts: [
+    { text: 'The Title', fontId: 'cormorant', size: 10, color: '#FFFFFF', effect: 'shadow', y: 45 },
+    { text: 'A SHORT SUBTITLE', fontId: 'dm-sans', size: 3.6, color: '#FFFFFF', effect: 'shadow', y: 54 }] },
+  { id: 'location', label: 'Location', parts: [
+    { text: 'PLACE NAME', fontId: 'bebas', size: 11, color: '#FFFFFF', effect: 'shadow', y: 78 },
+    { text: 'City, Country', fontId: 'outfit', size: 4.2, color: '#FFFFFF', effect: 'shadow', y: 86 }] },
+  { id: 'script', label: 'Script', parts: [
+    { text: 'Sunday', fontId: 'pacifico', size: 11, color: '#FFFFFF', effect: 'shadow', y: 44 },
+    { text: 'morning routine', fontId: 'poppins', size: 4.2, color: '#FFFFFF', effect: 'shadow', y: 55 }] },
+  { id: 'headline', label: 'Headline', parts: [
+    { text: 'HEADLINE', fontId: 'dm-sans', size: 7, color: '#FFFFFF', effect: 'box', y: 18 },
+    { text: 'the story in one line', fontId: 'outfit', size: 4, color: '#111111', effect: 'soft', y: 26 }] },
+  { id: 'magazine', label: 'Magazine', parts: [
+    { text: 'Issue', fontId: 'abril', size: 13, color: '#FFFFFF', effect: 'none', y: 22 },
+    { text: 'STYLE · TRAVEL · FOOD', fontId: 'manrope', size: 3.4, color: '#FFFFFF', effect: 'shadow', y: 32 }] },
+  { id: 'retro', label: 'Retro', parts: [
+    { text: 'Groovy', fontId: 'shrikhand', size: 11, color: '#FFB000', effect: 'shadow', y: 44 },
+    { text: 'EST. 2026', fontId: 'righteous', size: 4.4, color: '#FFFFFF', effect: 'shadow', y: 55 }] },
+  { id: 'neon', label: 'Neon', parts: [
+    { text: 'NIGHT', fontId: 'monoton', size: 11, color: '#FF4FD8', effect: 'shadow', y: 42 },
+    { text: 'out in the city', fontId: 'syne', size: 4.2, color: '#FFFFFF', effect: 'shadow', y: 54 }] },
+];

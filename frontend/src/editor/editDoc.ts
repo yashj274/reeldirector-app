@@ -542,6 +542,8 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
       kind: item.role === 'caption' ? 'caption' : 'title', text: item.text.trim().slice(0, 180),
       start: round(item.start), duration: round(Math.min(item.duration, duration - item.start)),
       font: item.fontId, size: sizeName(item), color: colorName(item.color, palette),
+      // Exact size and colour; the named ones stay for older servers.
+      size_pct: round(item.size, 2), color_hex: /^#[0-9a-f]{6}$/i.test(item.color) ? item.color.toUpperCase() : undefined,
       x: round(clamp(item.x, 0, 100), 2), y: round(clamp(item.y, 0, 100), 2),
       animation: animationIn(item), animation_out: animationOut(item), effect: textEffect(item),
     }));

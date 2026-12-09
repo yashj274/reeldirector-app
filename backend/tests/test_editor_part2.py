@@ -531,3 +531,24 @@ class FontLibraryTests(unittest.TestCase):
         assets = (Path(__file__).resolve().parents[2] / 'frontend/src/editor/fontAssets.ts').read_text()
         for stem in _re.findall(r"expoFamily: \{ \d+: '([A-Za-z0-9_]+)' \}", ts):
             self.assertIn(f"{stem}: require(", assets)
+
+
+class ExactTextTests(unittest.TestCase):
+    def test_exact_size_and_colour_reach_the_subtitles(self):
+        import render_text
+        styles, size, _ = render_text._style('T', 1080, 1920, 'anton', 'large', 'white', 'title', 'none', 12, '#FF4FD8')
+        self.assertAlmostEqual(size, 1080 * 0.12)
+        self.assertIn('&H00D84FFF', styles[0])  # BGR
+        styles, size, _ = render_text._style('T', 1080, 1920, 'anton', 'large', 'white', 'title', 'none')
+        self.assertAlmostEqual(size, 1080 * render_text.TITLE_SCALE['large'])
+        self.assertTrue(render_text.is_dark_hex('#111111'))
+        self.assertFalse(render_text.is_dark_hex('#FFB000'))
+        self.assertIsNone(render_text.hex_bgr('pink'))
+
+    def test_export_keeps_exact_text_fields(self):
+        body = server.ExportIn(segments=[{'shot_index': 0, 'trim_start_seconds': 0, 'trim_end_seconds': 2}],
+                               text_items=[{'text': 'Groovy', 'start': 0, 'duration': 1.5, 'font': 'shrikhand', 'size': 'large',
+                                            'color': 'gold', 'size_pct': 11, 'color_hex': '#ffb000'}])
+        run = asyncio.run(run_mocked_export(body, project()))
+        item = run.render.call_args.kwargs['text_items'][0]
+        self.assertEqual((item['size_pct'], item['color_hex'], item['font']), (11.0, '#FFB000', 'shrikhand'))

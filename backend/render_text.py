@@ -201,7 +201,26 @@ def resolve_effect(effect, kind):
     return 'box' if kind == 'caption' else 'soft'
 
 
-def _style(name, width, height, font_id, size, color, kind='title', effect=None):
+def hex_bgr(color_hex):
+    """'#RRGGBB' -> 'BBGGRR' (ASS order), or None."""
+    text = str(color_hex or '')
+    if len(text) != 7 or text[0] != '#':
+        return None
+    try:
+        int(text[1:], 16)
+    except ValueError:
+        return None
+    return (text[5:7] + text[3:5] + text[1:3]).upper()
+
+
+def is_dark_hex(color_hex):
+    """Dark text gets light outlines/boxes. Same rule as isDarkText in textEffects.ts."""
+    text = str(color_hex or '')
+    r, g, b = (int(text[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.3
+
+
+def _style(name, width, height, font_id, size, color, kind='title', effect=None, size_pct=None, color_hex=None):
     """Return (style lines, font size, shadow) for one text item.
 
     shadow is None or (style name, x offset, y offset, blur) for a separate soft
@@ -209,11 +228,14 @@ def _style(name, width, height, font_id, size, color, kind='title', effect=None)
     """
     family, _, bold = font_info(font_id)
     scale = CAPTION_SCALE if kind == 'caption' else TITLE_SCALE
-    font_size = min(width, height) * scale.get(size, scale['medium'])  # the em, as the preview's CSS font-size
+    # The exact size (% of the shorter edge) and colour when the app sends them; else the named ones.
+    exact = float(size_pct) if size_pct else 0.0
+    font_size = min(width, height) * (exact / 100 if 1 <= exact <= 25 else scale.get(size, scale['medium']))  # the em
     ass_size = ass_font_size(font_id, font_size)
-    text_color = '&H00' + COLORS.get(color, 'FFFFFF')
+    bgr = hex_bgr(color_hex)
+    text_color = '&H00' + (bgr or COLORS.get(color, 'FFFFFF'))
     effect = resolve_effect(effect, kind)
-    dark = color == 'black'
+    dark = is_dark_hex(color_hex) if bgr else color == 'black'
     contrast = 'FFFFFF' if dark else '000000'
 
     def line(style_name, primary, border_style, outline, outline_color):
@@ -318,7 +340,8 @@ def write_text_items(path, width, height, items):
         kind = 'caption' if item.get('kind') == 'caption' else 'title'
         name = f'Text{index + 1}'
         item_styles, font_size, shadow = _style(name, width, height, item.get('font', 'inter'), item.get('size', 'medium'),
-                                                item.get('color', 'white'), kind, item.get('effect'))
+                                                item.get('color', 'white'), kind, item.get('effect'),
+                                                item.get('size_pct'), item.get('color_hex'))
         font_id = item.get('font', 'inter')
         text = (wrap_text(item['text'], font_size, width * .92, 3, font_id) if kind == 'caption'
                 else wrap_text(item['text'], font_size, width * .9, 2, font_id))
