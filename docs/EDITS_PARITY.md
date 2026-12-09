@@ -61,7 +61,7 @@ like transitions) — start with In & out and Motion (~30), then Styles.
 | Edits | Ours |
 |---|---|
 | **Filters**: ~60 named, 3-column grid with live previews, strength | ✅ new: 67 filters (Edits names: Saudade, Cafuné, Oslo, Paris, Jakarta, Toasty, …, BlueHour) in a 3-column grid, preview = export |
-| **Adjust** sheet: Adjust · WB · HSL · Style · Wheels (Global/Shadows/Midtones/Highlights) · Curves; "Save adjustment"; Reset | Brightness only | ⬜ Adjust (brightness, contrast, saturation, warmth, tint, highlights, shadows, fade, vignette, sharpen) first, then HSL / wheels / curves |
+| **Adjust** sheet: Adjust · WB · HSL · Style · Wheels (Global/Shadows/Midtones/Highlights) · Curves; "Save adjustment"; Reset | ✅ Adjust tab (PR #67): Brightness, Contrast, Saturation, Warmth, Fade, Reset; preview = export | ⬜ still to do: tint, highlights, shadows, vignette, sharpen, then HSL / wheels / curves |
 
 ## 6. Text editor
 Top: "Apply to track" radio · Done. Toolbar: edit ✎ · styles · **Aa** fonts · colour · align ·

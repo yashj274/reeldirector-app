@@ -173,7 +173,8 @@ Gaps / next steps, in order:
 `docs/EDITS_PARITY.md` lists everything seen in the owner's Edits recordings, what we have,
 what is missing, and open questions. Done in PR #64–#65: 67 named filters (one source:
 `tools/filter_presets.py` writes looks.ts + render_filters.py), Opacity, scrolling tool row.
-Next from that doc: Effects layer (In & out, Motion, Styles), Adjust panel, text styles/titles
+Adjust tab done in PR #67 (contrast, saturation, warmth, fade).
+Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
 and font library, Edits-style header (Next pill) and coloured layer bars.
 
 ## Owner's Mac setup
