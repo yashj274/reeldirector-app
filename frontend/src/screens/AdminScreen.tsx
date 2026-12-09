@@ -8,8 +8,11 @@ import { useRouter } from 'expo-router';
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
+import { FunnelPanel, HealthPanel, LivePanel, OverviewAnalytics } from './admin/AnalyticsPanels';
 
-type AdminTab = 'overview' | 'users' | 'projects';
+type AdminTab = 'overview' | 'live' | 'funnel' | 'health' | 'users' | 'projects';
+const TABS: [AdminTab, string][] = [['overview', 'Overview'], ['live', 'Live'], ['funnel', 'Funnel'], ['health', 'Health'], ['users', 'Users'], ['projects', 'Projects']];
+const LIST_TABS: AdminTab[] = ['users', 'projects'];
 type PageResult = { items: any[]; page: number; per_page: number; has_more?: boolean; total?: number };
 
 const SERVICE_LABELS: Record<string, string> = {
@@ -44,7 +47,7 @@ export default function AdminScreen() {
   }, []);
 
   const loadPage = useCallback(async (selectedTab: AdminTab, selectedPage: number) => {
-    if (selectedTab === 'overview') return;
+    if (!LIST_TABS.includes(selectedTab)) return;
     setLoading(true);
     setError('');
     try {
@@ -71,7 +74,7 @@ export default function AdminScreen() {
   }, [loadOverview]);
 
   useEffect(() => {
-    if (allowed && tab !== 'overview') void loadPage(tab, page);
+    if (allowed && LIST_TABS.includes(tab)) void loadPage(tab, page);
   }, [allowed, tab, page, loadPage]);
 
   const selectTab = (next: AdminTab) => {
@@ -81,9 +84,12 @@ export default function AdminScreen() {
     setError('');
   };
 
+  // Refresh also reloads the analytics panels.
+  const [refreshKey, setRefreshKey] = useState(0);
   const retry = () => {
     setError('');
-    if (tab === 'overview') {
+    setRefreshKey((value) => value + 1);
+    if (!LIST_TABS.includes(tab)) {
       setChecking(true);
       void loadOverview().catch((cause: any) => setError(cause?.message || 'Could not load admin overview.'))
         .finally(() => setChecking(false));
@@ -118,13 +124,13 @@ export default function AdminScreen() {
           </View>
         ) : (
           <>
-            <View style={styles.tabBar}>
-              {(['overview', 'users', 'projects'] as AdminTab[]).map((item) => (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabScroll} contentContainerStyle={styles.tabBar}>
+              {TABS.map(([item, label]) => (
                 <Pressable key={item} style={[styles.tab, tab === item && styles.tabOn]} onPress={() => selectTab(item)} accessibilityRole="button" accessibilityState={{ selected: tab === item }} testID={`admin-tab-${item}`}>
-                  <Text style={[styles.tabText, tab === item && styles.tabTextOn]}>{item[0].toUpperCase() + item.slice(1)}</Text>
+                  <Text style={[styles.tabText, tab === item && styles.tabTextOn]}>{label}</Text>
                 </Pressable>
               ))}
-            </View>
+            </ScrollView>
             <ScrollView contentContainerStyle={styles.content}>
               {!!error && <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text><Pressable onPress={retry} accessibilityRole="button"><Text style={styles.retryText}>Try again</Text></Pressable></View>}
               {tab === 'overview' && <>
@@ -140,27 +146,20 @@ export default function AdminScreen() {
                   </View>
                   <Ionicons name="chevron-forward" size={20} color={theme.color.onSurface3} />
                 </Pressable>
+                <OverviewAnalytics key={refreshKey} />
                 {overview ? <>
                   <View style={styles.metrics}>
                     <View style={styles.metric}><Text style={styles.metricLabel}>TOTAL PROJECTS</Text><Text style={styles.metricValue}>{overview.project_count ?? '—'}</Text></View>
                     <View style={styles.metric}><Text style={styles.metricLabel}>CONNECTED SERVICES</Text><Text style={styles.metricValue}>{Object.values(overview.services || {}).filter(Boolean).length}<Text style={styles.metricUnit}> / {Object.keys(overview.services || {}).length}</Text></Text></View>
                   </View>
-                  <Text style={styles.sectionTitle}>Service status</Text>
-                  <Text style={styles.sectionTitle}>Service configuration</Text>
-                  <View style={styles.card}>
-                    {Object.entries(overview.services || {}).map(([key, ready]: [string, any]) => (
-                      <View key={key} style={styles.serviceRow}>
-                        <View style={[styles.serviceDot, ready ? styles.dotReady : styles.dotOff]} />
-                        <Text style={styles.serviceName}>{SERVICE_LABELS[key] || key}</Text>
-                        <Text style={[styles.serviceState, ready ? styles.textReady : styles.textOff]}>{ready ? 'Configured' : 'Needs setup'}</Text>
-                      </View>
-                    ))}
-                  </View>
                   <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Recent projects</Text><Pressable onPress={() => selectTab('projects')} accessibilityRole="button"><Text style={styles.link}>View all</Text></Pressable></View>
                   {(overview.recent_projects || []).length ? overview.recent_projects.map((project: any) => <ProjectRow key={project.id} project={project} />) : <Empty text="No projects have been created yet." />}
                 </> : loading ? <View style={styles.center}><ActivityIndicator color={theme.color.brand} /></View> : <Empty text="Admin overview is not available." />}
               </>}
-              {tab !== 'overview' && <>
+              {tab === 'live' && <LivePanel key={refreshKey} />}
+              {tab === 'funnel' && <FunnelPanel key={refreshKey} />}
+              {tab === 'health' && <HealthPanel key={refreshKey} services={overview?.services} serviceLabels={SERVICE_LABELS} />}
+              {LIST_TABS.includes(tab) && <>
                 <View style={styles.listHeading}><Text style={styles.sectionTitle}>{tab === 'users' ? 'Accounts' : 'Projects'}</Text><Text style={styles.muted}>Page {page}{tab === 'projects' && pageData?.total !== undefined ? ` · ${pageData.total} total` : ''}</Text></View>
                 {loading ? <View style={styles.center}><ActivityIndicator color={theme.color.brand} /><Text style={styles.muted}>Loading {tab}…</Text></View>
                   : tab === 'users' ? (pageData?.items || []).length ? pageData!.items.map((account: any) => <UserRow key={account.id} account={account} />) : <Empty text="No accounts on this page." />
@@ -170,7 +169,7 @@ export default function AdminScreen() {
                   <Pressable style={[styles.pageButton, pageData?.has_more === false && styles.pageDisabled]} disabled={!pageData?.has_more || loading} onPress={() => setPage((value) => value + 1)} accessibilityRole="button"><Text style={styles.pageButtonText}>Next</Text></Pressable>
                 </View>
               </>}
-              <Text style={styles.footerNote}>Read-only operations panel · Sensitive media and secret keys are not shown.</Text>
+              <Text style={styles.footerNote}>Read-only operations panel · Analytics store no video, images or message text.</Text>
             </ScrollView>
           </>
         )}
@@ -212,8 +211,9 @@ const styles = StyleSheet.create({
   back: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   headerCopy: { flex: 1 }, eyebrow: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, letterSpacing: 1.5 }, title: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xxl, marginTop: 2 },
   refresh: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
-  tabBar: { flexDirection: 'row', marginHorizontal: 18, padding: 4, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
-  tab: { flex: 1, minHeight: 40, borderRadius: 9, alignItems: 'center', justifyContent: 'center' }, tabOn: { backgroundColor: theme.color.brand }, tabText: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.base }, tabTextOn: { color: theme.color.white },
+  tabScroll: { flexGrow: 0, marginHorizontal: 18 },
+  tabBar: { flexDirection: 'row', padding: 4, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
+  tab: { minHeight: 40, paddingHorizontal: 14, borderRadius: 9, alignItems: 'center', justifyContent: 'center' }, tabOn: { backgroundColor: theme.color.brand }, tabText: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.base }, tabTextOn: { color: theme.color.white },
   content: { padding: 18, paddingBottom: 44, gap: 12 }, welcome: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, gap: 12 }, welcomeTitle: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, marginBottom: 4 }, muted: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, lineHeight: 18 }, mutedCenter: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, lineHeight: 21, textAlign: 'center', maxWidth: 430 },
   livePill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: theme.color.brandTint, borderRadius: theme.radius.pill }, liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.color.brand }, liveText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, letterSpacing: 0.7 },
   metrics: { flexDirection: 'row', gap: 10 }, metric: { flex: 1, padding: 15, borderRadius: theme.radius.md, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border }, metricLabel: { fontFamily: theme.font.textBold, color: theme.color.onSurface3, fontSize: theme.size.sm, letterSpacing: 0.8 }, metricValue: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.xxl, marginTop: 8 }, metricUnit: { fontFamily: theme.font.textBold, color: theme.color.onSurface3, fontSize: theme.size.lg },

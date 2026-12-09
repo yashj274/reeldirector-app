@@ -31,6 +31,7 @@ import render_stabilize
 import render_transitions
 import reference_library as reflib
 import reference_seed
+import analytics
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
 from fastapi.responses import FileResponse, JSONResponse
@@ -1116,6 +1117,10 @@ def _send_claude_response(
     else:
         response = client.messages.create(**request)
     usage = getattr(response, "usage", None)
+    analytics.record("ai_call", ms=(time.perf_counter() - started) * 1000, ok=True, props={
+        "task": task or "default", "model": claude_model, "provider": "claude",
+        "in": getattr(usage, "input_tokens", 0) or 0, "out": getattr(usage, "output_tokens", 0) or 0,
+    })
     log.info("claude task=%s model=%s ms=%s in=%s out=%s stop=%s",
              task or "default", claude_model, round((time.perf_counter() - started) * 1000),
              getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None),
@@ -1137,10 +1142,22 @@ async def chat_once(
     Uses Claude when ANTHROPIC_API_KEY is set, otherwise Gemini. Pass `task=` to pick
     the Claude model and thinking mode; Gemini ignores it.
     """
-    if ai_provider() == "claude":
-        return await asyncio.to_thread(_send_claude_response, system, prompt, images, **options)
-    options.pop("task", None)
-    return await asyncio.to_thread(_send_gemini_response, system, prompt, images, **options)
+    task = options.get("task") or "default"
+    started = time.perf_counter()
+    provider = ai_provider()
+    try:
+        if provider == "claude":
+            # Successful Claude calls are recorded with their tokens in _send_claude_response.
+            return await asyncio.to_thread(_send_claude_response, system, prompt, images, **options)
+        options.pop("task", None)
+        text = await asyncio.to_thread(_send_gemini_response, system, prompt, images, **options)
+        analytics.record("ai_call", ms=(time.perf_counter() - started) * 1000, ok=True,
+                         props={"task": task, "model": "gemini", "provider": "gemini"})
+        return text
+    except Exception as exc:
+        analytics.record("ai_call", ms=(time.perf_counter() - started) * 1000, ok=False,
+                         props={"task": task, "provider": provider, "error": type(exc).__name__})
+        raise
 
 def extract_json(text: str) -> Any:
     """Pull the first JSON object/array from an LLM response."""
@@ -1213,6 +1230,100 @@ def _admin_project_summary(row: Dict[str, Any]) -> Dict[str, Any]:
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
     }
+
+
+# ---------------- Analytics ----------------
+SERVER_STARTED_AT = datetime.now(timezone.utc)
+_events_table_ready = True
+_event_limits: Dict[str, List[float]] = {}
+
+
+class EventsIn(BaseModel):
+    session_id: str = Field(default="", max_length=60)
+    platform: str = Field(default="web", max_length=10)
+    events: List[Dict[str, Any]] = Field(default_factory=list, max_length=25)
+
+
+async def _insert_events(rows: List[Dict[str, Any]]) -> None:
+    global _events_table_ready
+    if not rows or not _events_table_ready or supabase is None:
+        return
+    try:
+        await supabase.table(analytics.EVENT_TABLE).insert(rows).execute()
+    except Exception as exc:
+        if _table_missing(exc, analytics.EVENT_TABLE):
+            _events_table_ready = False
+            log.warning("Analytics table is missing; paste supabase/app_events.sql in the SQL Editor")
+        else:
+            log.info("Could not store analytics events: %s", exc)
+
+
+async def flush_server_events_forever() -> None:
+    while True:
+        await asyncio.sleep(20)
+        await _insert_events(analytics.take_buffer())
+
+
+@api.post("/events")
+async def collect_events(body: EventsIn, user=Depends(current_user)):
+    """Usage events from the app (screens, steps of the reel flow, errors)."""
+    now = time.time()
+    recent = [t for t in _event_limits.get(user["id"], []) if now - t < 600]
+    if len(recent) >= 60:  # 60 batches (up to 1,500 events) per user per 10 minutes
+        return {"stored": 0, "limited": True}
+    _event_limits[user["id"]] = [*recent, now]
+    rows = analytics.clean_client_events(body.events, user_id=user["id"], session_id=body.session_id, platform=body.platform)
+    await _insert_events(rows)
+    return {"stored": len(rows)}
+
+
+async def _read_all(table: str, columns: str, since: Optional[str] = None, limit: int = 100_000) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    page = 1000
+    while len(rows) < limit:
+        query = get_supabase().table(table).select(columns)
+        if since:
+            query = query.gte("at" if table == analytics.EVENT_TABLE else "created_at", since)
+        result = await query.order("id").range(len(rows), len(rows) + page - 1).execute()
+        batch = result.data or []
+        rows.extend(batch)
+        if len(batch) < page:
+            break
+    return rows
+
+
+@api.get("/admin/analytics")
+async def admin_analytics(days: int = Query(7, ge=1, le=90), _user=Depends(require_admin)):
+    now = datetime.now(timezone.utc)
+    # Retention looks back six weeks, so read at least that much activity.
+    since = (now - timedelta(days=max(days, 42))).isoformat()
+    await _insert_events(analytics.take_buffer())  # include the latest server events
+    global _events_table_ready
+    try:
+        events = await _read_all(analytics.EVENT_TABLE, "at,user_id,session_id,platform,name,props,ms,ok", since)
+        _events_table_ready = True  # the table may have been created since the last failed write
+    except Exception as exc:
+        if not _table_missing(exc, analytics.EVENT_TABLE):
+            log.warning("Analytics events could not be read: %s", exc)
+        _events_table_ready = False
+        events = []
+    events_ready = _events_table_ready
+    try:
+        projects = await _read_all("projects", "id,user_id,created_at", (now - timedelta(days=days)).isoformat())
+        jobs = await _read_all("render_jobs", "id,user_id,status,error,created_at,updated_at", (now - timedelta(days=days)).isoformat())
+        users: List[Dict[str, Any]] = []
+        for page in range(1, 51):
+            batch = await get_supabase().auth.admin.list_users(page=page, per_page=1000)
+            users.extend({"id": str(u.id), "created_at": u.created_at} for u in batch or [])
+            if len(batch or []) < 1000:
+                break
+    except Exception as exc:
+        log.exception("Admin analytics could not read data")
+        raise HTTPException(503, "Could not load analytics") from exc
+    report = analytics.build_report(events=events, users=users, projects=projects, jobs=jobs, days=days,
+                                    now=now, server_started_at=SERVER_STARTED_AT)
+    report["events_table_ready"] = events_ready
+    return report
 
 
 @api.get("/admin/overview")
@@ -1327,6 +1438,11 @@ class InstagramImportIn(BaseModel):
 class StudioChatIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     history: List[Dict[str, str]] = Field(default_factory=list)
+
+
+def _table_missing(exc: Exception, table: str) -> bool:
+    text = str(exc)
+    return table in text and ("does not exist" in text or "PGRST205" in text or "schema cache" in text)
 
 
 def _reference_table_missing(exc: Exception) -> bool:
@@ -4394,6 +4510,8 @@ async def _startup():
         log.warning("Supabase is not configured; authenticated routes will return 503")
         return
     supabase = await create_async_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
+    analytics.record("server_start")
+    asyncio.create_task(flush_server_events_forever())
     if os.environ.get("RENDER_WORKER_AUTOSTART", "1") == "1":
         render_worker_supervisor = asyncio.create_task(supervise_render_worker())
 

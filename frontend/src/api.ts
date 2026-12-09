@@ -6,6 +6,7 @@ import { decode } from 'base64-arraybuffer';
 import { getSupabase, hasSupabaseConfig } from '@/src/supabase';
 import { getLanguage } from '@/src/i18n';
 import { logBeta } from '@/src/betaLog';
+import { setAnalyticsSender, track } from '@/src/analytics';
 import { toEditProject } from '@/src/editor/project';
 import { shotStatusAfterRating } from '@/src/shotFlow';
 import { displayFirstName } from '@/src/displayName';
@@ -587,6 +588,7 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
   try {
     res = await trackBackendCall(() => fetch(`${BASE}/api${path}`, { ...opts, headers }));
   } catch {
+    if (path !== '/events') track('api_unreachable', { path: path.split('?')[0] });
     throw friendlyServiceError('The service did not respond.');
   }
   // Any HTTP response, even an error, means the server is awake.
@@ -595,6 +597,7 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
+    if (path !== '/events' && res.status !== 401) track('api_error', { path: path.split('?')[0], status: res.status });
     const msg = (data && (data.detail || data.message)) || `HTTP ${res.status}`;
     const message = typeof msg === 'string' ? msg : JSON.stringify(msg);
     const error = res.status === 429 || res.status >= 500 ? friendlyServiceError(message || `HTTP ${res.status}`) : new Error(message);
@@ -602,6 +605,11 @@ async function request(path: string, opts: RequestInit = {}): Promise<any> {
   }
   return data;
 }
+
+setAnalyticsSender(async (body) => {
+  if (!(await getToken())) throw Object.assign(new Error('signed out'), { status: 401 });
+  return request('/events', { method: 'POST', body: JSON.stringify(body), keepalive: true });
+});
 
 /** A clip's preview copies (smooth slow motion, voice clean-up), for clean-up. */
 function previewFiles(clip: any): string[] {
@@ -820,6 +828,7 @@ export const api = {
   warmBackend,
   adminAccess: async () => request('/auth/me'),
   adminOverview: async () => request('/admin/overview'),
+  adminAnalytics: async (days = 7) => request(`/admin/analytics?days=${days}`),
   adminUsers: async (page = 1) => request(`/admin/users?page=${page}&per_page=20`),
   adminProjects: async (page = 1) => request(`/admin/projects?page=${page}&per_page=20`),
   deleteAccount: async () => request('/account', { method: 'DELETE' }),
@@ -894,7 +903,10 @@ export const api = {
     const key = JSON.stringify(payload);
     const active = pendingProjectCreates.get(key);
     if (active) return active;
-    const task = createProjectOnce(payload).finally(() => pendingProjectCreates.delete(key));
+    const task = createProjectOnce(payload).then((project: any) => {
+      track('project_created', { category: payload?.shoot_type || '' });
+      return project;
+    }).finally(() => pendingProjectCreates.delete(key));
     pendingProjectCreates.set(key, task);
     return task;
   },
