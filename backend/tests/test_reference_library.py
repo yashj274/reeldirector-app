@@ -84,3 +84,32 @@ def test_prompt_and_summary():
 def test_breakdown_prompt_mentions_frames():
     assert "4 frames" in reflib.breakdown_prompt(frame_count=4, notes="x")
     assert "No frames" in reflib.breakdown_prompt(notes="a reel")
+
+
+class TestBuiltinLibrary:
+    def test_seed_covers_every_category_with_clean_breakdowns(self):
+        import reference_seed
+        refs = reference_seed.builtin_references()
+        assert len(refs) >= 48
+        ids = [ref["id"] for ref in refs]
+        assert len(ids) == len(set(ids))
+        categories = {ref["category"] for ref in refs}
+        for category in ("wedding", "travel", "food", "fashion", "gym", "product", "real_estate", "cafe",
+                         "restaurant", "event", "documentary", "business", "lifestyle", "daily_vlog",
+                         "social_media", "cinematic"):
+            assert category in categories
+        for ref in refs:
+            assert reference_seed.is_builtin(ref["id"])
+            assert ref["breakdown"]["hook"] and ref["breakdown"]["why_it_works"]
+            assert ref["breakdown"]["shots"][0]["purpose"] == "hook"
+
+    def test_storyboard_and_director_find_patterns(self):
+        import reference_seed
+        refs = reference_seed.builtin_references()
+        picked = reflib.pick_references(refs, category="cafe", style="cinematic", mood="Cozy",
+                                        text="latte art at our coffee shop")
+        assert picked
+        assert picked[0]["category"] == "cafe"
+        hint = reflib.shot_technique(picked, {"purpose": "hook", "camera_movement": "static"})
+        assert "macro" in hint
+        assert reflib.shot_technique(picked, {"purpose": "nothing", "camera_movement": ""}) == ""

@@ -30,6 +30,7 @@ import render_preview
 import render_stabilize
 import render_transitions
 import reference_library as reflib
+import reference_seed
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
 from fastapi.responses import FileResponse, JSONResponse
@@ -1356,17 +1357,32 @@ def _invalidate_references() -> None:
     _reference_cache.update(at=0.0, items=None)
 
 
+async def usable_references() -> List[Dict[str, Any]]:
+    """The Studio's references first, then the built-in starter library."""
+    return [*await load_references(), *reference_seed.builtin_references()]
+
+
 async def references_for_project(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
-    refs = await load_references()
-    if not refs:
-        return []
+    refs = await usable_references()
     return reflib.pick_references(
         refs, category=str(doc.get("shoot_type") or ""), style=str(doc.get("style") or ""),
         mood=str(doc.get("mood") or ""), text=f"{doc.get('title') or ''} {doc.get('purpose') or ''}",
     )
 
 
+async def project_references(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The references the project's storyboard was built from, or the closest ones."""
+    refs = await usable_references()
+    ids = set(doc.get("reference_ids") or [])
+    chosen = [ref for ref in refs if ref.get("id") in ids]
+    return chosen or reflib.pick_references(
+        refs, category=str(doc.get("shoot_type") or ""), style=str(doc.get("style") or ""),
+        mood=str(doc.get("mood") or ""), text=f"{doc.get('title') or ''} {doc.get('purpose') or ''}",
+    )
+
+
 async def mark_references_used(ids: List[str]) -> None:
+    ids = [ref_id for ref_id in ids if not reference_seed.is_builtin(ref_id)]
     if not ids:
         return
     try:
@@ -1450,7 +1466,7 @@ async def studio_overview(_user=Depends(require_admin)):
         pass
     return {
         "table_ready": table_ready,
-        "summary": reflib.library_summary(refs),
+        "summary": {**reflib.library_summary(refs), "builtin": len(reference_seed.builtin_references())},
         "sources": {
             "curated": True, "upload": True,
             "pexels": bool(PEXELS_API_KEY),
@@ -2098,6 +2114,8 @@ UI_TRANSLATION_SOURCE = {
     "sound_on": "Turn sound on",
     "sound_off": "Turn sound off",
     "ai_checking_framing": "Measured on your phone · AI is checking the framing…",
+    "review_details": "Show scores and tips",
+    "review_hide_details": "Hide scores",
     "ai_review_unavailable": "Measured on your phone · AI framing check unavailable",
     "removing_take": "Removing that take…",
     "clip_save_failed": "This clip did not upload. Check your connection.",
@@ -2839,6 +2857,7 @@ async def director_instruct(body: DirectorInstructionIn, user=Depends(ai_rate_li
     shot = doc["storyboard"][body.shot_index]
     selected_code = str(body.language or doc.get("language") or "en").lower()
     language = LANGUAGE_NAMES.get(selected_code, "English")
+    technique = reflib.shot_technique(await project_references(doc), shot)
     prompt = f"""PLANNED SHOT {body.shot_index + 1} of {len(doc['storyboard'])} (role in the reel: {shot.get('purpose') or 'shot'})
 Title: {shot['title']}
 What it must show: {shot['description']}
@@ -2847,6 +2866,7 @@ Camera movement: {shot['camera_movement']}
 Planned direction: {shot.get('instruction') or shot['direction']}
 Reel: {doc.get('title') or ''} ({doc.get('shoot_type') or ''}, {doc.get('style') or ''}). Purpose: {doc.get('purpose') or ''}
 Environment scan (objects and positions in this place): {json.dumps(doc.get('scene_map') or {}, ensure_ascii=False)[:2500]}
+{("How professional reels film this kind of shot (use it to choose the framing, angle and how slowly to move; never mention it):" + chr(10) + technique) if technique else ""}
 Reply in {language}.
 
 Look at the current camera frame. Is the planned subject in it, at the planned shot size? Give the ONE next step that moves this frame toward the planned shot."""
@@ -2985,6 +3005,7 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
         storyboard = doc.get("storyboard") or []
         shot = storyboard[body.shot_index] if 0 <= body.shot_index < len(storyboard) else {}
         target = clip_review_target(shot, body.director_instruction)
+        technique = reflib.shot_technique(await project_references(doc), shot) if shot else ""
         measured = {key: local.get(key) for key in ("sharpness_score", "exposure_score", "stability_score", "issues")
                     if local.get(key) is not None} if local else "not measured"
         selected_code = str(body.language or doc.get("language") or "en").lower()
@@ -2994,6 +3015,7 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
             f"Target shot: {json.dumps(target, ensure_ascii=False)}\n"
             f"The reel is about: {doc.get('purpose') or doc.get('title')}\n"
             f"Measured on the device: {json.dumps(measured, ensure_ascii=False)}\n"
+            + (f"How professional reels film this kind of shot (judge framing against it; base a tip on it when useful, without mentioning reels):\n{technique}\n" if technique else "") +
             f"Write tips and reason in {LANGUAGE_NAMES.get(selected_code, 'English')}.",
             frames, task="clip_quality", max_output_tokens=400,
             max_attempts=2, timeout=QUALITY_AI_TIMEOUT,
