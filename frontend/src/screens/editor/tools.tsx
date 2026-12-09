@@ -137,8 +137,10 @@ function FilterSwatches({ options, selected, intensity, frame, onSelect, onInten
 }
 
 // Adjust sliders like Edits: centre = no change. Fade only goes one way.
-const ADJUST_SLIDERS: ['contrast' | 'saturation' | 'warmth' | 'fade', string, boolean][] = [
-  ['contrast', 'Contrast', true], ['saturation', 'Saturation', true], ['warmth', 'Warmth', true], ['fade', 'Fade', false],
+const ADJUST_SLIDERS: [keyof Adjust & string, string, boolean][] = [
+  ['contrast', 'Contrast', true], ['saturation', 'Saturation', true], ['warmth', 'Warmth', true], ['tint', 'Tint', true],
+  ['highlights', 'Highlights', true], ['shadows', 'Shadows', true], ['fade', 'Fade', false], ['vignette', 'Vignette', false],
+  ['sharpen', 'Sharpen', false],
 ];
 
 export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, onAdjust, onStart, onRetake, retaking, preview }: {

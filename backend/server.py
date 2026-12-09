@@ -900,6 +900,14 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         video_filter = render_stabilize.crop_filter(steady, trim_start_seconds, source_length, commands) + "," + video_filter
     if trim_end_seconds is not None:
         video_filter = video_filter.replace(",format=yuv420p", ",tpad=stop_mode=clone:stop_duration=1,format=yuv420p")
+    # The GPU part of the preview first (style, then Adjust grade), then the colour looks, as the
+    # preview applies the clip's CSS filters to the shader's output.
+    style = render_effects.style_filter(render_effects.style_of(effect), width, height)
+    if style:  # per-pixel style (mirror, RGB split, …)
+        video_filter = video_filter.replace(",format=yuv420p", f",{style},format=yuv420p")
+    graded = render_filters.grade_filter(adjust, width, height, output_file.with_suffix(".vignette.png"))
+    if graded:  # Adjust: tint, highlights, shadows, vignette, sharpen
+        video_filter = video_filter.replace(",format=yuv420p", f",{graded},format=yuv420p")
     preset = render_filters.filter_for(filter_preset, filter_intensity)
     if preset:
         video_filter = video_filter.replace(",format=yuv420p", f",{preset},format=yuv420p")
@@ -917,9 +925,6 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         # (the preview applies the clip's look first, then the effect).
         fx = render_effects.fx_filter(effect, clip_seconds, fps, width, output_file.with_suffix(".fx.txt"))
         video_filter = video_filter.replace(",format=yuv420p", f",{fx},format=yuv420p")
-    style = render_effects.style_filter(render_effects.style_of(effect), width, height)
-    if style:  # per-pixel style (mirror, RGB split, …) on the finished look
-        video_filter = video_filter.replace(",format=yuv420p", f",{style},format=yuv420p")
     alpha = max(0.0, min(1.0, float(opacity)))
     if alpha < 0.995:  # the preview shows a see-through clip over black
         video_filter = video_filter.replace(",format=yuv420p", f",format=rgb24,{render_filters.brightness(alpha)},format=yuv420p")

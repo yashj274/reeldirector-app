@@ -184,3 +184,59 @@ def adjust_css(adjust):
 def adjust_filter(adjust):
     css = adjust_css(adjust)
     return ffmpeg_filter(css) if css else ''
+
+
+# ---------------- Adjust drawn per pixel: tint, highlights, shadows, vignette, sharpen ----------------
+# Twins of grade() / style_none in frontend/src/editor/glTransitions.ts (values from looks.ts gradeValues).
+GRADE_KEYS = ('tint', 'highlights', 'shadows', 'vignette', 'sharpen')
+ADJUST_KEYS = ADJUST_KEYS + GRADE_KEYS
+
+
+def grade_values(adjust):
+    if not isinstance(adjust, dict):
+        return [0.0] * 5
+    out = []
+    for key in GRADE_KEYS:
+        try:
+            number = float(adjust.get(key) or 0)
+        except (TypeError, ValueError):
+            number = 0.0
+        low = 0 if key in ('vignette', 'sharpen') else -100
+        out.append(max(low, min(100, number)) / 100 if number == number else 0.0)
+    return out
+
+
+def vignette_mask(width, height, amount):
+    """uint8 mask (255 = untouched), the shader's 1 - v * smoothstep(0.35, 1, d) at pixel centres."""
+    import numpy as np
+    asp = width / height
+    ys, xs = np.mgrid[0:height, 0:width]
+    u = ((xs + 0.5) / width - 0.5) * asp
+    v = (ys + 0.5) / height - 0.5
+    d = np.sqrt(u * u + v * v) / math.hypot(asp * 0.5, 0.5)
+    t = np.clip((d - 0.35) / 0.65, 0, 1)
+    smooth = t * t * (3 - 2 * t)
+    return np.round(255 * (1 - amount * smooth)).astype(np.uint8)
+
+
+def grade_filter(adjust, width, height, mask_path):
+    """Filtergraph text (one input, one output) for the GPU-drawn Adjust sliders, or ''."""
+    tint, highlights, shadows, vignette, sharpen = grade_values(adjust)
+    parts = []
+    if sharpen > 0:
+        # Before the colour work, as the preview sharpens the clip it samples.
+        parts.append(f"unsharp=lx=3:ly=3:la={sharpen * 1.5:.4f}:cx=3:cy=3:ca={sharpen * 1.5:.4f}")
+    if tint:
+        parts += ['format=rgb24', f"colorchannelmixer=rr={1 + 0.08 * tint:.5f}:gg={1 - 0.12 * tint:.5f}:bb={1 + 0.08 * tint:.5f}"]
+    if highlights or shadows:
+        x = 'val/255'
+        curve = f"clip(255*({x}+{shadows * 0.35:.5f}*{x}*(1-{x})*(1-{x})+{highlights * 0.35:.5f}*{x}*{x}*(1-{x})),0,255)"
+        parts += ['format=rgb24', 'lutrgb=' + ':'.join(f"{c}='{curve}'" for c in 'rgb')]
+    chain = ','.join(parts)
+    if vignette > 0:
+        import cv2
+        cv2.imwrite(str(mask_path), vignette_mask(width, height, vignette))
+        path = str(mask_path).replace('\\', '/').replace(':', '\\:').replace("'", "\\'")
+        chain = (chain + ',' if chain else '') + (
+            f"format=rgb24[gm];movie='{path}',format=rgb24[gv];[gm][gv]blend=all_mode=multiply")
+    return chain

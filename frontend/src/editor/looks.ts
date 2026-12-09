@@ -205,3 +205,13 @@ export function adjustCss(adjust?: { contrast?: number; saturation?: number; war
   if (fade) ops.push(`contrast(${adjustNum(1 - fade * 0.35)}) brightness(${adjustNum(1 + fade * 0.08)})`);
   return ops.join(' ');
 }
+
+/** Adjust sliders drawn on the GPU (tint, highlights, shadows, vignette, sharpen), as -1 – 1. */
+export function gradeValues(adjust?: { tint?: number; highlights?: number; shadows?: number; vignette?: number; sharpen?: number }) {
+  const v = (raw: unknown, low = -100) => {
+    const n = Number(raw ?? 0);
+    return Number.isFinite(n) ? Math.max(low, Math.min(100, n)) / 100 : 0;
+  };
+  return [v(adjust?.tint), v(adjust?.highlights), v(adjust?.shadows), v(adjust?.vignette, 0), v(adjust?.sharpen, 0)];
+}
+export const hasGrade = (adjust?: Parameters<typeof gradeValues>[0]) => gradeValues(adjust).some((value) => value !== 0);
