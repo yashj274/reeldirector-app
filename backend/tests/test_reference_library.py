@@ -121,3 +121,17 @@ def test_overlay_opacity_is_clamped():
     assert server._overlay_opacity({"opacity": 7}) == 1.0
     assert server._overlay_opacity({"opacity": "x"}) == 1.0
     assert server._overlay_opacity({}) == 1.0
+
+
+def test_adjust_css_matches_the_app_and_renders():
+    import subprocess
+    import render_filters as rf
+    # The same expectations live in frontend/tests/editorPart2.test.mjs (adjustCss).
+    assert rf.adjust_css({}) == ''
+    assert rf.adjust_css({"contrast": 50, "saturation": -40, "warmth": 60, "fade": 30}) == \
+        'contrast(1.25) saturate(0.6) sepia(0.21) contrast(0.895) brightness(1.024)'
+    assert rf.adjust_css({"warmth": -50}) == 'hue-rotate(7deg)'
+    assert rf.adjust_css({"contrast": 900, "fade": -5, "saturation": "x"}) == 'contrast(1.5)'
+    graph = rf.adjust_filter({"contrast": 50, "saturation": -40, "warmth": 60, "fade": 30})
+    run = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x64:d=0.1', '-vf', graph, '-f', 'null', '-'])
+    assert run.returncode == 0

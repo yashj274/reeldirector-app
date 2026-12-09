@@ -47,6 +47,9 @@ interface BaseItem {
   signed_url?: string; // temporary preview URL; stripped before persistence
 }
 
+/** Adjust sliders, -100 – 100 (fade 0 – 100). Missing = 0. */
+export type Adjust = { contrast?: number; saturation?: number; warmth?: number; fade?: number };
+
 export interface VideoItem extends BaseItem {
   type: 'video';
   src: string; // Supabase storage path
@@ -62,6 +65,7 @@ export interface VideoItem extends BaseItem {
   motion?: import('./motion').MotionKey[]; // keyframed zoom and position
   smoothSlowMo?: boolean; // export slowed clips with generated in-between frames
   opacity?: number; // 0 – 1, missing = 1; a see-through clip shows the black background
+  adjust?: Adjust; // Adjust sliders (Filters → Adjust)
   frame?: Frame; // only for B-roll / picture-in-picture
 }
 

@@ -189,6 +189,7 @@ class SegmentIn(BaseModel):
     motion: Optional[List[Dict[str, Any]]] = None  # keyframed zoom/position: [{t (0-1 of the clip), scale, x, y}]
     smooth_slow_motion: bool = False  # generate in-between frames for slowed clips
     opacity: float = 1.0  # 0-1; below 1 the clip fades toward the black background
+    adjust: Optional[Dict[str, float]] = None  # Adjust sliders: contrast, saturation, warmth, fade
 
 
 class TextItemIn(BaseModel):
@@ -839,7 +840,7 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           look_intensity: float = 1.0, keyframes: Optional[List[float]] = None,
                           stabilization: Optional[Dict[str, Any]] = None,
                           motion: Optional[List[Dict[str, Any]]] = None, smooth_slow_motion: bool = False,
-                          opacity: float = 1.0) -> None:
+                          opacity: float = 1.0, adjust: Optional[Dict[str, Any]] = None) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
@@ -884,6 +885,9 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
     preset = render_filters.filter_for(filter_preset, filter_intensity)
     if preset:
         video_filter = video_filter.replace(",format=yuv420p", f",{preset},format=yuv420p")
+    adjusted = render_filters.adjust_filter(adjust)
+    if adjusted:  # same order as the preview: clip filter, Adjust, then the reel look
+        video_filter = video_filter.replace(",format=yuv420p", f",{adjusted},format=yuv420p")
     style_filter = render_filters.filter_for(editing_style or "", look_intensity)
     if style_filter:
         video_filter = video_filter.replace(",format=yuv420p", f",{style_filter},format=yuv420p")
@@ -4177,6 +4181,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "filter_intensity": intensity, "transition_in": transition_in,
                 "motion": render_motion.clean(segment.motion), "smooth_slow_motion": bool(segment.smooth_slow_motion),
                 "opacity": max(0.0, min(1.0, float(segment.opacity))) if math.isfinite(float(segment.opacity)) else 1.0,
+                "adjust": {k: segment.adjust.get(k) for k in render_filters.ADJUST_KEYS} if isinstance(segment.adjust, dict) else None,
                 # Legacy per-shot captions (only used without text_items) start at the segment's start.
                 "caption_offset": 0.0, "caption": None,
             })
@@ -4442,7 +4447,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     keyframes=render_transitions.keyframe_times(index, segment_durations[index], joints, body.fps),
                     stabilization=plan["clip"].get("stabilization") if plan["clip"].get("stabilized") else None,
                     motion=plan.get("motion"), smooth_slow_motion=bool(plan.get("smooth_slow_motion")),
-                    opacity=plan.get("opacity", 1.0),
+                    opacity=plan.get("opacity", 1.0), adjust=plan.get("adjust"),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

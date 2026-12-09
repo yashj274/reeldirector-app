@@ -145,3 +145,42 @@ def filter_for(name, intensity=1.0):
     if not css or float(intensity) <= 0:
         return ''
     return FILTERS[name] if float(intensity) >= 1 else ffmpeg_filter(scaled_css(css, intensity))
+
+
+# ---------------- Adjust (per clip; the app's editor/looks.ts adjustCss is the twin) ----------------
+ADJUST_KEYS = ('contrast', 'saturation', 'warmth', 'fade')
+
+
+def _num(value):
+    text = f"{value:.3f}".rstrip('0').rstrip('.')
+    return text if text not in ('', '-0') else '0'
+
+
+def adjust_css(adjust):
+    """CSS filter ops for the Adjust sliders (-100…100; fade 0…100), '' when neutral."""
+    if not isinstance(adjust, dict):
+        return ''
+    def value(key, low=-100):
+        try:
+            number = float(adjust.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        return max(low, min(100, number)) / 100 if number == number else 0.0
+    contrast, saturation, warmth, fade = value('contrast'), value('saturation'), value('warmth'), value('fade', 0)
+    ops = []
+    if contrast:
+        ops.append(f"contrast({_num(1 + contrast * 0.5)})")
+    if saturation:
+        ops.append(f"saturate({_num(1 + saturation)})")
+    if warmth > 0:
+        ops.append(f"sepia({_num(warmth * 0.35)})")
+    elif warmth < 0:
+        ops.append(f"hue-rotate({_num(-warmth * 14)}deg)")
+    if fade:
+        ops.append(f"contrast({_num(1 - fade * 0.35)}) brightness({_num(1 + fade * 0.08)})")
+    return ' '.join(ops)
+
+
+def adjust_filter(adjust):
+    css = adjust_css(adjust)
+    return ffmpeg_filter(css) if css else ''
