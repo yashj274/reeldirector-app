@@ -54,6 +54,8 @@ export type Adjust = {
   tint?: number; highlights?: number; shadows?: number; vignette?: number; sharpen?: number;
   /** Per colour (red … magenta): [hue, saturation, lightness], -100 – 100. */
   hsl?: Partial<Record<'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta', [number, number, number]>>;
+  /** Colour wheels: [hue 0 – 360, amount 0 – 100] for shadows, midtones, highlights. */
+  wheels?: Partial<Record<'shadows' | 'midtones' | 'highlights', [number, number]>>;
 };
 
 export interface VideoItem extends BaseItem {

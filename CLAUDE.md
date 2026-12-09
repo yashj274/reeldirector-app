@@ -192,8 +192,9 @@ Adjust HSL (8 colours) in PR #79: shader `hslAdjust`, export bakes the same math
 (`render_filters.hsl_lut`, lut3d).
 Effect Styles 13 (adds Prism, Light leak, Noir, Duotone, Posterize, Invert) in PR #80.
 Oval out + Reveal transitions in PR #81 (47 total).
-**Resume point:** colour wheels / curves, more effect styles (glitch, film burn), transitions Pan around /
-Quick pan / Scanner. Waiting on the owner: Edits-style header (Next pill + resolution chip), pink vs yellow
+Colour wheels in PR #82 (shader `wheels()`, export: `render_filters.colour_lut` bakes HSL + wheels).
+**Resume point:** curves, more effect styles (glitch, film burn), transitions Pan around / Quick pan /
+Scanner. Waiting on the owner: Edits-style header (Next pill + resolution chip), pink vs yellow
 highlights, Links / Doodles / Text to speech.
 
 ## Owner's Mac setup

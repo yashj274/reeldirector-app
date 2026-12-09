@@ -224,12 +224,13 @@ def grade_filter(adjust, width, height, mask_path):
     """Filtergraph text (one input, one output) for the GPU-drawn Adjust sliders, or ''."""
     tint, highlights, shadows, vignette, sharpen = grade_values(adjust)
     hsl = hsl_values(adjust.get('hsl') if isinstance(adjust, dict) else None)
+    wheels = wheel_values(adjust.get('wheels') if isinstance(adjust, dict) else None)
     parts = []
     if sharpen > 0:
         # Before the colour work, as the preview sharpens the clip it samples.
         parts.append(f"unsharp=lx=3:ly=3:la={sharpen * 1.5:.4f}:cx=3:cy=3:ca={sharpen * 1.5:.4f}")
-    if hsl:  # first in grade(), like the shader
-        parts += ['format=rgb24', hsl_lut(hsl, Path(mask_path).with_suffix('.hsl.cube'))]
+    if hsl or wheels:  # first in grade(), like the shader: HSL, then the colour wheels
+        parts += ['format=rgb24', colour_lut(hsl, wheels, Path(mask_path).with_suffix('.colour.cube'))]
     if tint:
         parts += ['format=rgb24', f"colorchannelmixer=rr={1 + 0.08 * tint:.5f}:gg={1 - 0.12 * tint:.5f}:bb={1 + 0.08 * tint:.5f}"]
     if highlights or shadows:
@@ -297,6 +298,57 @@ def hsl_apply(rgb, values):
     out = np.stack([channel(h2 + 1 / 3), channel(h2), channel(h2 - 1 / 3)], axis=-1)
     out = np.where((s2 < 1e-5)[..., None], l2[..., None], out)
     return np.where(grey[..., None], rgb, out)  # greys are untouched (as the shader: sat 0 → no change)
+
+
+WHEEL_NAMES = ('shadows', 'midtones', 'highlights')
+
+
+def wheel_values(wheels):
+    """[hue 0-1, amount 0-1] × 3, or None. Twin of wheelValues() in looks.ts."""
+    if not isinstance(wheels, dict):
+        return None
+    out = []
+    for name in WHEEL_NAMES:
+        entry = wheels.get(name) if isinstance(wheels.get(name), (list, tuple)) else [0, 0]
+        try:
+            hue, amount = float(entry[0]), float(entry[1])
+        except (TypeError, ValueError, IndexError):
+            hue, amount = 0.0, 0.0
+        out += [(hue % 360) / 360 if hue == hue else 0.0, max(0.0, min(100.0, amount)) / 100 if amount == amount else 0.0]
+    return out if any(out[1::2]) else None
+
+
+def wheels_apply(rgb, values):
+    """Twin of wheels() in glTransitions.ts."""
+    import numpy as np
+    l = rgb @ np.array([0.2126, 0.7152, 0.0722])
+    weights = [(1 - l) ** 2, 1 - (2 * l - 1) ** 2, l ** 2]
+    out = rgb.copy()
+    for i in range(3):
+        hue, amount = values[i * 2], values[i * 2 + 1]
+        if not amount:
+            continue
+        h6 = hue * 6
+        rgb_hue = np.clip(np.array([abs(h6 - 3) - 1, 2 - abs(h6 - 2), 2 - abs(h6 - 4)]), 0, 1)  # hsl(h, 1, 0.5)
+        offset = rgb_hue - rgb_hue.mean()
+        out = out + 0.3 * (weights[i] * amount)[..., None] * offset
+    return np.clip(out, 0, 1)
+
+
+def colour_lut(hsl, wheels, path, size=33):
+    """Write a .cube 3D LUT for HSL then colour wheels (either may be None); returns lut3d text."""
+    import numpy as np
+    steps = np.linspace(0, 1, size)
+    b, g, r = np.meshgrid(steps, steps, steps, indexing='ij')  # .cube order: red changes fastest
+    table = np.stack([r, g, b], axis=-1).reshape(-1, 3)
+    if hsl:
+        table = hsl_apply(table, hsl)
+    if wheels:
+        table = wheels_apply(table, wheels)
+    lines = [f'LUT_3D_SIZE {size}'] + [f'{x:.6f} {y:.6f} {z:.6f}' for x, y, z in table]
+    Path(path).write_text('\n'.join(lines) + '\n')
+    escaped = str(path).replace('\\', '/').replace(':', '\\:').replace("'", "\\'")
+    return f"lut3d=file='{escaped}':interp=tetrahedral"
 
 
 def hsl_lut(values, path, size=33):

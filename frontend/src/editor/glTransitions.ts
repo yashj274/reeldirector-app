@@ -113,8 +113,20 @@ vec3 hslAdjust(vec3 c) {
   h.z = clamp(h.z + dl * 0.25 * sat, 0.0, 1.0);
   return hsl2rgb(h);
 }
+// Adjust → colour wheels: shadows, midtones, highlights; each [hue 0 – 1, amount 0 – 1].
+uniform float uWheels[6];
+vec3 wheels(vec3 c) {
+  if (uWheels[1] + uWheels[3] + uWheels[5] < 1e-5) return c;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float ws = (1.0 - l) * (1.0 - l); float wm = 1.0 - (2.0 * l - 1.0) * (2.0 * l - 1.0); float wh = l * l;
+  vec3 cs = hsl2rgb(vec3(uWheels[0], 1.0, 0.5)); cs -= (cs.r + cs.g + cs.b) / 3.0;
+  vec3 cm = hsl2rgb(vec3(uWheels[2], 1.0, 0.5)); cm -= (cm.r + cm.g + cm.b) / 3.0;
+  vec3 ch = hsl2rgb(vec3(uWheels[4], 1.0, 0.5)); ch -= (ch.r + ch.g + ch.b) / 3.0;
+  return clamp(c + 0.3 * (ws * uWheels[1] * cs + wm * uWheels[3] * cm + wh * uWheels[5] * ch), 0.0, 1.0);
+}
 vec3 grade(vec3 c, vec2 uv) {
   c = hslAdjust(c);
+  c = wheels(c);
   c = clamp(c * vec3(1.0 + 0.08 * uGrade.x, 1.0 - 0.12 * uGrade.x, 1.0 + 0.08 * uGrade.x), 0.0, 1.0);
   c = clamp(c + uGrade.z * 0.35 * c * (1.0 - c) * (1.0 - c) + uGrade.y * 0.35 * c * c * (1.0 - c), 0.0, 1.0);
   float d = length((uv - 0.5) * vec2(asp, 1.0)) / length(vec2(asp, 1.0) * 0.5);
