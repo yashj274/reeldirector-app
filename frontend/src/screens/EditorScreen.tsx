@@ -17,7 +17,8 @@ import {
 } from '@/src/editor/editDoc';
 import { beatMarks } from '@/src/editor/audioMix';
 import { initialEstimate } from '@/src/editor/exportEstimate';
-import { EDITOR_FONT_ASSETS } from '@/src/editor/fontAssets';
+import { EDITOR_FONT_ASSETS, loadLazyFonts } from '@/src/editor/fontAssets';
+import { expoFontFamily, getFont } from '@/src/editor/fonts';
 import { ANIMATION_SECONDS } from '@/src/editor/textAnim';
 import { addSoundEffect, whooshEveryTransition } from '@/src/editor/sfx';
 import { beatAlignedOutPoints, cutTimes, snapTime } from '@/src/editor/snap';
@@ -171,6 +172,13 @@ export default function EditorScreen() {
 
   // Music and voiceover play along in the preview, with the export's levels and fades.
   const audioItems = useMemo(() => (doc ? getTrack(doc, 'audio').items as AudioItem[] : []), [doc]);
+  // On-demand fonts this project's text uses (the rest load when the text tool opens).
+  const [, setLazyFonts] = useState(0);
+  const usedFonts = doc ? [...new Set((getTrack(doc, 'text').items as TextItem[]).map((item) => item.fontId))].sort().join(',') : '';
+  useEffect(() => {
+    const names = usedFonts.split(',').filter((id) => id && getFont(id).lazy).map((id) => expoFontFamily(id, 700));
+    if (names.length) void loadLazyFonts(names).then((loaded) => { if (loaded) setLazyFonts((n) => n + 1); });
+  }, [usedFonts]);
   const audioTracks: TimelineAudio[] = useMemo(() => audioItems.flatMap((item) => {
     const url = item.role === 'music' ? project?.soundtrack?.signed_url : item.role === 'voiceover' ? project?.voiceover?.signed_url
       : item.role === 'sfx' ? sfxUrl(item.src) : null;

@@ -13,52 +13,149 @@ export interface ReelFont {
   // expo family name for each weight, e.g. 'Inter_700Bold'
   expoFamily: Partial<Record<FontWeight, string>>;
   category: 'sans' | 'display' | 'serif' | 'script';
+  /** Font picker tab, like Edits: Simple, Bold, Retro, Playful, Elegant. */
+  group: FontGroup;
+  /** Loaded when the text tool opens or a project uses it (the first 11 load with the editor). */
+  lazy?: boolean;
 }
+
+export type FontGroup = 'simple' | 'bold' | 'retro' | 'playful' | 'elegant';
+export const FONT_GROUPS: [FontGroup, string][] = [
+  ['simple', 'Simple'], ['bold', 'Bold'], ['retro', 'Retro'], ['playful', 'Playful'], ['elegant', 'Elegant'],
+];
 
 export const REEL_FONTS: ReelFont[] = [
   {
-    id: 'inter', label: 'Clean', renderFamily: 'Inter', category: 'sans',
+    id: 'inter', label: 'Clean', renderFamily: 'Inter', category: 'sans', group: 'simple',
     weights: [700], expoFamily: { 700: 'Inter_700Bold' },
   },
   {
-    id: 'montserrat', label: 'Modern', renderFamily: 'Montserrat', category: 'sans',
+    id: 'montserrat', label: 'Modern', renderFamily: 'Montserrat', category: 'sans', group: 'simple',
     weights: [700], expoFamily: { 700: 'Montserrat_700Bold' },
   },
   {
-    id: 'space-grotesk', label: 'Tech', renderFamily: 'Space Grotesk', category: 'sans',
+    id: 'space-grotesk', label: 'Tech', renderFamily: 'Space Grotesk', category: 'sans', group: 'simple',
     weights: [700], expoFamily: { 700: 'SpaceGrotesk_700Bold' },
   },
   {
-    id: 'bebas', label: 'Title', renderFamily: 'Bebas Neue', category: 'display',
+    id: 'bebas', label: 'Title', renderFamily: 'Bebas Neue', category: 'display', group: 'bold',
     weights: [400], expoFamily: { 400: 'BebasNeue_400Regular' },
   },
   {
-    id: 'anton', label: 'Bold', renderFamily: 'Anton', category: 'display',
+    id: 'anton', label: 'Bold', renderFamily: 'Anton', category: 'display', group: 'bold',
     weights: [400], expoFamily: { 400: 'Anton_400Regular' },
   },
   {
-    id: 'archivo-black', label: 'Heavy', renderFamily: 'Archivo Black', category: 'display',
+    id: 'archivo-black', label: 'Heavy', renderFamily: 'Archivo Black', category: 'display', group: 'bold',
     weights: [400], expoFamily: { 400: 'ArchivoBlack_400Regular' },
   },
   {
-    id: 'fraunces', label: 'Soft serif', renderFamily: 'Fraunces', category: 'serif',
+    id: 'fraunces', label: 'Soft serif', renderFamily: 'Fraunces', category: 'serif', group: 'elegant',
     weights: [400], expoFamily: { 400: 'Fraunces_400Regular' },
   },
   {
-    id: 'playfair', label: 'Elegant', renderFamily: 'Playfair Display', category: 'serif',
+    id: 'playfair', label: 'Elegant', renderFamily: 'Playfair Display', category: 'serif', group: 'elegant',
     weights: [400], expoFamily: { 400: 'PlayfairDisplay_400Regular' },
   },
   {
-    id: 'dm-serif', label: 'Editorial', renderFamily: 'DM Serif Display', category: 'serif',
+    id: 'dm-serif', label: 'Editorial', renderFamily: 'DM Serif Display', category: 'serif', group: 'elegant',
     weights: [400], expoFamily: { 400: 'DMSerifDisplay_400Regular' },
   },
   {
-    id: 'caveat', label: 'Handwritten', renderFamily: 'Caveat', category: 'script',
+    id: 'caveat', label: 'Handwritten', renderFamily: 'Caveat', category: 'script', group: 'playful',
     weights: [400], expoFamily: { 400: 'Caveat_400Regular' },
   },
   {
-    id: 'marker', label: 'Marker', renderFamily: 'Permanent Marker', category: 'script',
+    id: 'marker', label: 'Marker', renderFamily: 'Permanent Marker', category: 'script', group: 'playful',
     weights: [400], expoFamily: { 400: 'PermanentMarker_400Regular' },
+  },
+  {
+    id: 'poppins', label: 'Poppins', renderFamily: 'Poppins', category: 'sans', group: 'simple', lazy: true,
+    weights: [700], expoFamily: { 700: 'Poppins_600SemiBold' },
+  },
+  {
+    id: 'dm-sans', label: 'DM Sans', renderFamily: 'DM Sans', category: 'sans', group: 'simple', lazy: true,
+    weights: [700], expoFamily: { 700: 'DMSans_700Bold' },
+  },
+  {
+    id: 'outfit', label: 'Outfit', renderFamily: 'Outfit', category: 'sans', group: 'simple', lazy: true,
+    weights: [700], expoFamily: { 700: 'Outfit_700Bold' },
+  },
+  {
+    id: 'manrope', label: 'Manrope', renderFamily: 'Manrope', category: 'sans', group: 'simple', lazy: true,
+    weights: [700], expoFamily: { 700: 'Manrope_800ExtraBold' },
+  },
+  {
+    id: 'oswald', label: 'Oswald', renderFamily: 'Oswald', category: 'display', group: 'bold', lazy: true,
+    weights: [700], expoFamily: { 700: 'Oswald_700Bold' },
+  },
+  {
+    id: 'bricolage', label: 'Bricolage', renderFamily: 'Bricolage Grotesque', category: 'display', group: 'bold', lazy: true,
+    weights: [700], expoFamily: { 700: 'BricolageGrotesque_800ExtraBold' },
+  },
+  {
+    id: 'syne', label: 'Syne', renderFamily: 'Syne', category: 'display', group: 'bold', lazy: true,
+    weights: [700], expoFamily: { 700: 'Syne_800ExtraBold' },
+  },
+  {
+    id: 'unbounded', label: 'Unbounded', renderFamily: 'Unbounded', category: 'display', group: 'bold', lazy: true,
+    weights: [700], expoFamily: { 700: 'Unbounded_700Bold' },
+  },
+  {
+    id: 'rubik-mono', label: 'Rubik Mono', renderFamily: 'Rubik Mono One', category: 'display', group: 'bold', lazy: true,
+    weights: [400], expoFamily: { 400: 'RubikMonoOne_400Regular' },
+  },
+  {
+    id: 'righteous', label: 'Righteous', renderFamily: 'Righteous', category: 'display', group: 'retro', lazy: true,
+    weights: [400], expoFamily: { 400: 'Righteous_400Regular' },
+  },
+  {
+    id: 'monoton', label: 'Monoton', renderFamily: 'Monoton', category: 'display', group: 'retro', lazy: true,
+    weights: [400], expoFamily: { 400: 'Monoton_400Regular' },
+  },
+  {
+    id: 'shrikhand', label: 'Shrikhand', renderFamily: 'Shrikhand', category: 'display', group: 'retro', lazy: true,
+    weights: [400], expoFamily: { 400: 'Shrikhand_400Regular' },
+  },
+  {
+    id: 'abril', label: 'Abril', renderFamily: 'Abril Fatface', category: 'display', group: 'retro', lazy: true,
+    weights: [400], expoFamily: { 400: 'AbrilFatface_400Regular' },
+  },
+  {
+    id: 'bungee', label: 'Bungee', renderFamily: 'Bungee', category: 'display', group: 'retro', lazy: true,
+    weights: [400], expoFamily: { 400: 'Bungee_400Regular' },
+  },
+  {
+    id: 'pacifico', label: 'Pacifico', renderFamily: 'Pacifico', category: 'script', group: 'playful', lazy: true,
+    weights: [400], expoFamily: { 400: 'Pacifico_400Regular' },
+  },
+  {
+    id: 'lobster', label: 'Lobster', renderFamily: 'Lobster', category: 'script', group: 'playful', lazy: true,
+    weights: [400], expoFamily: { 400: 'Lobster_400Regular' },
+  },
+  {
+    id: 'fredoka', label: 'Fredoka', renderFamily: 'Fredoka', category: 'script', group: 'playful', lazy: true,
+    weights: [700], expoFamily: { 700: 'Fredoka_700Bold' },
+  },
+  {
+    id: 'baloo', label: 'Baloo', renderFamily: 'Baloo 2', category: 'script', group: 'playful', lazy: true,
+    weights: [700], expoFamily: { 700: 'Baloo2_800ExtraBold' },
+  },
+  {
+    id: 'comfortaa', label: 'Comfortaa', renderFamily: 'Comfortaa', category: 'script', group: 'playful', lazy: true,
+    weights: [700], expoFamily: { 700: 'Comfortaa_700Bold' },
+  },
+  {
+    id: 'dancing', label: 'Dancing', renderFamily: 'Dancing Script', category: 'script', group: 'playful', lazy: true,
+    weights: [700], expoFamily: { 700: 'DancingScript_700Bold' },
+  },
+  {
+    id: 'cormorant', label: 'Cormorant', renderFamily: 'Cormorant Garamond', category: 'serif', group: 'elegant', lazy: true,
+    weights: [700], expoFamily: { 700: 'CormorantGaramond_700Bold' },
+  },
+  {
+    id: 'baskerville', label: 'Baskerville', renderFamily: 'Libre Baskerville', category: 'serif', group: 'elegant', lazy: true,
+    weights: [700], expoFamily: { 700: 'LibreBaskerville_700Bold' },
   },
 ];
 
