@@ -178,8 +178,9 @@ Motion effects) in PR #69; the same PR fixed keyframe export stalling FFmpeg 6 w
 back out (render_motion now uses `perspective` with per-frame expressions).
 Effects batch 2 (blur, flash, B&W, spin, shake, handheld, pulses) in PR #71; effects data has one
 source, `tools/effect_presets.py`.
-**Resume point:** Effects Styles tab (glitch, film grain, RGB split, mirror, kaleidoscope, VHS), then
-the orange effect bar on the timeline, then text styles/titles + font library.
+Effects Styles tab (7 styles: GPU shader in preview, FFmpeg filters in export, parity-tested) in PR #73.
+**Resume point:** the orange effect bar on the timeline, then text styles/titles + font library, then
+the Edits-style header (Next pill) and coloured layer bars.
 Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
 and font library, Edits-style header (Next pill) and coloured layer bars.
 

@@ -915,6 +915,9 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         # (the preview applies the clip's look first, then the effect).
         fx = render_effects.fx_filter(effect, clip_seconds, fps, width, output_file.with_suffix(".fx.txt"))
         video_filter = video_filter.replace(",format=yuv420p", f",{fx},format=yuv420p")
+    style = render_effects.style_filter(render_effects.style_of(effect), width, height)
+    if style:  # per-pixel style (mirror, RGB split, …) on the finished look
+        video_filter = video_filter.replace(",format=yuv420p", f",{style},format=yuv420p")
     alpha = max(0.0, min(1.0, float(opacity)))
     if alpha < 0.995:  # the preview shows a see-through clip over black
         video_filter = video_filter.replace(",format=yuv420p", f",format=rgb24,{render_filters.brightness(alpha)},format=yuv420p")

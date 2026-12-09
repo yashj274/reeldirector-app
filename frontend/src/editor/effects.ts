@@ -9,7 +9,7 @@
 import { MAX_SCALE, motionAt, type MotionKey } from './motion.ts';
 import { EFFECT_DATA } from './effectsData.ts';
 
-export type EffectCategory = 'In & out' | 'Motion';
+export type EffectCategory = 'In & out' | 'Motion' | 'Styles';
 type Curve = readonly (readonly number[])[];
 export type EffectDef = {
   id: string; label: string; category: EffectCategory; icon: string;
@@ -18,6 +18,8 @@ export type EffectDef = {
   /** Keys over the effect's span: [share 0 – 1, scale, x?, y?] (zoom) or [share, value]. */
   zoom?: Curve; blur?: Curve; bright?: Curve; gray?: Curve; rotate?: Curve;
   fade?: boolean;
+  /** A per-pixel look for the whole clip, drawn by the GPU shader `style_<style>`. */
+  style?: string;
 };
 export type ClipEffect = { id: string; duration?: number };
 
@@ -27,7 +29,7 @@ export const EFFECT_MAX_SECONDS = 2;
 
 /** From tools/effect_presets.py (the export reads the same data). */
 export const EFFECTS = EFFECT_DATA as unknown as EffectDef[];
-export const EFFECT_CATEGORIES: EffectCategory[] = ['In & out', 'Motion'];
+export const EFFECT_CATEGORIES: EffectCategory[] = ['In & out', 'Motion', 'Styles'];
 
 export function effectInfo(id: string | undefined) {
   return EFFECTS.find((effect) => effect.id === id);

@@ -526,5 +526,61 @@
     0
    ]
   ]
+ },
+ {
+  "id": "style_rgb_split",
+  "label": "RGB split",
+  "category": "Styles",
+  "icon": "color-filter-outline",
+  "span": "whole",
+  "style": "rgb_split"
+ },
+ {
+  "id": "style_mirror",
+  "label": "Mirror",
+  "category": "Styles",
+  "icon": "swap-horizontal-outline",
+  "span": "whole",
+  "style": "mirror"
+ },
+ {
+  "id": "style_mirror_v",
+  "label": "Mirror vertical",
+  "category": "Styles",
+  "icon": "swap-vertical-outline",
+  "span": "whole",
+  "style": "mirror_v"
+ },
+ {
+  "id": "style_kaleido",
+  "label": "Kaleidoscope",
+  "category": "Styles",
+  "icon": "grid-outline",
+  "span": "whole",
+  "style": "kaleido"
+ },
+ {
+  "id": "style_pixelate",
+  "label": "Pixelate",
+  "category": "Styles",
+  "icon": "apps-outline",
+  "span": "whole",
+  "style": "pixelate"
+ },
+ {
+  "id": "style_grain",
+  "label": "Film grain",
+  "category": "Styles",
+  "icon": "film-outline",
+  "span": "whole",
+  "style": "grain"
+ },
+ {
+  "id": "style_vhs",
+  "label": "VHS",
+  "category": "Styles",
+  "icon": "tv-outline",
+  "span": "whole",
+  "style": "vhs"
  }
 ]

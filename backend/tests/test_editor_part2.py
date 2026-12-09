@@ -499,3 +499,17 @@ class EffectFxTests(unittest.TestCase):
             self.assertLess(max(abs(r - g), abs(g - b)), 6, 'starts black & white')
             self.assertEqual(len(pixel('blur_in.mp4', 1.0)), 1)
             self.assertEqual(len(pixel('spin_in.mp4', 1.0)), 1)
+
+    def test_every_style_exports(self):
+        import render_effects
+        ffmpeg = server._ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=30:d=1',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(work / 'src.mp4')], check=True)
+            for style in sorted(render_effects.STYLES):
+                with self.subTest(style=style):
+                    server._normalize_video_clip(work / 'src.mp4', work / f'{style}.mp4', 180, 320, 30, 0, 1.0,
+                                                 effect={'id': f'style_{style}'})
+                    probe = subprocess.run([ffmpeg, '-i', str(work / f'{style}.mp4')], capture_output=True, text=True).stderr
+                    self.assertIn('180x320', probe)
