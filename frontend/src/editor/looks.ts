@@ -215,3 +215,24 @@ export function gradeValues(adjust?: { tint?: number; highlights?: number; shado
   return [v(adjust?.tint), v(adjust?.highlights), v(adjust?.shadows), v(adjust?.vignette, 0), v(adjust?.sharpen, 0)];
 }
 export const hasGrade = (adjust?: Parameters<typeof gradeValues>[0]) => gradeValues(adjust).some((value) => value !== 0);
+
+/** Adjust → HSL colours, in the shader's order. */
+export const HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
+export type HslColor = typeof HSL_COLORS[number];
+export type HslAdjust = Partial<Record<HslColor, [number, number, number]>>; // hue, saturation, lightness, -100 – 100
+
+/** 24 numbers (-1 – 1) for the shader / LUT, or null when nothing changes. */
+export function hslValues(hsl?: HslAdjust) {
+  const out: number[] = [];
+  let any = false;
+  for (const color of HSL_COLORS) {
+    const entry = hsl?.[color] || [0, 0, 0];
+    for (let k = 0; k < 3; k += 1) {
+      const n = Number(entry[k] ?? 0);
+      const value = Number.isFinite(n) ? Math.max(-100, Math.min(100, n)) / 100 : 0;
+      if (value) any = true;
+      out.push(value);
+    }
+  }
+  return any ? out : null;
+}

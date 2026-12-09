@@ -77,7 +77,43 @@ vec3 screen(vec3 base, vec3 light) { return 1.0 - (1.0 - base) * (1.0 - clamp(li
 // The export's twins: render_filters.grade_filter (colorchannelmixer, lutrgb, a vignette mask).
 uniform vec4 uGrade;
 uniform float uSharp;
+// Adjust → HSL: for 8 colours (red, orange, yellow, green, aqua, blue, purple, magenta) a hue shift,
+// saturation and lightness change (-1 – 1). The export bakes the same maths into a 3D LUT
+// (render_filters.hsl_lut). Each colour acts on hues within 45° of its centre, fading linearly.
+uniform float uHsl[24];
+vec3 rgb2hsl(vec3 c) {
+  float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b)); float l = (mx + mn) * 0.5;
+  float d = mx - mn; if (d < 1e-5) return vec3(0.0, 0.0, l);
+  float s = l > 0.5 ? d / (2.0 - mx - mn) : d / (mx + mn);
+  float h = mx == c.r ? (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0) : mx == c.g ? (c.b - c.r) / d + 2.0 : (c.r - c.g) / d + 4.0;
+  return vec3(h / 6.0, s, l);
+}
+float hue2rgb(float p, float q, float t) {
+  t = fract(t); if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t; if (t < 0.5) return q;
+  if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0; return p;
+}
+vec3 hsl2rgb(vec3 h) {
+  if (h.y < 1e-5) return vec3(h.z);
+  float q = h.z < 0.5 ? h.z * (1.0 + h.y) : h.z + h.y - h.z * h.y; float p = 2.0 * h.z - q;
+  return vec3(hue2rgb(p, q, h.x + 1.0 / 3.0), hue2rgb(p, q, h.x), hue2rgb(p, q, h.x - 1.0 / 3.0));
+}
+vec3 hslAdjust(vec3 c) {
+  vec3 h = rgb2hsl(c); float dh = 0.0; float ds = 0.0; float dl = 0.0; float any = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float centre = i == 0 ? 0.0 : i == 1 ? 30.0 : i == 2 ? 60.0 : i == 3 ? 120.0 : i == 4 ? 180.0 : i == 5 ? 225.0 : i == 6 ? 270.0 : 315.0;
+    float dist = abs(mod(h.x * 360.0 - centre + 540.0, 360.0) - 180.0);
+    float w = clamp(1.0 - dist / 45.0, 0.0, 1.0);
+    dh += w * uHsl[i * 3]; ds += w * uHsl[i * 3 + 1]; dl += w * uHsl[i * 3 + 2];
+    any += abs(uHsl[i * 3]) + abs(uHsl[i * 3 + 1]) + abs(uHsl[i * 3 + 2]);
+  }
+  if (any < 1e-5) return c;
+  h.x = fract(h.x + dh * 30.0 / 360.0);
+  float sat = h.y; h.y = clamp(h.y * (1.0 + ds), 0.0, 1.0);
+  h.z = clamp(h.z + dl * 0.25 * sat, 0.0, 1.0);
+  return hsl2rgb(h);
+}
 vec3 grade(vec3 c, vec2 uv) {
+  c = hslAdjust(c);
   c = clamp(c * vec3(1.0 + 0.08 * uGrade.x, 1.0 - 0.12 * uGrade.x, 1.0 + 0.08 * uGrade.x), 0.0, 1.0);
   c = clamp(c + uGrade.z * 0.35 * c * (1.0 - c) * (1.0 - c) + uGrade.y * 0.35 * c * c * (1.0 - c), 0.0, 1.0);
   float d = length((uv - 0.5) * vec2(asp, 1.0)) / length(vec2(asp, 1.0) * 0.5);

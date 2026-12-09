@@ -52,6 +52,8 @@ export type Adjust = {
   contrast?: number; saturation?: number; warmth?: number; fade?: number;
   // Drawn on the GPU in the preview (glTransitions.ts grade), FFmpeg twins in render_filters.grade_filter.
   tint?: number; highlights?: number; shadows?: number; vignette?: number; sharpen?: number;
+  /** Per colour (red … magenta): [hue, saturation, lightness], -100 – 100. */
+  hsl?: Partial<Record<'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta', [number, number, number]>>;
 };
 
 export interface VideoItem extends BaseItem {
