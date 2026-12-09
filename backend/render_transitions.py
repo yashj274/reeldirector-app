@@ -19,16 +19,19 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-TYPES = (
+LAYER_TYPES = (
     "dissolve", "black", "white", "flash", "blur",
     "pull_in", "pull_out", "spin", "whip_left", "whip_right", "shake",
     "push_left", "push_right", "push_up", "push_down", "wipe_left", "wipe_right",
     "circle", "stretch_v", "stretch_h",
-    # Pro, drawn per pixel (render_fx.py)
+    "wipe_up", "oval", "blink", "flicker", "zoom_bounce", "slide_bounce",
+)
+# Pro, drawn per pixel (render_fx.py)
+PRO_TYPES = (
     "zoom_blur", "whip_blur", "spin_blur", "cube", "flip", "light_leak", "film_burn", "flare",
     "rgb_split", "glitch", "vhs", "ripple", "swirl", "wave", "fisheye", "split", "feather", "clock", "diamond",
 )
-PRO_TYPES = TYPES[20:]
+TYPES = LAYER_TYPES + PRO_TYPES
 LEGACY = {"fade": "dissolve", "slide": "push_left", "zoom": "pull_in", "whip": "whip_left"}
 MIN_SECONDS, MAX_SECONDS = 0.2, 1.5
 
@@ -74,6 +77,14 @@ def _bump(p: float) -> float:
 
 def _window(p: float, start: float, end: float) -> float:
     return ease((_clamp01(p) - start) / (end - start))
+
+
+def back_out(t: float) -> float:
+    """easeOutBack, the twin of backOut() in transitions.ts."""
+    c1 = 1.70158
+    c3 = c1 + 1
+    u = _clamp01(t) - 1
+    return 1 + c3 * u * u * u + c1 * u * u
 
 
 NONE = {"opacity": 1.0, "x": 0.0, "y": 0.0, "sx": 1.0, "sy": 1.0, "rot": 0.0, "blur": 0.0, "bright": 1.0}
@@ -134,6 +145,22 @@ def transition_frame(kind: str, progress: float) -> Dict[str, Any]:
         return _frame({}, {}, mask={"kind": "wipe", "from": "left", "amount": r(e)})
     if kind == "circle":
         return _frame({}, {}, mask={"kind": "circle", "amount": r(e)})
+    if kind == "oval":
+        return _frame({}, {}, mask={"kind": "oval", "amount": r(e)})
+    if kind == "wipe_up":
+        return _frame({}, {}, mask={"kind": "wipe", "from": "down", "amount": r(e)})
+    if kind == "blink":
+        alpha = max(0.0, 1 - abs(p - 0.3) / 0.08, 1 - abs(p - 0.55) / 0.1)
+        return _frame({}, {"opacity": 1 if p >= 0.55 else 0}, wash={"color": "black", "alpha": r(min(1.0, alpha))})
+    if kind == "flicker":
+        on = p >= 0.8 or math.floor(p * 8) % 2 == 1
+        glow = r(1 + 0.3 * _bump(p))
+        return _frame({"bright": glow}, {"opacity": 1 if on else 0, "bright": glow})
+    if kind == "zoom_bounce":
+        s = r(0.5 + 0.5 * back_out(p))
+        return _frame({"sx": r(1 + 0.15 * e), "sy": r(1 + 0.15 * e)}, {"opacity": _window(p, 0, 0.25), "sx": s, "sy": s})
+    if kind == "slide_bounce":
+        return _frame({"x": r(-0.25 * e)}, {"x": r(1 - back_out(p))})
     if kind == "stretch_v":
         return _frame({"sy": r(1 + 2 * e), "blur": r(0.015 * _bump(p))},
                       {"opacity": _window(p, 0.3, 0.7), "sy": r(3 - 2 * e), "blur": r(0.015 * _bump(p))})
@@ -201,6 +228,10 @@ def _mask(mask: Dict[str, Any], width: int, height: int):
             result[: round(amount * height), :] = 255
         else:
             result[round((1 - amount) * height):, :] = 255
+        return result
+    if kind == "oval":
+        axes = (int(round(amount * width * math.sqrt(0.5))), int(round(amount * height * math.sqrt(0.5))))
+        cv2.ellipse(result, (width // 2, height // 2), axes, 0, 0, 360, 255, -1, lineType=cv2.LINE_AA)
         return result
     radius = amount * math.hypot(width, height) / 2
     cv2.circle(result, (width // 2, height // 2), int(round(radius)), 255, -1, lineType=cv2.LINE_AA)
