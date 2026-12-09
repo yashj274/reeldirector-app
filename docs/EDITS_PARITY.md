@@ -38,7 +38,7 @@ leak, Film burn, Flare, RGB split, Glitch, VHS, Ripple, Swirl, Wave, Fisheye, Sp
 Clock, Diamond). Apply-to-all ✅.
 ✅ Added (PR #77): Wipe up, Oval, Blink, Flicker, Zoom bounce, Slide bounce → 45 transitions.
 ✅ Oval out, Reveal (PR #81) → 47 transitions.
-⬜ Still missing vs Edits: Pan around, Quick pan, Datamosh, Scanner, Morph. ⬜ 3-column grid layout instead of the scrolling row.
+✅ Quick pan, Pan around, Scanner (PR #84 → 50 transitions). ⬜ Still missing vs Edits: Datamosh, Morph. ⬜ 3-column grid layout instead of the scrolling row.
 
 ## 4. Effects (clip effects, Edits' biggest feature)
 Sheet with search, tabs **For you · In & out · Motion · Styles · Outlines**; tile shows an
