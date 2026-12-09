@@ -25,7 +25,8 @@ export type Mask =
   | { kind: 'none' }
   | { kind: 'wipe'; from: 'left' | 'right' | 'up' | 'down'; amount: number } // share of the frame B covers
   | { kind: 'circle'; amount: number }                                         // radius as a share of half the diagonal
-  | { kind: 'oval'; amount: number };                                          // frame-shaped ellipse; 1 covers the corners
+  | { kind: 'oval'; amount: number }                                           // frame-shaped ellipse; 1 covers the corners
+  | { kind: 'oval_out'; amount: number };                                      // B shows outside an ellipse of size 1 - amount
 export type TransitionFrame = { a: LayerFx; b: LayerFx; mask: Mask; wash: { color: 'black' | 'white'; alpha: number } | null };
 
 export type TransitionInfo = {
@@ -62,6 +63,8 @@ export const TRANSITION_LIBRARY: TransitionInfo[] = [
   { id: 'flicker', label: 'Flicker', category: 'Light', seconds: 0.5, icon: 'flash-off-outline' },
   { id: 'zoom_bounce', label: 'Zoom bounce', category: 'Camera', seconds: 0.55, icon: 'scan-outline' },
   { id: 'slide_bounce', label: 'Slide bounce', category: 'Slide', seconds: 0.55, icon: 'return-down-back-outline' },
+  { id: 'oval_out', label: 'Oval out', category: 'Shape', seconds: 0.6, icon: 'ellipse-outline' },
+  { id: 'reveal', label: 'Reveal', category: 'Slide', seconds: 0.55, icon: 'arrow-up-outline' },
   // Pro: drawn per pixel.
   { id: 'zoom_blur', label: 'Zoom blur', category: 'Camera', seconds: 0.5, icon: 'scan-outline', engine: 'gl' },
   { id: 'whip_blur', label: 'Whip pan', category: 'Camera', seconds: 0.4, icon: 'arrow-forward-circle-outline', engine: 'gl' },
@@ -218,6 +221,9 @@ export function transitionFrame(type: TransitionType, progress: number): Transit
       return frame({ sx: round(1 + 0.15 * e), sy: round(1 + 0.15 * e) }, { opacity: window01(p, 0, 0.25), sx: s, sy: s });
     }
     case 'slide_bounce': return frame({ x: round(-0.25 * e) }, { x: round(1 - backOut(p)) });
+    case 'oval_out': return frame({}, {}, { mask: { kind: 'oval_out', amount: round(e) } });
+    // A slides up and away; B shows exactly where A has left (it looks like B was underneath).
+    case 'reveal': return frame({ y: round(-e) }, {}, { mask: { kind: 'wipe', from: 'down', amount: round(e) } });
     case 'stretch_v':
       return frame({ sy: round(1 + 2 * e), blur: round(0.015 * bump(p)) },
         { opacity: window01(p, 0.3, 0.7), sy: round(3 - 2 * e), blur: round(0.015 * bump(p)) });
@@ -255,6 +261,15 @@ export function maskCss(mask: Mask, width: number, height: number) {
     return `inset(${hidden} 0 0 0)`;
   }
   if (mask.kind === 'circle') return `circle(${(mask.amount * Math.hypot(width, height) / 2).toFixed(2)}px at 50% 50%)`;
+  if (mask.kind === 'oval_out') {
+    // Everything except a shrinking ellipse (even-odd path: the frame minus the oval).
+    const rx = (1 - mask.amount) * width * Math.SQRT1_2;
+    const ry = (1 - mask.amount) * height * Math.SQRT1_2;
+    const cx = width / 2;
+    const cy = height / 2;
+    const f = (n: number) => n.toFixed(2);
+    return `path(evenodd, 'M0 0 H${f(width)} V${f(height)} H0 Z M${f(cx - rx)} ${f(cy)} a${f(rx)} ${f(ry)} 0 1 0 ${f(2 * rx)} 0 a${f(rx)} ${f(ry)} 0 1 0 ${f(-2 * rx)} 0 Z')`;
+  }
   if (mask.kind === 'oval') return `ellipse(${(mask.amount * width * Math.SQRT1_2).toFixed(2)}px ${(mask.amount * height * Math.SQRT1_2).toFixed(2)}px at 50% 50%)`;
   return 'none';
 }

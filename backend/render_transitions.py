@@ -24,7 +24,7 @@ LAYER_TYPES = (
     "pull_in", "pull_out", "spin", "whip_left", "whip_right", "shake",
     "push_left", "push_right", "push_up", "push_down", "wipe_left", "wipe_right",
     "circle", "stretch_v", "stretch_h",
-    "wipe_up", "oval", "blink", "flicker", "zoom_bounce", "slide_bounce",
+    "wipe_up", "oval", "blink", "flicker", "zoom_bounce", "slide_bounce", "oval_out", "reveal",
 )
 # Pro, drawn per pixel (render_fx.py)
 PRO_TYPES = (
@@ -161,6 +161,10 @@ def transition_frame(kind: str, progress: float) -> Dict[str, Any]:
         return _frame({"sx": r(1 + 0.15 * e), "sy": r(1 + 0.15 * e)}, {"opacity": _window(p, 0, 0.25), "sx": s, "sy": s})
     if kind == "slide_bounce":
         return _frame({"x": r(-0.25 * e)}, {"x": r(1 - back_out(p))})
+    if kind == "oval_out":
+        return _frame({}, {}, mask={"kind": "oval_out", "amount": r(e)})
+    if kind == "reveal":
+        return _frame({"y": r(-e)}, {}, mask={"kind": "wipe", "from": "down", "amount": r(e)})
     if kind == "stretch_v":
         return _frame({"sy": r(1 + 2 * e), "blur": r(0.015 * _bump(p))},
                       {"opacity": _window(p, 0.3, 0.7), "sy": r(3 - 2 * e), "blur": r(0.015 * _bump(p))})
@@ -229,10 +233,12 @@ def _mask(mask: Dict[str, Any], width: int, height: int):
         else:
             result[round((1 - amount) * height):, :] = 255
         return result
-    if kind == "oval":
-        axes = (int(round(amount * width * math.sqrt(0.5))), int(round(amount * height * math.sqrt(0.5))))
-        cv2.ellipse(result, (width // 2, height // 2), axes, 0, 0, 360, 255, -1, lineType=cv2.LINE_AA)
-        return result
+    if kind in ("oval", "oval_out"):
+        size = amount if kind == "oval" else 1 - amount
+        axes = (int(round(size * width * math.sqrt(0.5))), int(round(size * height * math.sqrt(0.5))))
+        if axes[0] > 0 and axes[1] > 0:
+            cv2.ellipse(result, (width // 2, height // 2), axes, 0, 0, 360, 255, -1, lineType=cv2.LINE_AA)
+        return result if kind == "oval" else 255 - result
     radius = amount * math.hypot(width, height) / 2
     cv2.circle(result, (width // 2, height // 2), int(round(radius)), 255, -1, lineType=cv2.LINE_AA)
     return result
