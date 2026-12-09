@@ -59,6 +59,12 @@ EFFECTS = [
     {"id": "style_pixelate", "label": "Pixelate", "category": "Styles", "icon": "apps-outline", "span": "whole", "style": "pixelate"},
     {"id": "style_grain", "label": "Film grain", "category": "Styles", "icon": "film-outline", "span": "whole", "style": "grain"},
     {"id": "style_vhs", "label": "VHS", "category": "Styles", "icon": "tv-outline", "span": "whole", "style": "vhs"},
+    {"id": "style_prism", "label": "Prism", "category": "Styles", "icon": "prism-outline", "span": "whole", "style": "prism"},
+    {"id": "style_light_leak", "label": "Light leak", "category": "Styles", "icon": "sunny-outline", "span": "whole", "style": "light_leak"},
+    {"id": "style_noir", "label": "Noir", "category": "Styles", "icon": "contrast-outline", "span": "whole", "style": "noir"},
+    {"id": "style_duotone", "label": "Duotone", "category": "Styles", "icon": "color-palette-outline", "span": "whole", "style": "duotone"},
+    {"id": "style_posterize", "label": "Posterize", "category": "Styles", "icon": "layers-outline", "span": "whole", "style": "posterize"},
+    {"id": "style_invert", "label": "Invert", "category": "Styles", "icon": "invert-mode-outline", "span": "whole", "style": "invert"},
 ]
 
 

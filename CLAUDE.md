@@ -190,11 +190,10 @@ Adjust: tint, highlights, shadows, vignette, sharpen in PR #78 (GPU `grade()` in
 `render_filters.grade_filter` in export, Chrome parity test). Export order: style → grade → colour looks.
 Adjust HSL (8 colours) in PR #79: shader `hslAdjust`, export bakes the same maths into a .cube LUT
 (`render_filters.hsl_lut`, lut3d).
-**Resume point:** Edits-style header (Next pill + resolution chip; owner question 3 still open), then
-colour wheels / curves, more effect styles (glitch, prism, film burn), Oval out / Reveal transitions, then
-the Edits-style header (Next pill) and coloured layer bars.
-Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
-and font library, Edits-style header (Next pill) and coloured layer bars.
+Effect Styles 13 (adds Prism, Light leak, Noir, Duotone, Posterize, Invert) in PR #80.
+**Resume point:** colour wheels / curves, more effect styles (glitch, film burn), Oval out / Reveal
+transitions. Waiting on the owner: Edits-style header (Next pill + resolution chip), pink vs yellow
+highlights, Links / Doodles / Text to speech.
 
 ## Owner's Mac setup
 
