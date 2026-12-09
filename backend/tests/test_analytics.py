@@ -63,3 +63,37 @@ def test_report_covers_dashboard_sections():
 
 def test_unpriced_model_shows_tokens_only():
     assert analytics.model_price("some-unknown-model") is None
+
+
+def test_traffic_sources_classify_ai_assistants():
+    assert analytics.traffic_source({"referrer": "chatgpt.com"}) == ("ChatGPT", True)
+    assert analytics.traffic_source({"utm_source": "perplexity"}) == ("Perplexity", True)
+    assert analytics.traffic_source({"referrer": "www.google.co.in"}) == ("Google", False)
+    assert analytics.traffic_source({"referrer": "l.instagram.com"}) == ("Instagram", False)
+    assert analytics.traffic_source({}) == ("Direct / app", False)
+    report = analytics.build_report(
+        events=[ev("app_open", 5, props={"referrer": "chatgpt.com"}), ev("app_open", 6, session="s2", props={})],
+        users=[{"id": "u1", "created_at": NOW.isoformat(), "plan": "pro"}, {"id": "u2", "created_at": NOW.isoformat()}],
+        projects=[], jobs=[], days=7, now=NOW)
+    assert report["traffic"]["ai_visits"] == 1 and report["traffic"]["ai_share"] == 50
+    assert dict(report["revenue"]["plans"]) == {"pro": 1, "free": 1} and report["revenue"]["paid_users"] == 1
+
+
+def test_alert_rules_and_quiet_period():
+    import alerts
+
+    def at(row, minutes):
+        row["_at"] = NOW - timedelta(minutes=minutes)
+        return row
+
+    errors = [at(ev("api_error", 1), 1) for _ in range(alerts.ERROR_SPIKE)]
+    ai = [at({"name": "ai_call", "platform": "server", "ok": i < 2, "props": {"task": "scan"}}, 2) for i in range(6)]
+    unreachable = [at(ev("api_unreachable", 1, session=f"s{i}"), 1) for i in range(alerts.UNREACHABLE_SESSIONS)]
+    found = alerts.evaluate(errors + ai + unreachable, [{"id": "j9", "error": "boom"}], NOW, [])
+    kinds = {a["kind"] for a in found}
+    assert {"error_spike", "ai_failing", "server_unreachable", "export_failed:j9"} <= kinds
+    recent = [{"_at": NOW - timedelta(minutes=10), "props": {"kind": "error_spike"}},
+              {"_at": NOW - timedelta(days=2), "props": {"kind": "export_failed:j9"}}]
+    again = {a["kind"] for a in alerts.evaluate(errors, [{"id": "j9"}], NOW, recent)}
+    assert "error_spike" not in again and "export_failed:j9" not in again
+    assert alerts.evaluate([at(ev("screen", 1), 1)], [], NOW, []) == []

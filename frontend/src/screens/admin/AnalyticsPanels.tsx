@@ -160,6 +160,17 @@ export function OverviewAnalytics() {
         <Section title="Platforms">
           <ListRows rows={Object.entries(report.visitors.platforms).map(([k, v]) => [k === 'ios' ? 'iPhone app' : k === 'android' ? 'Android app' : 'Web app', v])} empty="No visits yet." />
         </Section>
+        <Section title="Traffic sources (visits)">
+          <ListRows rows={report.traffic.sources} empty="No visits recorded yet." />
+        </Section>
+        <Section title="AI traffic" right={<Text style={styles.muted}>{report.traffic.ai_share}% of visits</Text>}>
+          <View style={styles.kpis}>
+            <Kpi label="FROM AI ASSISTANTS" value={report.traffic.ai_visits} sub={`of ${report.traffic.visits} visits`} />
+          </View>
+          <Bars data={report.traffic.ai_days} valueKey="visits" />
+          <ListRows rows={report.traffic.ai_sources} empty="No visits from ChatGPT, Perplexity, Claude, Gemini or other assistants yet." />
+          <Text style={styles.muted}>Visits that arrived from an AI assistant&apos;s link (or a link tagged utm_source=chatgpt etc.).</Text>
+        </Section>
         <Section title="Retention (weekly, by signup week)">
           <View style={styles.card}>
             {report.retention.map((row: any) => (
@@ -360,4 +371,113 @@ const styles = StyleSheet.create({
   errorBox: { padding: 14, borderRadius: theme.radius.md, backgroundColor: theme.color.errorTint, borderWidth: 1, borderColor: theme.color.errorBorder, gap: 6 },
   errorText: { fontFamily: theme.font.text, color: theme.color.error, fontSize: theme.size.base },
   center: { alignItems: 'center', justifyContent: 'center', padding: 30 },
+  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 44, borderRadius: theme.radius.md, backgroundColor: theme.color.brand },
+  buttonText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.base },
+  alertRow: { flexDirection: 'row', gap: 10, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.color.divider },
+  alertDot: { width: 8, height: 8, borderRadius: 4, marginTop: 6 },
 });
+
+
+// ---------------- Revenue ----------------
+const PLAN_LABELS: Record<string, string> = { free: 'Free', pro: 'Pro', business: 'Business' };
+
+export function RevenuePanel() {
+  const [days, setDays] = useState(30);
+  const { report, error, reload } = useAnalytics(days);
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={styles.sectionHead}><Text style={styles.sectionTitle}>Revenue</Text><RangePicker days={days} onChange={setDays} /></View>
+      {!report ? <Loading error={error} onRetry={reload} /> : <RevenueBody report={report} />}
+    </View>
+  );
+}
+
+function RevenueBody({ report }: { report: Report }) {
+  const revenue = report.revenue;
+  const inr = revenue.totals.INR || 0;
+  const others = Object.entries(revenue.totals).filter(([currency]) => currency !== 'INR');
+  return <>
+    {!revenue.payments_enabled && (
+      <View style={styles.notice}>
+        <Ionicons name="card-outline" size={18} color={theme.color.brand} />
+        <Text style={styles.noticeText}>Payments are not added yet, so revenue is ₹0. Plans below are live; revenue fills in automatically once payments are connected.</Text>
+      </View>
+    )}
+    <View style={styles.kpis}>
+      <Kpi label="REVENUE" value={`₹${inr.toLocaleString('en-IN')}`} sub={others.length ? others.map(([c, v]) => `${c} ${v}`).join(' · ') : `last ${report.days} days`} />
+      <Kpi label="PAYING USERS" value={revenue.paying_users} sub={`${revenue.payments} payments`} />
+      <Kpi label="ON PAID PLANS" value={revenue.paid_users} sub={`of ${report.overview.total_users} users`} />
+      <Kpi label="CONVERSION" value={report.overview.total_users ? `${Math.round((100 * revenue.paid_users) / report.overview.total_users)}%` : '—'} sub="free → paid" />
+    </View>
+    <Section title="Daily revenue (₹)"><Bars data={revenue.days} valueKey="amount" /></Section>
+    <Section title="Users by plan">
+      <ListRows rows={revenue.plans.map(([plan, count]: [string, number]) => [PLAN_LABELS[plan] || plan, count])} empty="No users yet." />
+    </Section>
+  </>;
+}
+
+// ---------------- Alerts ----------------
+export function AlertsPanel() {
+  const { report, error, reload } = useAnalytics(7, 60000);
+  const [testing, setTesting] = useState(false);
+  const [message, setMessage] = useState('');
+  const test = async () => {
+    setTesting(true);
+    setMessage('');
+    try {
+      const result = await api.adminTestAlert();
+      const failed = Object.entries(result.errors || {});
+      setMessage(failed.length ? `Some channels failed: ${failed.map(([k, v]) => `${k}: ${v}`).join('; ')}` : 'Test alert sent. Check your phone and inbox.');
+      void reload();
+    } catch (cause: any) {
+      setMessage(cause?.message || 'Could not send a test alert.');
+    } finally {
+      setTesting(false);
+    }
+  };
+  if (!report) return <Loading error={error} onRetry={reload} />;
+  const channels = report.alert_channels || {};
+  return (
+    <View style={{ gap: 12 }}>
+      <SetupNotice report={report} />
+      <Section title="Where alerts go">
+        <ListRows rows={[
+          ['Admin → Alerts (this tab)', 'On'],
+          ['Telegram', channels.telegram ? 'On' : 'Not set up'],
+          ['Email', channels.email ? 'On' : 'Not set up'],
+        ]} empty="" />
+        <Pressable onPress={() => void test()} disabled={testing} style={[styles.button, testing && { opacity: 0.5 }]} accessibilityRole="button" testID="admin-test-alert">
+          {testing ? <ActivityIndicator color={theme.color.white} size="small" /> : <Ionicons name="notifications-outline" size={18} color={theme.color.white} />}
+          <Text style={styles.buttonText}>Send a test alert</Text>
+        </Pressable>
+        {!!message && <Text style={styles.muted}>{message}</Text>}
+      </Section>
+      <Section title="You are alerted when">
+        <ListRows rows={[
+          ['Errors spike (10+ in 15 minutes)', 'High'],
+          ['People cannot reach the server', 'High'],
+          ['AI calls are failing (30%+)', 'High'],
+          ['An export fails', 'Medium'],
+          ['The server keeps restarting', 'Medium'],
+        ]} empty="" />
+        <Text style={styles.muted}>Checked every 5 minutes; the same alert is not repeated within an hour.</Text>
+      </Section>
+      <Section title="Recent alerts">
+        {report.alerts.length ? (
+          <View style={styles.card}>
+            {report.alerts.map((alert: any, index: number) => (
+              <View key={`${alert.at}-${index}`} style={styles.alertRow}>
+                <View style={[styles.alertDot, alert.level === 'high' ? { backgroundColor: theme.color.error } : { backgroundColor: theme.color.warning }]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.listValue}>{alert.title}</Text>
+                  {!!alert.detail && <Text style={styles.muted}>{alert.detail}</Text>}
+                  <Text style={styles.muted}>{time(alert.at)}{alert.sent?.length ? ` · sent to ${alert.sent.join(', ')}` : ''}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : <Text style={styles.muted}>No alerts in the last 7 days.</Text>}
+      </Section>
+    </View>
+  );
+}

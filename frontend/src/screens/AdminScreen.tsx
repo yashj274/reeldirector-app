@@ -8,10 +8,10 @@ import { useRouter } from 'expo-router';
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
-import { FunnelPanel, HealthPanel, LivePanel, OverviewAnalytics } from './admin/AnalyticsPanels';
+import { AlertsPanel, FunnelPanel, HealthPanel, LivePanel, OverviewAnalytics, RevenuePanel } from './admin/AnalyticsPanels';
 
-type AdminTab = 'overview' | 'live' | 'funnel' | 'health' | 'users' | 'projects';
-const TABS: [AdminTab, string][] = [['overview', 'Overview'], ['live', 'Live'], ['funnel', 'Funnel'], ['health', 'Health'], ['users', 'Users'], ['projects', 'Projects']];
+type AdminTab = 'overview' | 'live' | 'funnel' | 'revenue' | 'health' | 'alerts' | 'users' | 'projects';
+const TABS: [AdminTab, string][] = [['overview', 'Overview'], ['live', 'Live'], ['funnel', 'Funnel'], ['revenue', 'Revenue'], ['health', 'Health'], ['alerts', 'Alerts'], ['users', 'Users'], ['projects', 'Projects']];
 const LIST_TABS: AdminTab[] = ['users', 'projects'];
 type PageResult = { items: any[]; page: number; per_page: number; has_more?: boolean; total?: number };
 
@@ -158,6 +158,8 @@ export default function AdminScreen() {
               </>}
               {tab === 'live' && <LivePanel key={refreshKey} />}
               {tab === 'funnel' && <FunnelPanel key={refreshKey} />}
+              {tab === 'revenue' && <RevenuePanel key={refreshKey} />}
+              {tab === 'alerts' && <AlertsPanel key={refreshKey} />}
               {tab === 'health' && <HealthPanel key={refreshKey} services={overview?.services} serviceLabels={SERVICE_LABELS} />}
               {LIST_TABS.includes(tab) && <>
                 <View style={styles.listHeading}><Text style={styles.sectionTitle}>{tab === 'users' ? 'Accounts' : 'Projects'}</Text><Text style={styles.muted}>Page {page}{tab === 'projects' && pageData?.total !== undefined ? ` · ${pageData.total} total` : ''}</Text></View>

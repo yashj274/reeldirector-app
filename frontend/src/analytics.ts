@@ -40,7 +40,23 @@ export function trackAppOpen() {
   if (opened) return;
   opened = true;
   const ms = Platform.OS === 'web' && typeof performance !== 'undefined' ? performance.now() : Date.now() - STARTED_AT;
-  track('app_open', { build: (globalThis as any).__REELDIRECTOR_BUILD__ || '' }, { ms: Math.round(ms) });
+  track('app_open', { build: (globalThis as any).__REELDIRECTOR_BUILD__ || '', ...visitSource() }, { ms: Math.round(ms) });
+}
+
+/** Where a web visit came from: the referring site (host only) and utm tags. */
+function visitSource(): Record<string, string> {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return {};
+  const out: Record<string, string> = {};
+  try {
+    const referrer = document.referrer ? new URL(document.referrer).hostname : '';
+    if (referrer && referrer !== window.location.hostname) out.referrer = referrer.replace(/^www\./, '');
+    const params = new URLSearchParams(window.location.search);
+    for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) {
+      const value = params.get(key);
+      if (value) out[key] = value.slice(0, 60);
+    }
+  } catch { /* ignore */ }
+  return out;
 }
 
 function schedule(delay: number) {
