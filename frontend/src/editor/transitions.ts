@@ -24,7 +24,8 @@ export type LayerFx = {
 export type Mask =
   | { kind: 'none' }
   | { kind: 'wipe'; from: 'left' | 'right' | 'up' | 'down'; amount: number } // share of the frame B covers
-  | { kind: 'circle'; amount: number };                                       // radius as a share of half the diagonal
+  | { kind: 'circle'; amount: number }                                         // radius as a share of half the diagonal
+  | { kind: 'oval'; amount: number };                                          // frame-shaped ellipse; 1 covers the corners
 export type TransitionFrame = { a: LayerFx; b: LayerFx; mask: Mask; wash: { color: 'black' | 'white'; alpha: number } | null };
 
 export type TransitionInfo = {
@@ -55,6 +56,12 @@ export const TRANSITION_LIBRARY: TransitionInfo[] = [
   { id: 'circle', label: 'Circle', category: 'Shape', seconds: 0.6, icon: 'radio-button-on-outline' },
   { id: 'stretch_v', label: 'Vertical stretch', category: 'Distort', seconds: 0.45, icon: 'resize-outline' },
   { id: 'stretch_h', label: 'Horizontal stretch', category: 'Distort', seconds: 0.45, icon: 'swap-horizontal-outline' },
+  { id: 'wipe_up', label: 'Wipe up', category: 'Slide', seconds: 0.5, icon: 'chevron-up-outline' },
+  { id: 'oval', label: 'Oval', category: 'Shape', seconds: 0.6, icon: 'ellipse-outline' },
+  { id: 'blink', label: 'Blink', category: 'Basic', seconds: 0.6, icon: 'eye-off-outline' },
+  { id: 'flicker', label: 'Flicker', category: 'Light', seconds: 0.5, icon: 'flash-off-outline' },
+  { id: 'zoom_bounce', label: 'Zoom bounce', category: 'Camera', seconds: 0.55, icon: 'scan-outline' },
+  { id: 'slide_bounce', label: 'Slide bounce', category: 'Slide', seconds: 0.55, icon: 'return-down-back-outline' },
   // Pro: drawn per pixel.
   { id: 'zoom_blur', label: 'Zoom blur', category: 'Camera', seconds: 0.5, icon: 'scan-outline', engine: 'gl' },
   { id: 'whip_blur', label: 'Whip pan', category: 'Camera', seconds: 0.4, icon: 'arrow-forward-circle-outline', engine: 'gl' },
@@ -137,6 +144,14 @@ const frame = (a: Partial<LayerFx>, b: Partial<LayerFx>, extra: Partial<Transiti
 });
 
 /** How the two layers look at progress p (0 → 1) through a transition. */
+/** Ease out with a small overshoot (easeOutBack); backend/render_transitions.py has the twin. */
+export function backOut(t: number) {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const u = clamp01(t) - 1;
+  return 1 + c3 * u * u * u + c1 * u * u;
+}
+
 export function transitionFrame(type: TransitionType, progress: number): TransitionFrame {
   const p = clamp01(progress);
   const e = ease(p);
@@ -185,6 +200,24 @@ export function transitionFrame(type: TransitionType, progress: number): Transit
     case 'wipe_left': return frame({}, {}, { mask: { kind: 'wipe', from: 'right', amount: round(e) } });
     case 'wipe_right': return frame({}, {}, { mask: { kind: 'wipe', from: 'left', amount: round(e) } });
     case 'circle': return frame({}, {}, { mask: { kind: 'circle', amount: round(e) } });
+    case 'oval': return frame({}, {}, { mask: { kind: 'oval', amount: round(e) } });
+    case 'wipe_up': return frame({}, {}, { mask: { kind: 'wipe', from: 'down', amount: round(e) } });
+    case 'blink': {
+      // Two quick blinks to black; the cut happens inside the second.
+      const alpha = Math.max(0, 1 - Math.abs(p - 0.3) / 0.08, 1 - Math.abs(p - 0.55) / 0.1);
+      return frame({}, { opacity: p >= 0.55 ? 1 : 0 }, { wash: { color: 'black', alpha: round(Math.min(1, alpha)) } });
+    }
+    case 'flicker': {
+      // Alternate between the clips a few times, a little overexposed, then settle on B.
+      const on = p >= 0.8 || Math.floor(p * 8) % 2 === 1;
+      const glow = round(1 + 0.3 * bump(p));
+      return frame({ bright: glow }, { opacity: on ? 1 : 0, bright: glow });
+    }
+    case 'zoom_bounce': {
+      const s = round(0.5 + 0.5 * backOut(p));
+      return frame({ sx: round(1 + 0.15 * e), sy: round(1 + 0.15 * e) }, { opacity: window01(p, 0, 0.25), sx: s, sy: s });
+    }
+    case 'slide_bounce': return frame({ x: round(-0.25 * e) }, { x: round(1 - backOut(p)) });
     case 'stretch_v':
       return frame({ sy: round(1 + 2 * e), blur: round(0.015 * bump(p)) },
         { opacity: window01(p, 0.3, 0.7), sy: round(3 - 2 * e), blur: round(0.015 * bump(p)) });
@@ -222,5 +255,6 @@ export function maskCss(mask: Mask, width: number, height: number) {
     return `inset(${hidden} 0 0 0)`;
   }
   if (mask.kind === 'circle') return `circle(${(mask.amount * Math.hypot(width, height) / 2).toFixed(2)}px at 50% 50%)`;
+  if (mask.kind === 'oval') return `ellipse(${(mask.amount * width * Math.SQRT1_2).toFixed(2)}px ${(mask.amount * height * Math.SQRT1_2).toFixed(2)}px at 50% 50%)`;
   return 'none';
 }

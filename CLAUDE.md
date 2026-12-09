@@ -185,8 +185,9 @@ sync test) with Edits-style tabs and 12 one-tap text Styles (`TEXT_LOOKS`) in PR
 Text Titles (8 layouts) + export uses exact text size (`size_pct`) and colour (`color_hex`) in PR #75;
 the same PR fixed exports rejecting the new fonts (supported fonts now come from render_text.FONTS).
 Text size slider and Edits-style layer colours (theme `layer*`) in PR #76.
-**Resume point:** more Adjust controls (tint, highlights, shadows, vignette, sharpen), then the missing
-transitions (Reveal, Flicker, Oval in/out, Slide/Zoom bounce, Blink), then
+6 transitions (Wipe up, Oval, Blink, Flicker, Zoom bounce, Slide bounce) in PR #77 → 45 total.
+**Resume point:** more Adjust controls (tint, highlights, shadows, vignette, sharpen) via a GPU grade
+shader + FFmpeg twins, then
 the Edits-style header (Next pill) and coloured layer bars.
 Next from that doc: Effects layer (In & out, Motion, Styles), more Adjust (tint, HSL…), text styles/titles
 and font library, Edits-style header (Next pill) and coloured layer bars.

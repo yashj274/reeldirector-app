@@ -36,8 +36,8 @@ Ours: 39 (Dissolve, Black, White, Flash, Blur, Pull in/out, Spin, Whip L/R, Shak
 Wipe L/R, Circle, Stretch V/H + 19 GPU: Zoom blur, Whip blur, Spin blur, Cube, Flip, Light
 leak, Film burn, Flare, RGB split, Glitch, VHS, Ripple, Swirl, Wave, Fisheye, Split, Feather,
 Clock, Diamond). Apply-to-all ✅.
-⬜ Missing vs Edits: Reveal, Flicker, Wipe up, Oval in/out, Slide/Zoom bounce, Pan around, Quick
-pan, Datamosh, Scanner, Blink, Morph. ⬜ 3-column grid layout instead of the scrolling row.
+✅ Added (PR #77): Wipe up, Oval, Blink, Flicker, Zoom bounce, Slide bounce → 45 transitions.
+⬜ Still missing vs Edits: Reveal, Oval out, Pan around, Quick pan, Datamosh, Scanner, Morph. ⬜ 3-column grid layout instead of the scrolling row.
 
 ## 4. Effects (clip effects, Edits' biggest feature)
 Sheet with search, tabs **For you · In & out · Motion · Styles · Outlines**; tile shows an
