@@ -560,7 +560,8 @@ class FontLibraryTests(unittest.TestCase):
         self.assertEqual(set(app), set(render_text.FONTS))
         for font_id, family in app.items():
             with self.subTest(font=font_id):
-                self.assertEqual(render_text.FONTS[font_id][0], family)
+                # The export names the file's own family, e.g. 'Manrope ExtraBold' for the app's 'Manrope'.
+                self.assertTrue(render_text.FONTS[font_id][0].startswith(family), render_text.FONTS[font_id][0])
                 self.assertTrue((render_text.FONT_DIR / render_text.FONTS[font_id][1]).exists())
                 self.assertTrue(render_text.font_metrics(font_id))
         assets = (Path(__file__).resolve().parents[2] / 'frontend/src/editor/fontAssets.ts').read_text()
