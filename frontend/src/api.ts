@@ -1202,12 +1202,12 @@ export const api = {
    * A preview copy of a take with smooth slow motion and/or voice clean-up, so the editor
    * shows what the export will. Stored on the clip per recording, so a retake starts fresh.
    */
-  clipPreview: async (project_id: string, clip_id: string, speed: number | null, clean_voice: boolean): Promise<any> => {
+  clipPreview: async (project_id: string, clip_id: string, speed: number | null, clean_voice: boolean, reverse = false): Promise<any> => {
     const project = await readProject(project_id);
     const clip = (project.clips || []).find((item: any) => item.clip_id === clip_id);
     if (!clip) return null;
     const path = clip.video_storage_path;
-    const result = await request('/clips/preview', { method: 'POST', body: JSON.stringify({ project_id, video_storage_path: path, speed, clean_voice }) });
+    const result = await request('/clips/preview', { method: 'POST', body: JSON.stringify({ project_id, video_storage_path: path, speed, clean_voice, ...(reverse ? { reverse: true } : {}) }) });
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const latest = await readProject(project_id);
       const current = (latest.clips || []).find((item: any) => item.clip_id === clip_id && item.video_storage_path === path);
