@@ -48,7 +48,7 @@ Known problems, in priority order:
 5. `/clips/quality` validates storage-path ownership after the AI call. Move the check to the top.
 6. `plan` is read from user-editable `user_metadata`. Before adding paid plans, store it in a backend-only table.
 7. Export worker runs inside the API process on Render free, so renders slow down live guidance for everyone. Run `render_worker.py` as a separate Render background worker, or default to Creatomate.
-8. Failing backend test: slow-motion export comes out 3.98s instead of 4s (`tests/test_ffmpeg_jobs.py::RealVideoTests::test_slow_motion_duration_and_real_broll_title_audio_composition`).
+8. ~~Failing backend test: slow-motion export 3.98s instead of 4s~~ fixed in PR #98 (see gap 6).
 9. Design: the app UI still uses system fonts (`theme.ts` font = 'System') even though `design_guidelines.json` specifies Fraunces + Satoshi. About 72 hard-coded colours and 20 distinct font sizes across screens. Needs a real type scale and theme usage everywhere.
 10. Web bundle is one 2.3 MB JS file. Lazy-load the editor and camera screens.
 11. `src/screens/EditorScreen.tsx` (~2,000 lines) and `src/screens/CameraScreen.tsx` (~1,200 lines) are too large. Split them into components.
@@ -145,8 +145,8 @@ Gaps / next steps, in order:
 4. iOS: needs the owner's Apple Developer account for TestFlight.
 5. Render free tier (0.1 CPU) makes exports/previews slow; Starter (~$7/mo) recommended,
    owner has not approved yet.
-6. Two backend tests fail on FFmpeg 6.1 rounding (pre-existing, also on main):
-   test_slow_motion_duration…, test_text_items_and_delayed_music_render.
+6. ~~Two backend tests failing on FFmpeg 6.1~~ fixed in PR #98: a real bug, reels with music ended ~0.1 s early
+   ("-shortest"); the final render now pads the sound and cuts at the clips' length. All backend tests pass.
 7. App rename pending (owner choosing a name); Google/Apple sign-in setup after that
    (docs/SIGN_IN_SETUP.md).
 8. **Email alerts: after the owner buys the domain.** Code is ready (`backend/alerts.py`,
@@ -212,6 +212,9 @@ shaders + uImgA/uImgB/uSize). `tests/sksl.test.mjs` compiles all of them with Ca
 `test_native_skia_shaders_draw_what_the_export_draws` renders them with CanvasKit and matches the export (63/63).
 **Resume point:** step 2 = the native player (`@shopify/react-native-skia` + reanimated, `useVideo` for clips A/B,
 one clock like useWebReel, draw with `skslShader`), behind a switch, then build and test on the owner's phone.
+Note for step 2: Skia's `useVideo` (2.2.x, Expo SDK 54: skia 2.2.12, reanimated ~4.1.1, worklets 0.5.1) has no
+playback speed, so speed ≠ 1 clips need server speed copies (like the smooth slow-mo preview copies) or expo-video.
+CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup
 

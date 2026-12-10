@@ -817,8 +817,16 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
     command.extend(["-filter_complex", ";".join(graph), "-map", "[vout]"])
     if audio_label:
         command.extend(["-map", audio_label])
+    # The reel is exactly as long as its clips. "-shortest" alone cut it up to ~0.1 s early when
+    # music was mixed in (FFmpeg ends on the audio's last whole packet), so pad the sound and cut
+    # at the clips' own length when it is known.
+    reel_length = _concat_duration(concat_file, ffmpeg)
+    if audio_label and reel_length:
+        graph[-1] = graph[-1][: -len(audio_label)] + ",apad" + audio_label if graph[-1].endswith(audio_label) else graph[-1]
+        command[command.index("-filter_complex") + 1] = ";".join(graph)
+    ending = ["-t", f"{reel_length:.3f}"] if reel_length else ["-shortest"]
     command.extend([*_final_encode(min(width, height)),
-                    "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(output_file)])
+                    "-c:a", "aac", "-b:a", "128k", *ending, "-movflags", "+faststart", str(output_file)])
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                    timeout=600, cwd=concat_file.parent)
 
