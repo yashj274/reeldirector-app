@@ -3,12 +3,13 @@ import { useEffect, useState } from 'react';
 import { useAudioPlayer } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import {
-  ActivityIndicator, Pressable, StyleSheet, Text, View,
+  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { api } from '@/src/api';
+import { api, type LibraryTrack } from '@/src/api';
+import { MusicLibrary } from '@/src/screens/editor/MusicLibrary';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 import { useGoBack } from '@/src/useGoBack';
@@ -25,6 +26,26 @@ export default function MusicPicker() {
   const [previewing, setPreviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [libraryBusy, setLibraryBusy] = useState<string | null>(null);
+
+  // A library track becomes the project's soundtrack at once (like an imported file, saved now).
+  const addTrack = async (track: LibraryTrack) => {
+    if (!id) return;
+    setError('');
+    setLibraryBusy(track.id);
+    try {
+      player.pause();
+      setPreviewing(false);
+      const saved = await api.useLibraryTrack(id, track);
+      setProject((p: any) => ({ ...p, soundtrack: saved }));
+      setPickedFile(null);
+      setRemoveTrack(false);
+    } catch (e: any) {
+      setError(e.message || 'Could not add that track.');
+    } finally {
+      setLibraryBusy(null);
+    }
+  };
 
   useEffect(() => {
     if (id) api.getProject(id).then(setProject).catch((e) => setError(e.message));
@@ -110,7 +131,7 @@ export default function MusicPicker() {
           <View style={{ width: 26 }} />
         </View>
 
-        <View style={styles.content}>
+        <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.card}>
             <View style={styles.musicIcon}>
               <Ionicons name="musical-notes" size={25} color={theme.color.brand} />
@@ -140,7 +161,11 @@ export default function MusicPicker() {
 
           <Text style={styles.note}>{t('audio_file_note')}</Text>
           {!!error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
-        </View>
+          <Text style={styles.libraryTitle}>{t('music_library')}</Text>
+          <MusicLibrary onUse={(track) => void addTrack(track)} usingId={libraryBusy}
+            currentId={removeTrack || pickedFile ? null : project?.soundtrack?.library?.id ?? null}
+            onPreviewStart={() => { player.pause(); setPreviewing(false); }} />
+        </ScrollView>
 
         <View style={styles.footer}>
           <Pressable
@@ -166,7 +191,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
   title: { fontFamily: theme.font.textBold, flex: 1, textAlign: 'center', color: theme.color.onSurface, fontSize: theme.size.lg },
-  content: { padding: 20 },
+  content: { padding: 20, paddingBottom: 110 },
+  libraryTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg, marginTop: 24, marginBottom: 10 },
   card: { alignItems: 'center', padding: 24, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   musicIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.color.brandTint, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
   heading: { fontFamily: theme.font.display, color: theme.color.onSurface, fontSize: theme.size.xl, textAlign: 'center' },

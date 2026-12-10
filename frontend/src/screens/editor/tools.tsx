@@ -26,6 +26,8 @@ import type { Adjust, AudioItem, EditMeta, EditProject, ImageItem, TextItem, Tra
 import { theme, type } from '@/src/theme';
 import { ActionButton, ChoiceRow, ErrorText, Hint, LevelSlider, SectionLabel, Swatch } from './controls';
 import { ReelText } from './ReelText';
+import { MusicLibrary } from './MusicLibrary';
+import type { LibraryTrack } from '@/src/api';
 
 export type ProjectClip = { shotIndex: number; src: string; sourceDuration: number; frameUrl?: string | null; title: string };
 
@@ -540,9 +542,11 @@ export function BrollTool({ selected, onAdd, onFrame, busy }: {
 
 // ---------------------------------------------------------------- audio
 
-export function AudioTool({ music, reelDuration, onChoose, onBeatSync, beatSyncing, busy, onChange, onStart, onFindBeats, findingBeats, bpm }: {
+export function AudioTool({ music, reelDuration, onChoose, onBeatSync, beatSyncing, busy, onChange, onStart, onFindBeats, findingBeats, bpm,
+  onUseLibrary, usingLibraryId, libraryId, onPreviewStart }: {
   music: AudioItem | null; reelDuration: number; onChoose: () => void; onBeatSync: () => void; beatSyncing: boolean; busy: boolean;
   onChange: (patch: Partial<AudioItem>, history?: boolean) => void; onStart: () => void; onFindBeats: () => void; findingBeats: boolean; bpm: number | null;
+  onUseLibrary: (track: LibraryTrack) => void; usingLibraryId: string | null; libraryId: string | null; onPreviewStart: () => void;
 }) {
   const spans = music ? fadeSpans(music, reelDuration) : null;
   const seconds = (value: number) => `${(value / 100 * MAX_FADE).toFixed(1)} s`;
@@ -553,7 +557,7 @@ export function AudioTool({ music, reelDuration, onChoose, onBeatSync, beatSynci
         <View style={styles.trackIcon}><Ionicons name="musical-notes" size={20} color={theme.color.onBrandTint} /></View>
         <View style={styles.flex}>
           <Text style={type.bodyStrong} numberOfLines={1}>{music ? 'Music on the timeline' : 'No music yet'}</Text>
-          <Text style={type.label}>{music ? 'Drag the green track to move or trim it' : 'Choose an audio file from your device'}</Text>
+          <Text style={type.label}>{music ? 'Drag the green track to move or trim it' : 'Pick a track below, or import your own'}</Text>
         </View>
       </View>
       {music ? (
@@ -575,7 +579,9 @@ export function AudioTool({ music, reelDuration, onChoose, onBeatSync, beatSynci
           <Hint>Beat sync moves clip ends to nearby beats. Undo if you prefer the old timing.</Hint>
         </>
       ) : null}
-      <ActionButton icon="folder-open-outline" label={music ? 'Replace music' : 'Choose music'} onPress={onChoose} loading={busy} tone={music ? 'neutral' : 'brand'} />
+      <SectionLabel>{music ? 'Change music' : 'Music library'}</SectionLabel>
+      <MusicLibrary onUse={onUseLibrary} usingId={usingLibraryId} currentId={libraryId} onPreviewStart={onPreviewStart} />
+      <ActionButton icon="folder-open-outline" label="Import from your device" onPress={onChoose} loading={busy} tone="neutral" />
       {!music ? <Hint>Your voiceover is a separate track.</Hint> : null}
     </>
   );

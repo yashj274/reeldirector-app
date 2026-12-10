@@ -216,6 +216,12 @@ Note for step 2: Skia's `useVideo` (2.2.x, Expo SDK 54: skia 2.2.12, reanimated 
 playback speed, so speed ≠ 1 clips need server speed copies (like the smooth slow-mo preview copies) or expo-video.
 Intro transition (first clip from black: `transitionIn` on clip 1, no overlap, `introSeconds`; export `plan_joints` joint 0
 `intro`, `render_overlap(clip_a=None)`, sound fades in) and split → deselect so the new cut's square shows: PR #101.
+Music library (PR #104): 16 original tracks composed by `backend/make_music.py` (synthesized, owned outright,
+`backend/music/*.m4a` + `catalog.json`; checked for clipping/balance by measurement — Claude cannot listen), plus admin-added
+tracks (Admin → Music: uploaded to the admin's folder, moved to `project-media/music-library/`, listed in
+`music-library/catalog.json`, each with licence + credit). API: GET /api/music/library, GET /api/music/file/{id},
+POST/DELETE /api/admin/music. "Use" copies the track into the project as its soundtrack (`api.useLibraryTrack`), so export,
+beats and the editor are unchanged. Shown in editor Audio → Music and on the Soundtrack screen (`editor/MusicLibrary.tsx`).
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup

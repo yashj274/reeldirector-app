@@ -125,7 +125,7 @@ const STRINGS: Record<string, Record<string, string>> = {
     size_label: 'Size', style_label: 'Style', music_label: 'Music', captions_label: 'Captions', render_label: 'Render',
     none: 'None', on: 'On', off: 'Off', content: 'Content', download: 'Download', saved_to_cloud: 'Saved to cloud',
     save_project: 'Save project', change_regenerate: 'Change & Regenerate', change_music: 'Change music', change_style: 'Change style',
-    regenerate: 'Regenerate', edit_again: 'Edit again',
+    regenerate: 'Regenerate', edit_again: 'Edit again', music_library: 'Music library',
     edit_again_editor: 'Reel editor', edit_again_editor_hint: 'Trim, transitions, text, music, effects',
     edit_again_storyboard: 'Storyboard', edit_again_storyboard_hint: 'Change or reshoot the shots', export_for: 'Export for', more_formats: 'More formats',
     play: 'Play', pause: 'Pause', full: 'Full', share: 'Share', export_other_format: 'Export in another format',
