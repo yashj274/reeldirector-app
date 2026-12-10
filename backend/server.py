@@ -596,7 +596,8 @@ def _overlay_opacity(item: Dict[str, Any]) -> float:
 
 def broll_items(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     tracks = (doc.get("edit_json") or {}).get("tracks", [])
-    return [item for track in tracks if track.get("kind") == "overlay" for item in track.get("items", [])]
+    # A hidden overlay track (eye icon in the editor) is left out of the export.
+    return [item for track in tracks if track.get("kind") == "overlay" and not track.get("hidden") for item in track.get("items", [])]
 
 
 def validate_broll(doc: Dict[str, Any], expected_prefix: str) -> None:

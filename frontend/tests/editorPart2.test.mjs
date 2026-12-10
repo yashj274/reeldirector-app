@@ -392,3 +392,20 @@ test('extract audio: the clip goes silent and its sound becomes an audio item in
   const item = payload.audio_items.find((entry) => entry.role === 'clip');
   assert.deepEqual([item.shot_index, item.start, item.duration, item.in_point, item.volume], [0, 0, 2.5, 0.5, 0.8]);
 });
+
+test('track icons: muted clip sound / audio and hidden text leave the export; hidden tracks leave the preview', async () => {
+  const { toggleTrack, visibleDoc } = await import('../src/editor/editDoc.ts');
+  const clip = { id: 'a', type: 'video', src: 'a', shotIndex: 0, inPoint: 0, outPoint: 3, speed: 1, volume: 1, sourceDuration: 3 };
+  const text = { id: 't', type: 'text', role: 'title', text: 'Hi', start: 0, duration: 2, fontId: 'inter', weight: 700, size: 6, color: '#FFFFFF', align: 'center', x: 50, y: 50, maxWidth: 90 };
+  const sfx = { id: 's', type: 'audio', role: 'sfx', src: 'whoosh', start: 1, duration: 0.5, inPoint: 0, sourceDuration: 0.5, volume: 1 };
+  let doc = { version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [
+    { id: 'main', kind: 'main', items: reflowMain([clip]) }, { id: 'overlay', kind: 'overlay', items: [] },
+    { id: 'text', kind: 'text', items: [text] }, { id: 'audio', kind: 'audio', items: [sfx] },
+  ] };
+  for (const kind of ['main', 'text', 'audio']) doc = toggleTrack(doc, kind);
+  const payload = toExportPayload(doc, { clips: [] }, { white: '#FFFFFF' });
+  assert.deepEqual([payload.segments[0].volume, payload.text_items.length, payload.audio_items.length], [0, 0, 0]);
+  assert.equal(visibleDoc(doc).tracks.find((track) => track.kind === 'text').items.length, 0);
+  doc = toggleTrack(doc, 'text');
+  assert.equal(doc.tracks.find((track) => track.kind === 'text').hidden, undefined, 'tap again to show');
+});

@@ -204,7 +204,8 @@ Freeze frame in PR #89 (`VideoItem.freeze` seconds; `editDoc.addFreezeFrame`; se
 Crop in PR #90 (`VideoItem.crop`, `motion.withCrop` → motion keys; no backend change).
 Reverse in PR #91 (`VideoItem.reverse`; preview copy key `_r1`; `render_preview.reverse_range` chunked; split/trim/freeze are reverse-aware).
 Extract audio in PR #92 (AudioItem role `clip` + `shotIndex`; export mixes it from the source clip via `sfx_items` with in_point/duration/fades).
-**Resume point:** track hide/mute icons; then remaining 🟡 items in docs/EDITS_PARITY.md.
+Track mute/hide icons in PR #93 (`Track.muted` / `Track.hidden`, `editDoc.toggleTrack/visibleDoc`; server skips a hidden overlay track).
+**Resume point:** remaining 🟡 / ⬜ items in docs/EDITS_PARITY.md (more fonts), then native Skia preview (gap 1).
 
 ## Owner's Mac setup
 

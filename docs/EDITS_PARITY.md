@@ -8,7 +8,7 @@ works like Edits, on the app and the web alike. Status: ✅ done · 🟡 partly 
 |---|---|---|
 | Header: ✕ · "New project ▾" (rename) · resolution chip "4K" · white **Next ›** pill | Back · title · Format icon · Export | ✅ Edits-style header (PR #86): ✕ · title · resolution chip (opens Format) · white **Next ›** pill (opens export) |
 | Under preview: ▶ · compare icon · `00:04 / 00:58` centred · undo/redo | Same pieces, plus zoom +/− on web | ✅ |
-| Timeline: ruler, tracks with eye (hide) / speaker (mute) icons on the left; main clip filmstrip with "Reel" badge; **+** at the end | Filmstrip, ruler, playhead, + | 🟡 add track hide/mute icons |
+| Timeline: ruler, tracks with eye (hide) / speaker (mute) icons on the left; main clip filmstrip with "Reel" badge; **+** at the end | Filmstrip, ruler, playhead, + | ✅ Track icons (PR #93): speaker mutes clip sound / audio, eye hides overlays / text — preview and export |
 | Layers as coloured bars above the main track: effects orange, text purple, selected bar gets yellow trim handles | ✅ Text purple, overlays blue, audio green, effects orange (PR #73, #76) | ✅ Owner chose our theme colours (pink/white), not Edits yellow |
 | Transition square between clips on the filmstrip | Same | ✅ |
 | Bottom row, scrolls sideways: Audio, Text, Voice, Links, Captions, Doodles, Filters, … | Audio, Text, Voice, Overlay, Filters, Transitions, Looks (scrolls) | ✅ (owner: no Links, Doodles, Text to speech; auto captions not wanted yet) |
