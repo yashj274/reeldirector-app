@@ -75,7 +75,8 @@ clip; export: FFmpeg filters (`render_effects.style_filter`); `test_fx_parity` r
 compares. 31 effects in total.
 ✅ 6 more styles (PR #80): Prism, Light leak, Noir, Duotone, Posterize, Invert → 13 styles, 37 effects.
 ✅ Orange effect bar on timeline clips (PR #73).
-⬜ Next: more styles (glitch, prism, film burn), slide in.
+✅ Batch 3 (PR #94): Slam in/out, Scale bump in/out, Steady in/out, B&W fade out, B&W zoom, Roll in, Zoom shake,
+Drift down/up, Swerve, Tilt, Infinite rotate, Handheld zoom, Flashing lights, Soft flicker → 57 effects.
 
 ## 5. Colour
 | Edits | Ours |
