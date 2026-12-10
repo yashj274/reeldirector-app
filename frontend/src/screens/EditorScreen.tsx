@@ -845,8 +845,8 @@ export default function EditorScreen() {
           playing={playback.playing} time={playback.time} duration={duration} onToggle={togglePlay}
           zoom={zoom} onZoom={(value) => setZoom(clampZoom(value))}
           canUndo={editor.canUndo} canRedo={editor.canRedo}
-          onUndo={() => { playback.pause(); editor.undo(); Haptics.selectionAsync().catch(() => {}); }}
-          onRedo={() => { playback.pause(); editor.redo(); Haptics.selectionAsync().catch(() => {}); }}
+          onUndo={() => { playback.pause(); editor.undo(); setNotice(''); Haptics.selectionAsync().catch(() => {}); }}
+          onRedo={() => { playback.pause(); editor.redo(); setNotice(''); Haptics.selectionAsync().catch(() => {}); }}
         />
         <SafeAreaView edges={['bottom']} style={styles.bottom}>
           {tool ? (
