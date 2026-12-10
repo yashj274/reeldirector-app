@@ -12,7 +12,7 @@ import { CLIP_FILTERS, LOOKS, presetCss } from '@/src/editor/looks';
 import { IN_ANIMATIONS, OUT_ANIMATIONS, animationIn, animationOut } from '@/src/editor/textAnim';
 import { TEXT_EFFECTS, textEffect } from '@/src/editor/textEffects';
 import { TEXT_LOOKS, TEXT_STYLES, TITLE_LAYOUTS } from '@/src/editor/textStyles';
-import { HSL_COLORS, WHEELS, type HslColor } from '@/src/editor/looks';
+import { CURVE_CHANNELS, HSL_COLORS, WHEELS, curveAt, type CurveChannel, type HslColor } from '@/src/editor/looks';
 import { sharedCompositor } from '@/src/editor/glRenderer';
 import { SOUND_EFFECTS } from '@/src/editor/sfx';
 import { MAX_SCALE, MOTION_PRESETS, motionAt, panLimit, presetFor, removeKeyAt, setKeyAt, type MotionKey } from '@/src/editor/motion';
@@ -138,7 +138,7 @@ function FilterSwatches({ options, selected, intensity, frame, onSelect, onInten
 }
 
 // Adjust sliders like Edits: centre = no change. Fade only goes one way.
-const ADJUST_SLIDERS: [Exclude<keyof Adjust, 'hsl' | 'wheels'>, string, boolean][] = [
+const ADJUST_SLIDERS: [Exclude<keyof Adjust, 'hsl' | 'wheels' | 'curves'>, string, boolean][] = [
   ['contrast', 'Contrast', true], ['saturation', 'Saturation', true], ['warmth', 'Warmth', true], ['tint', 'Tint', true],
   ['highlights', 'Highlights', true], ['shadows', 'Shadows', true], ['fade', 'Fade', false], ['vignette', 'Vignette', false],
   ['sharpen', 'Sharpen', false],
@@ -148,14 +148,50 @@ export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, o
   item: VideoItem; frame: any; onFilter: (id: string) => void; onIntensity: (value: number) => void; onBrightness: (value: number) => void;
   onAdjust: (adjust: Adjust) => void; onStart: () => void; onRetake: () => void; retaking: boolean; preview: 'full' | 'approximate';
 }) {
-  const [tab, setTab] = useState<'filters' | 'adjust' | 'hsl' | 'wheels'>('filters');
+  const [tab, setTab] = useState<'filters' | 'adjust' | 'hsl' | 'wheels' | 'curves'>('filters');
   const [hslColor, setHslColor] = useState<HslColor>('red');
+  const [curveChannel, setCurveChannel] = useState<CurveChannel>('rgb');
   const adjust = item.adjust || {};
-  const changed = !!item.brightness || Object.entries(adjust).some(([key, value]) => key !== 'hsl' && key !== 'wheels' && Boolean(value));
+  const changed = !!item.brightness || Object.entries(adjust).some(([key, value]) => key !== 'hsl' && key !== 'wheels' && key !== 'curves' && Boolean(value));
   return (
     <>
-      <PanelTabs tabs={[['filters', 'Filters'], ['adjust', 'Adjust'], ['hsl', 'HSL'], ['wheels', 'Wheels']]} value={tab} onChange={setTab} />
-      {tab === 'wheels' ? (
+      <PanelTabs tabs={[['filters', 'Filters'], ['adjust', 'Adjust'], ['hsl', 'HSL'], ['wheels', 'Wheels'], ['curves', 'Curves']]} value={tab} onChange={setTab} />
+      {tab === 'curves' ? (
+        <>
+          <View style={styles.hslDots}>
+            {CURVE_CHANNELS.map((channel) => {
+              const on = channel === curveChannel;
+              const changed = (adjust.curves?.[channel] || []).some(Boolean);
+              return (
+                <Pressable key={channel} onPress={() => setCurveChannel(channel)} accessibilityRole="button" accessibilityLabel={`${channel} curve`}
+                  accessibilityState={{ selected: on }}
+                  style={[styles.hslDot, { backgroundColor: channel === 'rgb' ? theme.color.white : theme.hslSwatch[channel === 'green' ? 'green' : channel] }, on && styles.hslDotOn]}>
+                  {changed ? <View style={[styles.hslChanged, channel === 'rgb' && styles.curveChangedDark]} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+          <CurvePreview points={adjust.curves?.[curveChannel] || [0, 0, 0]} />
+          {(['Shadows', 'Midtones', 'Highlights'] as const).map((label, index) => {
+            const entry = adjust.curves?.[curveChannel] || [0, 0, 0];
+            return (
+              <View key={label}>
+                <SectionLabel>{label}</SectionLabel>
+                <LevelSlider label={`${curveChannel} curve ${label}`} step={2} value={Math.round(((entry[index] || 0) + 100) / 2)}
+                  format={(v) => `${Math.round(v * 2 - 100)}`} onStart={onStart}
+                  onChange={(v) => {
+                    const next = [...entry] as [number, number, number];
+                    next[index] = Math.round(v * 2 - 100);
+                    const curves = { ...(adjust.curves || {}), [curveChannel]: next };
+                    if (!next.some(Boolean)) delete curves[curveChannel];
+                    onAdjust({ ...adjust, curves: Object.keys(curves).length ? curves : undefined });
+                  }} />
+              </View>
+            );
+          })}
+          <Hint>Lift or crush the shadows, midtones and highlights. Pick a colour to curve one channel (e.g. blue up in the shadows).</Hint>
+        </>
+      ) : tab === 'wheels' ? (
         <>
           {WHEELS.map((name) => {
             const [hue, amount] = adjust.wheels?.[name] || [210, 0];
@@ -900,6 +936,10 @@ const styles = StyleSheet.create({
   wheelRow: { gap: theme.space.xs, marginBottom: theme.space.md },
   wheelHead: { flexDirection: 'row', alignItems: 'center', gap: theme.space.sm },
   wheelDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: theme.color.borderStrong },
+  curveBox: { height: 120, marginVertical: theme.space.sm, borderRadius: theme.radius.sm, borderWidth: 1, borderColor: theme.color.border, overflow: 'hidden' },
+  curveGuide: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: theme.color.border },
+  curveDot: { position: 'absolute', width: 4, height: 4, borderRadius: 2, backgroundColor: theme.color.white },
+  curveChangedDark: { backgroundColor: theme.color.black },
   hslDots: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: theme.space.sm },
   hslDot: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderColor: theme.color.transparent, alignItems: 'center', justifyContent: 'center' },
   hslDotOn: { borderColor: theme.color.white, transform: [{ scale: 1.12 }] },
@@ -918,3 +958,17 @@ const styles = StyleSheet.create({
   styleBadge: { position: 'absolute', width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.scrim },
   noneThumb: { width: 54, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface3 },
 });
+
+/** The curve, drawn as dots over a diagonal guide (no SVG needed). */
+function CurvePreview({ points }: { points: [number, number, number] }) {
+  const [d0, d1, d2] = points.map((n) => (n / 100) * 0.25);
+  const dots = Array.from({ length: 41 }, (_, i) => i / 40);
+  return (
+    <View style={styles.curveBox}>
+      {[0.25, 0.5, 0.75].map((g) => <View key={g} style={[styles.curveGuide, { top: `${g * 100}%` }]} />)}
+      {dots.map((x) => (
+        <View key={x} style={[styles.curveDot, { left: `${x * 98}%`, bottom: `${curveAt(x, d0, d1, d2) * 96}%` }]} />
+      ))}
+    </View>
+  );
+}

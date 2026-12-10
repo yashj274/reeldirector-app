@@ -77,7 +77,7 @@ compares. 31 effects in total.
 | Edits | Ours |
 |---|---|
 | **Filters**: ~60 named, 3-column grid with live previews, strength | ✅ new: 67 filters (Edits names: Saudade, Cafuné, Oslo, Paris, Jakarta, Toasty, …, BlueHour) in a 3-column grid, preview = export |
-| **Adjust** sheet: Adjust · WB · HSL · Style · Wheels (Global/Shadows/Midtones/Highlights) · Curves; "Save adjustment"; Reset | ✅ Adjust tab (PR #67): Brightness, Contrast, Saturation, Warmth, Fade, Reset; preview = export + ✅ Tint, Highlights, Shadows, Vignette, Sharpen (PR #78: GPU grade in the preview, FFmpeg twins, parity-tested) + ✅ HSL tab (PR #79: 8 colours × hue/saturation/lightness; GPU in preview, 3D LUT in export, parity-tested) + ✅ Colour wheels tab (PR #82: shadows / midtones / highlights hue + amount; shader + shared colour LUT) | ⬜ curves |
+| **Adjust** sheet: Adjust · WB · HSL · Style · Wheels (Global/Shadows/Midtones/Highlights) · Curves; "Save adjustment"; Reset | ✅ Adjust tab (PR #67): Brightness, Contrast, Saturation, Warmth, Fade, Reset; preview = export + ✅ Tint, Highlights, Shadows, Vignette, Sharpen (PR #78: GPU grade in the preview, FFmpeg twins, parity-tested) + ✅ HSL tab (PR #79: 8 colours × hue/saturation/lightness; GPU in preview, 3D LUT in export, parity-tested) + ✅ Colour wheels tab (PR #82: shadows / midtones / highlights hue + amount; shader + shared colour LUT) + ✅ Curves tab (PR #85: RGB / red / green / blue, shadows / midtones / highlights points; same LUT) |
 
 ## 6. Text editor
 Top: "Apply to track" radio · Done. Toolbar: edit ✎ · styles · **Aa** fonts · colour · align ·

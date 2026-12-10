@@ -56,6 +56,8 @@ export type Adjust = {
   hsl?: Partial<Record<'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta', [number, number, number]>>;
   /** Colour wheels: [hue 0 – 360, amount 0 – 100] for shadows, midtones, highlights. */
   wheels?: Partial<Record<'shadows' | 'midtones' | 'highlights', [number, number]>>;
+  /** Curves: per channel, the points at 25 / 50 / 75 % moved by -100 – 100. */
+  curves?: Partial<Record<'rgb' | 'red' | 'green' | 'blue', [number, number, number]>>;
 };
 
 export interface VideoItem extends BaseItem {

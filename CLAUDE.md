@@ -195,7 +195,8 @@ Oval out + Reveal transitions in PR #81 (47 total).
 Colour wheels in PR #82 (shader `wheels()`, export: `render_filters.colour_lut` bakes HSL + wheels).
 Glitch + Film burn styles in PR #83 (15 styles; glow styles share `render_effects.GLOWS`).
 Quick pan, Pan around, Scanner transitions in PR #84 (50 total).
-**Resume point:** curves (Adjust), then the 3-column transitions grid and Datamosh / Morph. Waiting on the owner: Edits-style header (Next pill + resolution chip), pink vs yellow
+Curves in PR #85 (shader `curves()`, Catmull-Rom through 5 points; export bakes into the same colour LUT).
+**Resume point:** the 3-column transitions grid, then Datamosh / Morph. Waiting on the owner: Edits-style header (Next pill + resolution chip), pink vs yellow
 highlights, Links / Doodles / Text to speech.
 
 ## Owner's Mac setup

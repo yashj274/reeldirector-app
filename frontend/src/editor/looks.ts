@@ -237,6 +237,34 @@ export function hslValues(hsl?: HslAdjust) {
   return any ? out : null;
 }
 
+/** Adjust → curves: per channel, the points at 25 / 50 / 75 % moved by -100 – 100 (= ±0.25). */
+export const CURVE_CHANNELS = ['rgb', 'red', 'green', 'blue'] as const;
+export type CurveChannel = typeof CURVE_CHANNELS[number];
+export type CurvesAdjust = Partial<Record<CurveChannel, [number, number, number]>>;
+export function curveValues(curves?: CurvesAdjust) {
+  const out: number[] = [];
+  for (const name of CURVE_CHANNELS) {
+    const entry = curves?.[name] || [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+      const n = Number(entry[k]);
+      out.push(Number.isFinite(n) ? (Math.max(-100, Math.min(100, n)) / 100) * 0.25 : 0);
+    }
+  }
+  return out.some(Boolean) ? out : null;
+}
+/** The curve's value at x (0 – 1); twin of curveAt() in glTransitions.ts and render_filters.curve_at. */
+export function curveAt(x: number, d0: number, d1: number, d2: number) {
+  const y = [0, 0.25 + d0, 0.5 + d1, 0.75 + d2, 1];
+  const s = Math.max(0, Math.min(1, x)) * 4;
+  const i = Math.min(Math.floor(s), 3);
+  const t = s - i;
+  const m = (k: number) => (k === 0 ? y[1] - y[0] : k === 4 ? y[4] - y[3] : (y[k + 1] - y[k - 1]) / 2);
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const v = (2 * t3 - 3 * t2 + 1) * y[i] + (t3 - 2 * t2 + t) * m(i) + (-2 * t3 + 3 * t2) * y[i + 1] + (t3 - t2) * m(i + 1);
+  return Math.max(0, Math.min(1, v));
+}
+
 /** Adjust → colour wheels: shadows / midtones / highlights, each [hue 0 – 360, amount 0 – 100]. */
 export const WHEELS = ['shadows', 'midtones', 'highlights'] as const;
 export type WheelsAdjust = Partial<Record<typeof WHEELS[number], [number, number]>>;
