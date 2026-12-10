@@ -11,7 +11,7 @@ import { useFonts } from 'expo-font';
 
 import { api, sfxUrl } from '@/src/api';
 import {
-  addItem, appendClip, docDuration, duplicateItem, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
+  addItem, appendClip, copyStyle, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
@@ -94,6 +94,7 @@ export default function EditorScreen() {
   const [zoom, setZoom] = useState(1);
   const [audioTab, setAudioTab] = useState<'music' | 'sfx' | 'voice'>('music');
   const [notice, setNotice] = useState('');
+  const [copiedStyle, setCopiedStyle] = useState<ItemStyle | null>(null);
   const [toolError, setToolError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
@@ -360,6 +361,14 @@ export default function EditorScreen() {
       const result = duplicateItem(doc, selected.id);
       edit(result.doc);
       setSelectedId(result.id);
+    } else if (action === 'copyStyle') {
+      setCopiedStyle(copyStyle(selected));
+      setNotice(selected.type === 'text' ? 'Text style copied. Select another text and tap Paste style.' : 'Clip style copied (filter, adjust, effect, opacity). Select another clip and tap Paste style.');
+    } else if (action === 'pasteStyle') {
+      const next = copiedStyle ? pasteStyle(doc, selected.id, copiedStyle) : null;
+      if (!next) { setNotice(copiedStyle ? `That style is from a ${copiedStyle.kind === 'text' ? 'text' : 'clip'}; paste it onto a ${copiedStyle.kind === 'text' ? 'text' : 'clip'}.` : 'Copy a style first: select a clip or text and tap Copy style.'); return; }
+      edit(next);
+      setNotice('');
     } else if (action === 'delete') {
       edit(removeItem(doc, selected.id));
       setSelectedId(null);
@@ -637,7 +646,7 @@ export default function EditorScreen() {
         <EffectsTool item={selected} frame={swatchFrame} onStart={checkpoint}
           onChange={(effect, history = true) => { playback.pause(); commit(updateItem(doc, selected.id, { effect } as Partial<VideoItem>), history); }} />
       ) : null;
-      case 'opacity': return selected && (selected.type === 'video' || selected.type === 'image') ? (
+      case 'opacity': return selected && (selected.type === 'video' || selected.type === 'image' || selected.type === 'text') ? (
         <OpacityTool value={selected.opacity ?? 1} onStart={checkpoint}
           onChange={(opacity) => commit(updateItem(doc, selected.id, { opacity: Math.round(opacity * 100) / 100 } as Partial<VideoItem>), false)} />
       ) : null;

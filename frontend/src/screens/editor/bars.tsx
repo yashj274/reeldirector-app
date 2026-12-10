@@ -87,7 +87,7 @@ export function ToolBar({ onOpen }: { onOpen: (tool: ToolName) => void }) {
   );
 }
 
-export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'effects' | 'motion' | 'stabilize' | 'opacity' | 'duplicate' | 'replace' | 'delete' | 'editText';
+export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'effects' | 'motion' | 'stabilize' | 'opacity' | 'duplicate' | 'replace' | 'delete' | 'editText' | 'copyStyle' | 'pasteStyle';
 
 const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; label: string }[]> = {
   video: [
@@ -99,6 +99,8 @@ const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; lab
     { action: 'motion', icon: 'move-outline', label: 'Motion' },
     { action: 'stabilize', icon: 'hand-left-outline', label: 'Stabilize' },
     { action: 'opacity', icon: 'contrast-outline', label: 'Opacity' },
+    { action: 'copyStyle', icon: 'brush-outline', label: 'Copy style' },
+    { action: 'pasteStyle', icon: 'clipboard-outline', label: 'Paste style' },
     { action: 'duplicate', icon: 'copy-outline', label: 'Duplicate' },
     { action: 'replace', icon: 'swap-horizontal-outline', label: 'Replace' },
     { action: 'delete', icon: 'trash-outline', label: 'Delete' },
@@ -113,6 +115,9 @@ const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; lab
   text: [
     { action: 'editText', icon: 'create-outline', label: 'Edit' },
     { action: 'split', icon: 'cut-outline', label: 'Split' },
+    { action: 'opacity', icon: 'contrast-outline', label: 'Opacity' },
+    { action: 'copyStyle', icon: 'brush-outline', label: 'Copy style' },
+    { action: 'pasteStyle', icon: 'clipboard-outline', label: 'Paste style' },
     { action: 'duplicate', icon: 'copy-outline', label: 'Duplicate' },
     { action: 'delete', icon: 'trash-outline', label: 'Delete' },
   ],

@@ -143,6 +143,25 @@ export function removeEmptyText(doc: EditProject, keepId: string | null = null):
 }
 
 /** Copy an item. A clip copy goes right after the original; other items are placed just after it in time. */
+/** The look of a clip or text, for Copy style / Paste style (like Edits). */
+export type ItemStyle = { kind: 'video' | 'text'; patch: Record<string, unknown> };
+const STYLE_KEYS = {
+  video: ['filter', 'brightness', 'adjust', 'effect', 'opacity'],
+  text: ['fontId', 'weight', 'italic', 'size', 'color', 'effect', 'animationIn', 'animationOut', 'opacity'],
+} as const;
+export function copyStyle(item: TrackItem): ItemStyle | null {
+  if (item.type !== 'video' && item.type !== 'text') return null;
+  const patch: Record<string, unknown> = {};
+  for (const key of STYLE_KEYS[item.type]) patch[key] = (item as any)[key];
+  return { kind: item.type, patch: JSON.parse(JSON.stringify(patch)) };
+}
+/** Applies a copied style to an item of the same kind; null when the kinds differ. */
+export function pasteStyle(doc: EditProject, id: string, style: ItemStyle): EditProject | null {
+  const found = findItem(doc, id);
+  if (!found || found.item.type !== style.kind) return null;
+  return updateItem(doc, id, JSON.parse(JSON.stringify(style.patch)) as Partial<TrackItem>);
+}
+
 export function duplicateItem(doc: EditProject, id: string): { doc: EditProject; id: string | null } {
   const found = findItem(doc, id);
   if (!found) return { doc, id: null };
@@ -546,6 +565,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
       size_pct: round(item.size, 2), color_hex: /^#[0-9a-f]{6}$/i.test(item.color) ? item.color.toUpperCase() : undefined,
       x: round(clamp(item.x, 0, 100), 2), y: round(clamp(item.y, 0, 100), 2),
       animation: animationIn(item), animation_out: animationOut(item), effect: textEffect(item),
+      ...((item.opacity ?? 1) < 1 ? { opacity: round(clamp(item.opacity ?? 1, 0, 1), 2) } : {}),
     }));
   const audioTrack = getTrack(doc, 'audio').items as AudioItem[];
   const sound_effects = audioTrack.filter((item) => item.role === 'sfx' && item.start < duration)

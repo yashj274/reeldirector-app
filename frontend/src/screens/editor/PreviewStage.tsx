@@ -236,7 +236,7 @@ function TextOverlay({ item, mediaWidth, mediaHeight, shortSide, frame, fontFami
       }}
       style={[
         styles.textBox,
-        { left, top, maxWidth: mediaWidth * (item.maxWidth || 92) / 100, opacity: box.width ? (dimmed ? 0.45 : 1) * frame.opacity : 0 },
+        { left, top, maxWidth: mediaWidth * (item.maxWidth || 92) / 100, opacity: box.width ? (dimmed ? 0.45 : 1) * frame.opacity * Math.max(0, Math.min(1, item.opacity ?? 1)) : 0 },
         { transform: [{ translateY: frame.dy * mediaHeight }, { scale: frame.scale }] },
         selected && styles.textSelected,
       ]}

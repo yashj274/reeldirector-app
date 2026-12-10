@@ -552,3 +552,15 @@ class ExactTextTests(unittest.TestCase):
         run = asyncio.run(run_mocked_export(body, project()))
         item = run.render.call_args.kwargs['text_items'][0]
         self.assertEqual((item['size_pct'], item['color_hex'], item['font']), (11.0, '#FFB000', 'shrikhand'))
+
+
+class TextOpacityTests(unittest.TestCase):
+    def test_opacity_fades_letters_box_and_shadow(self):
+        import render_text
+        self.assertEqual(render_text.fade_alpha('00', 0.5), '7F')
+        self.assertEqual(render_text.fade_alpha('61', 1.0), '61')
+        self.assertEqual(render_text.fade_alpha('00', 0.0), 'FF')
+        box = render_text._style('T', 1080, 1920, 'inter', 'medium', 'white', 'title', 'box', None, None, 0.5)[0][0]
+        self.assertIn('&H7FFFFFFF', box)
+        shadow = render_text._style('T', 1080, 1920, 'inter', 'medium', 'white', 'title', 'shadow', None, None, 0.5)[0][0]
+        self.assertIn('&HAC000000', shadow)  # 65% shadow at half opacity
