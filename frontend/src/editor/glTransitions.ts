@@ -12,7 +12,7 @@ export type GlTransitionType =
   | 'light_leak' | 'film_burn' | 'flare'
   | 'rgb_split' | 'glitch' | 'vhs'
   | 'ripple' | 'swirl' | 'wave' | 'fisheye'
-  | 'split' | 'feather' | 'clock' | 'diamond'
+  | 'split' | 'feather' | 'clock' | 'diamond' | 'datamosh' | 'morph'
   // Clip styles (Effects → Styles): one clip, the whole clip; `p` = seconds into the clip.
   | 'style_none' | 'style_rgb_split' | 'style_mirror' | 'style_mirror_v' | 'style_kaleido' | 'style_pixelate' | 'style_grain' | 'style_vhs'
   | 'style_prism' | 'style_light_leak' | 'style_noir' | 'style_duotone' | 'style_posterize' | 'style_invert' | 'style_glitch' | 'style_film_burn';
@@ -346,6 +346,20 @@ const BODIES: Record<GlTransitionType, string> = {
   diamond: `
     float dd = (abs(vUv.x - 0.5) * asp + abs(vUv.y - 0.5)) / (0.5 * asp + 0.5); float r = ease(p) * 1.05;
     col = mix(A(vUv), B(vUv), 1.0 - smoothstep(r - 0.02, r + 0.02, dd));`,
+  // Blocks smear and flip from A to B one by one (a datamosh look). The block "random"
+  // numbers are golden-ratio fractions, so the export (render_fx.py) gets the same ones.
+  datamosh: `
+    vec2 cell = floor(vUv * vec2(asp * 24.0, 24.0));
+    float h1 = fract(cell.x * 0.6180339887 + cell.y * 0.7548776662);
+    float h2 = fract(cell.x * 0.5698402910 + cell.y * 0.3247179572);
+    vec2 off = vec2(h2 - 0.5, h1 - 0.5) * 0.12 * bump(p);
+    col = p > 0.25 + 0.5 * h1 ? BM(vUv + off) : AM(vUv + off);`,
+  // A grows a little, B settles from slightly smaller; bright areas turn into B first.
+  morph: `
+    float e = ease(p);
+    vec2 ua = 0.5 + (vUv - 0.5) / (1.0 + 0.08 * e); vec2 ub = 0.5 + (vUv - 0.5) / (0.94 + 0.06 * e);
+    vec3 a = AM(ua); float key = 0.15 + 0.7 * (1.0 - dot(a, vec3(0.2126, 0.7152, 0.0722)));
+    col = mix(a, BM(ub), smoothstep(key - 0.15, key + 0.15, e));`,
 };
 
 /** Pro transitions (the parity test compares these with backend/render_fx.py). */

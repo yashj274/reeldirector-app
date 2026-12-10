@@ -14,7 +14,7 @@ GLITCH_BANDS = 20
 STRIP_ROWS = 160
 GLITCH_STEPS = 14
 TYPES = ("zoom_blur", "whip_blur", "spin_blur", "cube", "flip", "light_leak", "film_burn", "flare",
-         "rgb_split", "glitch", "vhs", "ripple", "swirl", "wave", "fisheye", "split", "feather", "clock", "diamond")
+         "rgb_split", "glitch", "vhs", "ripple", "swirl", "wave", "fisheye", "split", "feather", "clock", "diamond", "datamosh", "morph")
 
 
 def seeded(seed: int) -> Callable[[], float]:
@@ -304,4 +304,17 @@ def _draw(kind, A, B, u, v, p, e, b, asp, H):
         dd = (np.abs(u - 0.5) * asp + np.abs(v - 0.5)) / (0.5 * asp + 0.5)
         r = e * 1.05
         return _mix(A(u, v), B(u, v), 1 - _smoothstep(r - 0.02, r + 0.02, dd))
+    if kind == "datamosh":
+        cx, cy = np.floor(u * asp * 24), np.floor(v * 24)
+        h1 = np.mod(cx * 0.6180339887 + cy * 0.7548776662, 1.0)
+        h2 = np.mod(cx * 0.5698402910 + cy * 0.3247179572, 1.0)
+        ou, ov = (h2 - 0.5) * 0.12 * b, (h1 - 0.5) * 0.12 * b
+        show_b = p > 0.25 + 0.5 * h1
+        return np.where(show_b[..., None], _m(B)(u + ou, v + ov), _m(A)(u + ou, v + ov))
+    if kind == "morph":
+        ua, va = 0.5 + (u - 0.5) / (1 + 0.08 * e), 0.5 + (v - 0.5) / (1 + 0.08 * e)
+        ub, vb = 0.5 + (u - 0.5) / (0.94 + 0.06 * e), 0.5 + (v - 0.5) / (0.94 + 0.06 * e)
+        a = _m(A)(ua, va)
+        key = 0.15 + 0.7 * (1 - a @ np.array([0.2126, 0.7152, 0.0722], np.float32))
+        return _mix(a, _m(B)(ub, vb), _smoothstep(key - 0.15, key + 0.15, e))
     return _mix(A(u, v), B(u, v), e)

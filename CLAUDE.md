@@ -198,7 +198,8 @@ Quick pan, Pan around, Scanner transitions in PR #84 (50 total).
 Curves in PR #85 (shader `curves()`, Catmull-Rom through 5 points; export bakes into the same colour LUT).
 Edits-style header in PR #86 (✕ · title · resolution chip → Format · white Next › pill → export sheet).
 Owner decisions (10 Dec): keep our theme colours (no Edits yellow); no Links, Doodles or Text to speech.
-**Resume point:** the 3-column transitions grid, then Datamosh / Morph.
+3-column transitions grid + Datamosh and Morph (pro, parity-tested) in PR #87 (52 transitions).
+**Resume point:** go through docs/EDITS_PARITY.md for the remaining ⬜ items.
 
 ## Owner's Mac setup
 
