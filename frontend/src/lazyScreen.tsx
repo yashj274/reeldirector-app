@@ -24,6 +24,31 @@ export function prefetchScreens() {
   setTimeout(() => idle(next), 1200);
 }
 
+/** Reload once (at most every minute) to pick up a new build; false if just tried. */
+function reloadForNewBuild() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  let lastReload = 0;
+  try { lastReload = Number(window.sessionStorage.getItem(RELOAD_KEY)) || 0; } catch { /* storage unavailable */ }
+  if (Date.now() - lastReload <= 60_000) return false;
+  try { window.sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch { /* storage unavailable */ }
+  window.location.reload();
+  return true;
+}
+
+/**
+ * An app tab left open across a deploy asks for screen files that no longer exist. Vercel now
+ * answers those with 404 (vercel.json), but an older cached answer may still be the HTML page,
+ * which the browser runs as script: "Unexpected token '<'". Either way, reload into the new build.
+ */
+export function recoverFromStaleBuild() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  window.addEventListener('error', (event) => {
+    const file = String((event as ErrorEvent).filename || '');
+    const message = String((event as ErrorEvent).message || '');
+    if (file.includes('/_expo/static/js/') && /Unexpected token '<'|Unexpected token </.test(message)) reloadForNewBuild();
+  });
+}
+
 /**
  * Load a screen chunk, retrying once. If it still fails on web, the app was
  * probably redeployed while open (old chunk files are gone), so reload the
@@ -36,15 +61,7 @@ async function loadWithRecovery(load: () => Promise<{ default: ComponentType<any
     try {
       return await load();
     } catch (error) {
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        let lastReload = 0;
-        try { lastReload = Number(window.sessionStorage.getItem(RELOAD_KEY)) || 0; } catch { /* storage unavailable */ }
-        if (Date.now() - lastReload > 60_000) {
-          try { window.sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch { /* storage unavailable */ }
-          window.location.reload();
-          return new Promise<never>(() => {});
-        }
-      }
+      if (reloadForNewBuild()) return new Promise<never>(() => {});
       throw error ?? firstError;
     }
   }

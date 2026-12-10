@@ -30,3 +30,12 @@ test('app JavaScript bundles are revalidated, not cached as immutable', () => {
 test('hashed static assets stay cached long-term', () => {
   assert.match(cacheControlFor('/assets/fonts/Inter.abc123.ttf') ?? '', /immutable/);
 });
+
+test('missing build files are a 404, not the app page (so an old open tab reloads instead of crashing)', () => {
+  const rewrite = config.rewrites.find((rule) => rule.destination === '/index.html');
+  const source = new RegExp(`^${rewrite.source.replace(/^\/\(/, '/(')}$`);
+  assert.match('/project/abc/export', source, 'app routes still open the app');
+  assert.match('/dashboard', source);
+  assert.doesNotMatch('/_expo/static/js/web/EditorScreen-oldhash.js', source);
+  assert.doesNotMatch('/assets/fonts/Inter.ttf', source);
+});
