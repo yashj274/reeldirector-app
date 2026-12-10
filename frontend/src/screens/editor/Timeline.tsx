@@ -307,13 +307,13 @@ export function Timeline(props: TimelineProps) {
           />
         ))}
         {main[0] && selectedId !== main[0].id ? (() => {
-          // The first clip's start: an intro transition from black.
+          // The first clip's start: an intro transition from black (just clear of the playhead at 0:00).
           const transition = normalizeTransition(main[0].transitionIn);
           const active = props.activeJoint === main[0].id;
           return (
             <Pressable
               key={`intro-${main[0].id}`} hitSlop={8}
-              style={[styles.joint, { left: secondsToPx(shownMain[0].start, pps) + 2, top: top.main + (MAIN - JOINT) / 2 }, (transition || active) && styles.jointOn]}
+              style={[styles.joint, { left: secondsToPx(shownMain[0].start, pps) + GRAB / 2 + 2, top: top.main + (MAIN - JOINT) / 2 }, (transition || active) && styles.jointOn]}
               onPress={() => props.onJoint(main[0].id)} accessibilityRole="button"
               accessibilityLabel={`Transition at the start of clip 1 (from black): ${transition ? transitionInfo(transition.type)?.label ?? 'transition' : 'none'}`}
             >
