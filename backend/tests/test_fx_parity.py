@@ -110,6 +110,33 @@ class Parity(unittest.TestCase):
                     self.assertLess((diff.max(axis=2) > 40).mean(), 0.15 if loose else 0.02)
 
 
+    @unittest.skipUnless(shutil.which('node') and (FRONTEND / 'node_modules/canvaskit-wasm').exists(), 'needs Node and canvaskit-wasm')
+    def test_native_skia_shaders_draw_what_the_export_draws(self):
+        """The native app's Skia preview (the same shaders as SkSL, drawn by CanvasKit) vs the export."""
+        import tempfile
+        W, H = 180, 320
+        a, b = frames(W, H)
+        ps = (0.3, 0.5, 0.7)
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            for name, img in (('a', a), ('b', b)):
+                rgba = np.dstack([img, np.full((H, W), 255, np.uint8)])
+                (work / f'{name}.rgba').write_bytes(rgba.tobytes())
+            job = {'types': list(render_fx.TYPES), 'a': str(work / 'a.rgba'), 'b': str(work / 'b.rgba'), 'W': W, 'H': H, 'ps': ps,
+                   'glitch': {str(p): render_fx.glitch_bands(p) for p in ps}, 'out': str(work / 'out.json')}
+            (work / 'job.json').write_text(json.dumps(job))
+            subprocess.run(['node', '--experimental-strip-types', '--no-warnings', 'tests/tools/skslRender.mjs', str(work / 'job.json')],
+                           cwd=FRONTEND, check=True, capture_output=True, timeout=600)
+            rendered = json.loads((work / 'out.json').read_text())
+        for kind in render_fx.TYPES:
+            for p in ps:
+                skia = np.frombuffer(base64.b64decode(rendered[kind][str(p)]), np.uint8).reshape(H, W, 4)[..., :3].astype(int)
+                diff = np.abs(skia - render_fx.composite(kind, a, b, p).astype(int))
+                loose = kind in ('zoom_blur', 'whip_blur', 'spin_blur')
+                with self.subTest(kind=kind, p=p):
+                    self.assertLess(diff.mean(), 9 if loose else 3)
+                    self.assertLess((diff.max(axis=2) > 40).mean(), 0.15 if loose else 0.02)
+
     @unittest.skipUnless(CHROME and shutil.which('node'), 'needs Chrome and Node')
     def test_clip_styles_match_ffmpeg(self):
         """Effects → Styles: the preview shader and the export's FFmpeg filters draw the same picture."""
