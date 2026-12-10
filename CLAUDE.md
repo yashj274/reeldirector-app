@@ -201,7 +201,8 @@ Owner decisions (10 Dec): keep our theme colours (no Edits yellow); no Links, Do
 3-column transitions grid + Datamosh and Morph (pro, parity-tested) in PR #87 (52 transitions).
 Text opacity + Copy style / Paste style in PR #88 (`editDoc.copyStyle/pasteStyle`, `render_text.fade_alpha`).
 Freeze frame in PR #89 (`VideoItem.freeze` seconds; `editDoc.addFreezeFrame`; segment `freeze` → `_normalize_video_clip(freeze=True)`; Creatomate falls back to FFmpeg).
-**Resume point:** Crop, Reverse, Extract audio; then track hide/mute icons.
+Crop in PR #90 (`VideoItem.crop`, `motion.withCrop` → motion keys; no backend change).
+**Resume point:** Reverse, Extract audio; then track hide/mute icons.
 
 ## Owner's Mac setup
 

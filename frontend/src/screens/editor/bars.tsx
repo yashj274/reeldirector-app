@@ -66,7 +66,7 @@ export function TransportBar({ playing, time, duration, onToggle, zoom, onZoom, 
 
 
 export type ToolName = 'audio' | 'text' | 'voice' | 'captions' | 'broll' | 'looks' | 'format' | 'addClip'
-  | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'stabilize' | 'motion' | 'opacity' | 'effects' | 'export';
+  | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'stabilize' | 'motion' | 'opacity' | 'effects' | 'crop' | 'export';
 
 // Like Instagram Edits: one row that scrolls sideways when it does not fit.
 const TOOLS: { name: ToolName; icon: string; label: string }[] = [
@@ -87,7 +87,7 @@ export function ToolBar({ onOpen }: { onOpen: (tool: ToolName) => void }) {
   );
 }
 
-export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'effects' | 'motion' | 'stabilize' | 'opacity' | 'duplicate' | 'replace' | 'delete' | 'editText' | 'copyStyle' | 'pasteStyle' | 'freeze';
+export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'effects' | 'motion' | 'stabilize' | 'opacity' | 'duplicate' | 'replace' | 'delete' | 'editText' | 'copyStyle' | 'pasteStyle' | 'freeze' | 'crop';
 
 const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; label: string }[]> = {
   video: [
@@ -97,6 +97,7 @@ const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; lab
     { action: 'filter', icon: 'color-wand-outline', label: 'Filter' },
     { action: 'effects', icon: 'sparkles-outline', label: 'Effects' },
     { action: 'motion', icon: 'move-outline', label: 'Motion' },
+    { action: 'crop', icon: 'crop-outline', label: 'Crop' },
     { action: 'freeze', icon: 'snow-outline', label: 'Freeze' },
     { action: 'stabilize', icon: 'hand-left-outline', label: 'Stabilize' },
     { action: 'opacity', icon: 'contrast-outline', label: 'Opacity' },

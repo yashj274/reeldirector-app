@@ -20,6 +20,7 @@ import { initialEstimate } from '@/src/editor/exportEstimate';
 import { EDITOR_FONT_ASSETS, loadLazyFonts } from '@/src/editor/fontAssets';
 import { expoFontFamily, getFont } from '@/src/editor/fonts';
 import { TITLE_LAYOUTS } from '@/src/editor/textStyles';
+import { withCrop } from '@/src/editor/motion';
 import { curveValues, gradeValues, hslValues, wheelValues } from '@/src/editor/looks';
 import { ANIMATION_SECONDS } from '@/src/editor/textAnim';
 import { addSoundEffect, whooshEveryTransition } from '@/src/editor/sfx';
@@ -37,7 +38,7 @@ import { clipCss, PreviewStage } from './editor/PreviewStage';
 import { Timeline } from './editor/Timeline';
 import {
   AudioTool, BrollTool, CaptionsTool, ClipPicker, FilterTool, FormatTool, LooksTool, SpeedTool, TextAddTool, TextTool,
-  MotionTool, PanelTabs, SoundsTool, StabilizeTool, TransitionTool, VoiceTool, OpacityTool, EffectsTool, VolumeTool, type ProjectClip,
+  MotionTool, PanelTabs, SoundsTool, StabilizeTool, TransitionTool, VoiceTool, OpacityTool, CropTool, EffectsTool, VolumeTool, type ProjectClip,
 } from './editor/tools';
 import { useEditDoc } from './editor/useEditDoc';
 import { useFrameGrab } from './editor/useFrameGrab';
@@ -67,7 +68,7 @@ function cutAtOverlaps(items: WebPlayItem[]): PlayItem[] {
 const TOOL_TITLES: Record<ToolName, string> = {
   audio: 'Audio', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'Overlay', looks: 'Looks & AI cut',
   format: 'Format', addClip: 'Add a clip', speed: 'Speed', volume: 'Volume', filter: 'Filter & adjust', replace: 'Replace', editText: 'Edit text',
-  transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', opacity: 'Opacity', effects: 'Effects', export: 'Export',
+  transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', opacity: 'Opacity', effects: 'Effects', crop: 'Crop', export: 'Export',
 };
 
 /** Play a sound effect once, so a tap gives immediate feedback (web). */
@@ -162,7 +163,7 @@ export default function EditorScreen() {
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
-    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(item.motion, item.effect, item.duration), fades: effectFades(item.effect, item.duration), effect: item.effect, grade: gradeValues(item.adjust), hsl: hslValues(item.adjust?.hsl), wheels: wheelValues(item.adjust?.wheels), curves: curveValues(item.adjust?.curves), opacity: item.opacity ?? 1 };
+    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration), fades: effectFades(item.effect, item.duration), effect: item.effect, grade: gradeValues(item.adjust), hsl: hslValues(item.adjust?.hsl), wheels: wheelValues(item.adjust?.wheels), curves: curveValues(item.adjust?.curves), opacity: item.opacity ?? 1 };
   }), [main, clipFor, doc, previewUri]);
 
   const refreshMedia = useCallback(() => {
@@ -245,7 +246,7 @@ export default function EditorScreen() {
 
   const select = useCallback((itemId: string | null) => {
     setSelectedId(itemId);
-    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize', 'motion', 'opacity', 'effects'].includes(current) ? null : current));
+    setTool((current) => (current && ['speed', 'volume', 'filter', 'replace', 'editText', 'transition', 'stabilize', 'motion', 'opacity', 'effects', 'crop'].includes(current) ? null : current));
     if (itemId) Haptics.selectionAsync().catch(() => {});
   }, []);
 
@@ -652,6 +653,10 @@ export default function EditorScreen() {
       case 'effects': return selected?.type === 'video' ? (
         <EffectsTool item={selected} frame={swatchFrame} onStart={checkpoint}
           onChange={(effect, history = true) => { playback.pause(); commit(updateItem(doc, selected.id, { effect } as Partial<VideoItem>), history); }} />
+      ) : null;
+      case 'crop': return selected?.type === 'video' ? (
+        <CropTool value={selected.crop} onStart={checkpoint}
+          onChange={(crop, history = false) => { playback.pause(); commit(updateItem(doc, selected.id, { crop } as Partial<VideoItem>), history); }} />
       ) : null;
       case 'opacity': return selected && (selected.type === 'video' || selected.type === 'image' || selected.type === 'text') ? (
         <OpacityTool value={selected.opacity ?? 1} onStart={checkpoint}
