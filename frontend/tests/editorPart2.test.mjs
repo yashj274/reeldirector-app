@@ -347,3 +347,15 @@ test('freeze frame: splits at the playhead, holds 2 s, and exports as a freeze s
   const payload = toExportPayload(next, { clips: [] }, {});
   assert.equal(payload.segments[1].freeze, 2);
 });
+
+test('crop: a fixed zoom/position under the clip motion, exported as motion keys', async () => {
+  const { withCrop } = await import('../src/editor/motion.ts');
+  assert.equal(withCrop(undefined, undefined), undefined);
+  assert.equal(withCrop(undefined, { scale: 1, x: 0, y: 0 }), undefined);
+  assert.deepEqual(withCrop(undefined, { scale: 1.5, x: 0.1, y: -0.05 }), [{ t: 0, scale: 1.5, x: 0.1, y: -0.05 }]);
+  const keys = withCrop([{ t: 0, scale: 1, x: 0, y: 0 }, { t: 1, scale: 1.2, x: 0.05, y: 0 }], { scale: 1.5, x: 0.1, y: 0 });
+  assert.deepEqual(keys, [{ t: 0, scale: 1.5, x: 0.1, y: 0 }, { t: 1, scale: 1.8, x: 0.15, y: 0 }]);
+  const clip = { id: 'a', type: 'video', src: 'a', shotIndex: 0, inPoint: 0, outPoint: 4, speed: 1, volume: 1, sourceDuration: 4, crop: { scale: 2, x: 0.2, y: 0 } };
+  const payload = toExportPayload({ version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [{ id: 'main', kind: 'main', items: reflowMain([clip]) }] }, { clips: [] }, {});
+  assert.deepEqual(payload.segments[0].motion, [{ t: 0, scale: 2, x: 0.2, y: 0 }]);
+});

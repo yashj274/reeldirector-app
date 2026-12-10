@@ -51,6 +51,22 @@ export function motionAt(keys: MotionKey[] | undefined, u: number): MotionState 
   return { scale: a.scale + (b.scale - a.scale) * k, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
 }
 
+/**
+ * Crop (like Edits): a fixed zoom and position under the clip's own moves. Returns the
+ * keys the preview and the export play: the crop alone, or each key on top of the crop.
+ */
+export function withCrop(keys: MotionKey[] | undefined, crop: MotionState | undefined): MotionKey[] | undefined {
+  if (!crop) return keys;
+  const base = cleanKey({ t: 0, ...crop });
+  if (base.scale === 1 && base.x === 0 && base.y === 0) return keys;
+  if (!keys?.length) return [base];
+  return keys.map((key) => {
+    const scale = clamp(base.scale * key.scale, 1, MAX_SCALE);
+    const limit = panLimit(scale);
+    return { t: key.t, scale: round(scale), x: round(clamp(base.x + key.x, -limit, limit)), y: round(clamp(base.y + key.y, -limit, limit)) };
+  });
+}
+
 export type MotionPreset = { id: string; label: string; icon: string; keys: MotionKey[] };
 export const MOTION_PRESETS: MotionPreset[] = [
   { id: 'zoom_in', label: 'Zoom in', icon: 'add-circle-outline', keys: [{ t: 0, scale: 1, x: 0, y: 0 }, { t: 1, scale: 1.25, x: 0, y: 0 }] },

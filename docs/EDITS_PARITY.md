@@ -25,7 +25,8 @@ Edits (text layer selected): ‹ back · Split · Edit · Text to speech · Copy
 | Text to speech | ✖ not wanted (owner, 10 Dec) |
 | Adjust, Effects | ✅ |
 | Freeze frame | ✅ PR #89 (holds the frame under the playhead 2 s, silent; drag edges for length; FFmpeg export) |
-| Crop, Reverse, Extract audio | ⬜ |
+| Crop | ✅ PR #90 (zoom + position under the clip's own moves; exported as motion keys) |
+| Reverse, Extract audio | ⬜ |
 
 ## 3. Transitions panel
 Bottom sheet: "Apply to all transitions" radio, ✓; 3-column grid of animated previews; duration

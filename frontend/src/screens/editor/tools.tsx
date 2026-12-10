@@ -84,6 +84,40 @@ export function MotionTool({ item, playhead, onChange, onStart }: {
   );
 }
 
+/** Crop (like Edits): zoom into the clip and choose which part shows. Keyframed moves play on top. */
+export function CropTool({ value, onStart, onChange }: {
+  value: { scale: number; x: number; y: number } | undefined; onStart: () => void;
+  onChange: (crop: { scale: number; x: number; y: number } | undefined, history?: boolean) => void;
+}) {
+  const crop = value || { scale: 1, x: 0, y: 0 };
+  const limit = panLimit(crop.scale);
+  const set = (next: { scale: number; x: number; y: number }) => {
+    const l = panLimit(next.scale);
+    const clean = { scale: Math.round(next.scale * 100) / 100, x: Math.round(Math.max(-l, Math.min(l, next.x)) * 1000) / 1000, y: Math.round(Math.max(-l, Math.min(l, next.y)) * 1000) / 1000 };
+    onChange(clean.scale <= 1.001 && !clean.x && !clean.y ? undefined : clean);
+  };
+  const toPercent = (v: number) => (limit ? Math.round((v / limit + 1) * 50) : 50);
+  const fromPercent = (p: number) => (p / 50 - 1) * limit;
+  return (
+    <>
+      <ChoiceRow options={[['1', 'Full'], ['1.25', '1.25×'], ['1.5', '1.5×'], ['2', '2×']]}
+        selected={String([1, 1.25, 1.5, 2].find((s) => Math.abs(s - crop.scale) < 0.01) ?? '')}
+        onSelect={(v) => { onStart(); set({ ...crop, scale: Number(v) }); }} />
+      <SectionLabel>Zoom</SectionLabel>
+      <LevelSlider label="Crop zoom" step={1} value={Math.round(((crop.scale - 1) / (MAX_SCALE - 1)) * 100)}
+        format={() => `${crop.scale.toFixed(2)}×`} onStart={onStart} onChange={(v) => set({ ...crop, scale: 1 + (v / 100) * (MAX_SCALE - 1) })} />
+      <SectionLabel>Left – right</SectionLabel>
+      <LevelSlider label="Crop left to right" step={1} value={toPercent(crop.x)} format={(p) => `${Math.round(p - 50)}`}
+        onStart={onStart} onChange={(p) => set({ ...crop, x: fromPercent(p) })} />
+      <SectionLabel>Up – down</SectionLabel>
+      <LevelSlider label="Crop up to down" step={1} value={toPercent(crop.y)} format={(p) => `${Math.round(p - 50)}`}
+        onStart={onStart} onChange={(p) => set({ ...crop, y: fromPercent(p) })} />
+      {value ? <ActionButton icon="refresh-outline" label="Reset crop" onPress={() => { onStart(); onChange(undefined, true); }} /> : null}
+      <Hint>Zoom in, then slide to keep the part you want. Motion keyframes and effects still play on top.</Hint>
+    </>
+  );
+}
+
 export function OpacityTool({ value, onStart, onChange }: { value: number; onStart: () => void; onChange: (opacity: number) => void }) {
   return (
     <>

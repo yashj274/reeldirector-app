@@ -2,7 +2,7 @@
 // No React or React Native imports here: tests run this file directly in Node.
 import { animationIn, animationOut } from './textAnim.ts';
 import { textEffect } from './textEffects.ts';
-import { cleanMotion } from './motion.ts';
+import { cleanMotion, withCrop } from './motion.ts';
 import { effectFades, effectInfo, effectMotion, effectSeconds, hasFx } from './effects.ts';
 import { jointOverlap, normalizeTransition, transitionPayload } from './transitions.ts';
 import type {
@@ -581,7 +581,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     filter_intensity: round(clamp(item.filter?.intensity ?? 1, 0, 1), 2),
     transition_in: index ? transitionPayload(item.transitionIn) : null,
     // The clip's keyframes with its effect's zoom on top; the preview uses the same keys.
-    ...(cleanMotion(effectMotion(item.motion, item.effect, item.duration)) ? { motion: cleanMotion(effectMotion(item.motion, item.effect, item.duration)) } : {}),
+    ...(cleanMotion(effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration)) ? { motion: cleanMotion(effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration)) } : {}),
     ...(effectFades(item.effect, item.duration).fadeIn ? { fade_in: effectFades(item.effect, item.duration).fadeIn } : {}),
     ...(effectFades(item.effect, item.duration).fadeOut ? { fade_out: effectFades(item.effect, item.duration).fadeOut } : {}),
     ...(hasFx(item.effect) || effectInfo(item.effect?.id)?.style ? { effect: { id: item.effect!.id, duration: effectSeconds(item.effect, item.duration) } } : {}),
