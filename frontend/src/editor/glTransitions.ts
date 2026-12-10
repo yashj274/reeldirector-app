@@ -124,9 +124,31 @@ vec3 wheels(vec3 c) {
   vec3 ch = hsl2rgb(vec3(uWheels[4], 1.0, 0.5)); ch -= (ch.r + ch.g + ch.b) / 3.0;
   return clamp(c + 0.3 * (ws * uWheels[1] * cs + wm * uWheels[3] * cm + wh * uWheels[5] * ch), 0.0, 1.0);
 }
+// Adjust → curves: RGB, red, green, blue; each moves the points at 0.25 / 0.5 / 0.75 by -0.25 – 0.25.
+// A smooth (Catmull-Rom) curve through (0,0), the three points and (1,1).
+uniform float uCurves[12];
+float curveAt(float x, float d0, float d1, float d2) {
+  float y0 = 0.0; float y1 = 0.25 + d0; float y2 = 0.5 + d1; float y3 = 0.75 + d2; float y4 = 1.0;
+  float s = clamp(x, 0.0, 1.0) * 4.0; float i = min(floor(s), 3.0); float t = s - i;
+  float a; float b; float ma; float mb;
+  if (i < 0.5) { a = y0; b = y1; ma = y1 - y0; mb = (y2 - y0) * 0.5; }
+  else if (i < 1.5) { a = y1; b = y2; ma = (y2 - y0) * 0.5; mb = (y3 - y1) * 0.5; }
+  else if (i < 2.5) { a = y2; b = y3; ma = (y3 - y1) * 0.5; mb = (y4 - y2) * 0.5; }
+  else { a = y3; b = y4; ma = (y4 - y2) * 0.5; mb = y4 - y3; }
+  float t2 = t * t; float t3 = t2 * t;
+  return clamp((2.0 * t3 - 3.0 * t2 + 1.0) * a + (t3 - 2.0 * t2 + t) * ma + (-2.0 * t3 + 3.0 * t2) * b + (t3 - t2) * mb, 0.0, 1.0);
+}
+vec3 curves(vec3 c) {
+  float any = 0.0;
+  for (int i = 0; i < 12; i++) any += abs(uCurves[i]);
+  if (any < 1e-5) return c;
+  c = vec3(curveAt(c.r, uCurves[0], uCurves[1], uCurves[2]), curveAt(c.g, uCurves[0], uCurves[1], uCurves[2]), curveAt(c.b, uCurves[0], uCurves[1], uCurves[2]));
+  return vec3(curveAt(c.r, uCurves[3], uCurves[4], uCurves[5]), curveAt(c.g, uCurves[6], uCurves[7], uCurves[8]), curveAt(c.b, uCurves[9], uCurves[10], uCurves[11]));
+}
 vec3 grade(vec3 c, vec2 uv) {
   c = hslAdjust(c);
   c = wheels(c);
+  c = curves(c);
   c = clamp(c * vec3(1.0 + 0.08 * uGrade.x, 1.0 - 0.12 * uGrade.x, 1.0 + 0.08 * uGrade.x), 0.0, 1.0);
   c = clamp(c + uGrade.z * 0.35 * c * (1.0 - c) * (1.0 - c) + uGrade.y * 0.35 * c * c * (1.0 - c), 0.0, 1.0);
   float d = length((uv - 0.5) * vec2(asp, 1.0)) / length(vec2(asp, 1.0) * 0.5);

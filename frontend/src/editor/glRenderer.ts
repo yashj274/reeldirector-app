@@ -22,6 +22,7 @@ export function fitScale(sourceWidth: number, sourceHeight: number, width: numbe
 
 const HSL_NONE: readonly number[] = new Array(24).fill(0);
 const WHEELS_NONE: readonly number[] = new Array(6).fill(0);
+const CURVES_NONE: readonly number[] = new Array(12).fill(0);
 
 export class GlCompositor {
   readonly canvas: HTMLCanvasElement;
@@ -83,6 +84,8 @@ export class GlCompositor {
     hsl: readonly number[] = HSL_NONE,
     /** Adjust → colour wheels: [shadow hue, amount, mid hue, amount, highlight hue, amount], 0 – 1. */
     wheels: readonly number[] = WHEELS_NONE,
+    /** Adjust → curves: RGB, red, green, blue × 3 point offsets, each -0.25 – 0.25. */
+    curves: readonly number[] = CURVES_NONE,
   ) {
     const gl = this.gl;
     if (!gl || !isGlType(type)) return false;
@@ -121,6 +124,7 @@ export class GlCompositor {
     gl.uniform1f(at('uSharp'), grade[4] || 0);
     gl.uniform1fv(at('uHsl[0]'), new Float32Array(hsl.length === 24 ? hsl : HSL_NONE));
     gl.uniform1fv(at('uWheels[0]'), new Float32Array(wheels.length === 6 ? wheels : WHEELS_NONE));
+    gl.uniform1fv(at('uCurves[0]'), new Float32Array(curves.length === 12 ? curves : CURVES_NONE));
     if (type === 'glitch') {
       const bands = glitchBands(progress);
       gl.uniform1fv(at('uOff[0]'), new Float32Array(bands.offsets));

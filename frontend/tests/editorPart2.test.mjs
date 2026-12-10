@@ -5,7 +5,7 @@ import {
 } from '../src/editor/transitions.ts';
 import { animationSpans, textFrameAt } from '../src/editor/textAnim.ts';
 import { effectMetrics, textEffect } from '../src/editor/textEffects.ts';
-import { adjustCss, presetCss, scaleCss } from '../src/editor/looks.ts';
+import { adjustCss, curveAt, curveValues, presetCss, scaleCss } from '../src/editor/looks.ts';
 import { beatMarks, fadeSpans, gainAt } from '../src/editor/audioMix.ts';
 import { etaLabel, formatRemaining, initialEstimate, nextEta, rawRemainingSeconds } from '../src/editor/exportEstimate.ts';
 import { docDuration, overlapBefore, reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
@@ -305,4 +305,13 @@ test('effect looks per frame: same numbers as the export (render_effects.fx_at)'
   assert.deepEqual(fxCss({ blur: 1.5, bright: 2, gray: 1, rotate: -10 }, 400), { filter: 'grayscale(1) brightness(2) blur(6px)', transform: 'rotate(-10deg)' });
   const shake = effectMotion(undefined, { id: 'super_shake', duration: 0.6 }, 3);
   assert.ok(shake.some((key) => key.x !== 0), 'shake moves the frame');
+});
+
+test('curves: values and the Catmull-Rom curve match the export twin', () => {
+  assert.equal(curveValues({}), null);
+  const v = curveValues({ rgb: [-60, 0, 60] });
+  assert.equal(v.length, 12);
+  // render_filters.curve_at gives 0, 0.026, 0.1, 0.5, 0.9, 0.974, 1 for these x.
+  const got = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1].map((x) => Math.round(curveAt(x, v[0], v[1], v[2]) * 1000) / 1000);
+  assert.deepEqual(got, [0, 0.026, 0.1, 0.5, 0.9, 0.974, 1]);
 });

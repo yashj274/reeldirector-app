@@ -225,12 +225,13 @@ def grade_filter(adjust, width, height, mask_path):
     tint, highlights, shadows, vignette, sharpen = grade_values(adjust)
     hsl = hsl_values(adjust.get('hsl') if isinstance(adjust, dict) else None)
     wheels = wheel_values(adjust.get('wheels') if isinstance(adjust, dict) else None)
+    curves = curve_values(adjust.get('curves') if isinstance(adjust, dict) else None)
     parts = []
     if sharpen > 0:
         # Before the colour work, as the preview sharpens the clip it samples.
         parts.append(f"unsharp=lx=3:ly=3:la={sharpen * 1.5:.4f}:cx=3:cy=3:ca={sharpen * 1.5:.4f}")
-    if hsl or wheels:  # first in grade(), like the shader: HSL, then the colour wheels
-        parts += ['format=rgb24', colour_lut(hsl, wheels, Path(mask_path).with_suffix('.colour.cube'))]
+    if hsl or wheels or curves:  # first in grade(), like the shader: HSL, colour wheels, curves
+        parts += ['format=rgb24', colour_lut(hsl, wheels, Path(mask_path).with_suffix('.colour.cube'), curves=curves)]
     if tint:
         parts += ['format=rgb24', f"colorchannelmixer=rr={1 + 0.08 * tint:.5f}:gg={1 - 0.12 * tint:.5f}:bb={1 + 0.08 * tint:.5f}"]
     if highlights or shadows:
@@ -335,8 +336,48 @@ def wheels_apply(rgb, values):
     return np.clip(out, 0, 1)
 
 
-def colour_lut(hsl, wheels, path, size=33):
-    """Write a .cube 3D LUT for HSL then colour wheels (either may be None); returns lut3d text."""
+CURVE_CHANNELS = ('rgb', 'red', 'green', 'blue')
+
+
+def curve_values(curves):
+    """12 offsets (-0.25 – 0.25) in the shader's order, or None. Twin of curveValues() in looks.ts."""
+    if not isinstance(curves, dict):
+        return None
+    out = []
+    for name in CURVE_CHANNELS:
+        entry = curves.get(name) if isinstance(curves.get(name), (list, tuple)) else [0, 0, 0]
+        for k in range(3):
+            try:
+                n = float(entry[k]) if k < len(entry) else 0.0
+            except (TypeError, ValueError):
+                n = 0.0
+            out.append(max(-100.0, min(100.0, n)) / 100 * 0.25 if n == n else 0.0)
+    return out if any(out) else None
+
+
+def curve_at(x, d0, d1, d2):
+    """Twin of curveAt() in glTransitions.ts (vectorised): Catmull-Rom through 5 points."""
+    import numpy as np
+    y = [0.0, 0.25 + d0, 0.5 + d1, 0.75 + d2, 1.0]
+    m = [y[1] - y[0]] + [(y[k + 1] - y[k - 1]) / 2 for k in (1, 2, 3)] + [y[4] - y[3]]
+    s = np.clip(x, 0, 1) * 4
+    i = np.minimum(np.floor(s), 3).astype(int)
+    t = s - i
+    ya, yb = np.take(y, i), np.take(y, i + 1)
+    ma, mb = np.take(m, i), np.take(m, i + 1)
+    t2, t3 = t * t, t * t * t
+    return np.clip((2 * t3 - 3 * t2 + 1) * ya + (t3 - 2 * t2 + t) * ma + (-2 * t3 + 3 * t2) * yb + (t3 - t2) * mb, 0, 1)
+
+
+def curves_apply(rgb, values):
+    """Twin of curves() in glTransitions.ts: the RGB curve on every channel, then each channel's own."""
+    import numpy as np
+    out = np.stack([curve_at(rgb[..., k], *values[0:3]) for k in range(3)], axis=-1)
+    return np.stack([curve_at(out[..., k], *values[3 + 3 * k:6 + 3 * k]) for k in range(3)], axis=-1)
+
+
+def colour_lut(hsl, wheels, path, size=33, curves=None):
+    """Write a .cube 3D LUT for HSL, colour wheels, then curves (any may be None); returns lut3d text."""
     import numpy as np
     steps = np.linspace(0, 1, size)
     b, g, r = np.meshgrid(steps, steps, steps, indexing='ij')  # .cube order: red changes fastest
@@ -345,6 +386,8 @@ def colour_lut(hsl, wheels, path, size=33):
         table = hsl_apply(table, hsl)
     if wheels:
         table = wheels_apply(table, wheels)
+    if curves:
+        table = curves_apply(table, curves)
     lines = [f'LUT_3D_SIZE {size}'] + [f'{x:.6f} {y:.6f} {z:.6f}' for x, y, z in table]
     Path(path).write_text('\n'.join(lines) + '\n')
     escaped = str(path).replace('\\', '/').replace(':', '\\:').replace("'", "\\'")
