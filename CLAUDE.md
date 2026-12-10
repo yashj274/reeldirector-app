@@ -196,8 +196,9 @@ Colour wheels in PR #82 (shader `wheels()`, export: `render_filters.colour_lut` 
 Glitch + Film burn styles in PR #83 (15 styles; glow styles share `render_effects.GLOWS`).
 Quick pan, Pan around, Scanner transitions in PR #84 (50 total).
 Curves in PR #85 (shader `curves()`, Catmull-Rom through 5 points; export bakes into the same colour LUT).
-**Resume point:** the 3-column transitions grid, then Datamosh / Morph. Waiting on the owner: Edits-style header (Next pill + resolution chip), pink vs yellow
-highlights, Links / Doodles / Text to speech.
+Edits-style header in PR #86 (✕ · title · resolution chip → Format · white Next › pill → export sheet).
+Owner decisions (10 Dec): keep our theme colours (no Edits yellow); no Links, Doodles or Text to speech.
+**Resume point:** the 3-column transitions grid, then Datamosh / Morph.
 
 ## Owner's Mac setup
 

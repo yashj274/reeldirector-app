@@ -7,13 +7,15 @@ import { theme, type } from '@/src/theme';
 import type { SaveState } from './useEditDoc';
 import { IconButton } from './controls';
 
-export function EditorHeader({ title, saveState, onBack, onExport, onFormat, exporting, exportLabel }: {
+// Like Instagram Edits: ✕ · title · resolution chip · white "Next ›" pill (opens export).
+export function EditorHeader({ title, saveState, onBack, onExport, onFormat, exporting, exportLabel, resolution }: {
   title: string; saveState: SaveState; onBack: () => void; onExport: () => void; onFormat: () => void; exporting: boolean; exportLabel: string;
+  resolution?: string;
 }) {
   const status = saveState === 'saving' ? 'Saving…' : saveState === 'unsaved' ? 'Editing' : saveState === 'error' ? 'Not saved yet · retrying' : 'All changes saved';
   return (
     <View style={styles.header}>
-      <IconButton icon="chevron-back" label="Back to project" onPress={onBack} size={24} />
+      <IconButton icon="close" label="Close editor" onPress={onBack} size={24} />
       <View style={styles.headerCenter}>
         <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
         <View style={styles.saveRow}>
@@ -24,10 +26,13 @@ export function EditorHeader({ title, saveState, onBack, onExport, onFormat, exp
           <Text style={[styles.headerMeta, saveState === 'error' && { color: theme.color.warning }]}>{status}</Text>
         </View>
       </View>
-      <IconButton icon="options-outline" label="Format: shape, framing, resolution" onPress={onFormat} size={21} />
-      <Pressable onPress={onExport} disabled={exporting} style={[styles.exportButton, exporting && styles.disabled]} accessibilityRole="button" accessibilityLabel="Export reel" testID="export-render-button">
-        {exporting ? <ActivityIndicator size="small" color={theme.color.onBrand} /> : <Ionicons name="arrow-up-circle" size={18} color={theme.color.onBrand} />}
-        <Text style={styles.exportText}>{exportLabel}</Text>
+      <Pressable onPress={onFormat} style={styles.resChip} accessibilityRole="button" accessibilityLabel={`Format: ${resolution || '1080p'}, shape and framing`} testID="editor-format-chip">
+        <Text style={styles.resText}>{resolution || '1080p'}</Text>
+      </Pressable>
+      <Pressable onPress={onExport} disabled={exporting} style={[styles.nextButton, exporting && styles.disabled]} accessibilityRole="button" accessibilityLabel="Next: export reel" testID="export-render-button">
+        {exporting ? <ActivityIndicator size="small" color={theme.color.onSurfaceInverse} /> : null}
+        <Text style={styles.nextText}>{exportLabel}</Text>
+        {exporting ? null : <Ionicons name="chevron-forward" size={16} color={theme.color.onSurfaceInverse} />}
       </Pressable>
     </View>
   );
@@ -153,11 +158,16 @@ const styles = StyleSheet.create({
   saveRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space.xs, marginTop: 2 },
   saveSpinner: { transform: [{ scale: 0.6 }], width: 13, height: 13 },
   headerMeta: { ...type.label, color: theme.color.onSurface3 },
-  exportButton: {
-    height: 36, paddingHorizontal: theme.space.md, borderRadius: theme.radius.pill, backgroundColor: theme.color.brand,
-    flexDirection: 'row', alignItems: 'center', gap: theme.space.xs,
+  resChip: {
+    height: 30, paddingHorizontal: theme.space.sm, borderRadius: theme.radius.sm, borderWidth: 1, borderColor: theme.color.borderStrong,
+    alignItems: 'center', justifyContent: 'center',
   },
-  exportText: { ...type.labelStrong, color: theme.color.onBrand },
+  resText: { ...type.labelStrong, color: theme.color.onSurface },
+  nextButton: {
+    height: 36, paddingLeft: theme.space.md, paddingRight: theme.space.sm, borderRadius: theme.radius.pill, backgroundColor: theme.color.surfaceInverse,
+    flexDirection: 'row', alignItems: 'center', gap: 2,
+  },
+  nextText: { ...type.labelStrong, color: theme.color.onSurfaceInverse },
   disabled: { opacity: 0.6 },
   transport: { height: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: theme.space.md },
   timecode: { ...type.mono, flex: 1, color: theme.color.onSurface },

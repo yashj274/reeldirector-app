@@ -6,12 +6,12 @@ works like Edits, on the app and the web alike. Status: ✅ done · 🟡 partly 
 ## 1. Main screen layout
 | Edits | Ours | Status |
 |---|---|---|
-| Header: ✕ · "New project ▾" (rename) · resolution chip "4K" · white **Next ›** pill | Back · title · Format icon · Export | 🟡 restyle header like Edits (Next pill, resolution chip) |
+| Header: ✕ · "New project ▾" (rename) · resolution chip "4K" · white **Next ›** pill | Back · title · Format icon · Export | ✅ Edits-style header (PR #86): ✕ · title · resolution chip (opens Format) · white **Next ›** pill (opens export) |
 | Under preview: ▶ · compare icon · `00:04 / 00:58` centred · undo/redo | Same pieces, plus zoom +/− on web | ✅ |
 | Timeline: ruler, tracks with eye (hide) / speaker (mute) icons on the left; main clip filmstrip with "Reel" badge; **+** at the end | Filmstrip, ruler, playhead, + | 🟡 add track hide/mute icons |
-| Layers as coloured bars above the main track: effects orange, text purple, selected bar gets yellow trim handles | ✅ Text purple, overlays blue, audio green, effects orange (PR #73, #76) | 🟡 yellow handles (waiting on the owner: keep pink/white?) |
+| Layers as coloured bars above the main track: effects orange, text purple, selected bar gets yellow trim handles | ✅ Text purple, overlays blue, audio green, effects orange (PR #73, #76) | ✅ Owner chose our theme colours (pink/white), not Edits yellow |
 | Transition square between clips on the filmstrip | Same | ✅ |
-| Bottom row, scrolls sideways: Audio, Text, Voice, Links, Captions, Doodles, Filters, … | Audio, Text, Voice, Overlay, Filters, Transitions, Looks (scrolls) | ✅ (Links/Doodles/Captions not planned yet, see questions) |
+| Bottom row, scrolls sideways: Audio, Text, Voice, Links, Captions, Doodles, Filters, … | Audio, Text, Voice, Overlay, Filters, Transitions, Looks (scrolls) | ✅ (owner: no Links, Doodles, Text to speech; auto captions not wanted yet) |
 
 ## 2. Selected clip / layer toolbar
 Edits (text layer selected): ‹ back · Split · Edit · Text to speech · Copy · Delete · Duplicate · Opacity · …
@@ -22,7 +22,7 @@ Edits (text layer selected): ‹ back · Split · Edit · Text to speech · Copy
 | **Opacity** (clip, overlay) | ✅ new: preview + export |
 | Opacity for text | ⬜ |
 | Copy / paste style between clips | ⬜ |
-| Text to speech | ⬜ (needs a TTS service; ask) |
+| Text to speech | ✖ not wanted (owner, 10 Dec) |
 | Adjust, Effects, Crop, Reverse, Freeze frame, Extract audio | ⬜ (see 4, 5) |
 
 ## 3. Transitions panel
