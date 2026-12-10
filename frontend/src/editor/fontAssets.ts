@@ -15,6 +15,16 @@ export const EDITOR_FONT_ASSETS = {
 
 // Loaded on demand (text tool open, or a project uses one): they add ~3.6 MB.
 export const LAZY_FONT_ASSETS = {
+  InstrumentSerif_400Regular: require('../../assets/fonts/editor/InstrumentSerif_400Regular.ttf'),
+  BodoniModa_700Bold: require('../../assets/fonts/editor/BodoniModa_700Bold.ttf'),
+  GreatVibes_400Regular: require('../../assets/fonts/editor/GreatVibes_400Regular.ttf'),
+  SpaceMono_700Bold: require('../../assets/fonts/editor/SpaceMono_700Bold.ttf'),
+  PressStart2P_400Regular: require('../../assets/fonts/editor/PressStart2P_400Regular.ttf'),
+  BarlowCondensed_800ExtraBold: require('../../assets/fonts/editor/BarlowCondensed_800ExtraBold.ttf'),
+  BowlbyOne_400Regular: require('../../assets/fonts/editor/BowlbyOne_400Regular.ttf'),
+  Kanit_800ExtraBold: require('../../assets/fonts/editor/Kanit_800ExtraBold.ttf'),
+  Sora_700Bold: require('../../assets/fonts/editor/Sora_700Bold.ttf'),
+  KaushanScript_400Regular: require('../../assets/fonts/editor/KaushanScript_400Regular.ttf'),
   Poppins_600SemiBold: require('../../assets/fonts/editor/Poppins_600SemiBold.ttf'),
   DMSans_700Bold: require('../../assets/fonts/editor/DMSans_700Bold.ttf'),
   Outfit_700Bold: require('../../assets/fonts/editor/Outfit_700Bold.ttf'),

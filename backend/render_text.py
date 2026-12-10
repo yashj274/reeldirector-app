@@ -4,6 +4,8 @@ import textwrap
 from pathlib import Path
 
 FONT_DIR = Path(__file__).parent / 'assets' / 'fonts' / 'editor'
+# family = the font file's own family name (name ID 1), which libass matches; an
+# ExtraBold file is its own family ('Manrope ExtraBold'), or libass falls back to Inter.
 FONTS = {
     'inter': ('Inter', 'Inter_700Bold.ttf', True),
     'montserrat': ('Montserrat', 'Montserrat_700Bold.ttf', True),
@@ -16,13 +18,13 @@ FONTS = {
     'dm-serif': ('DM Serif Display', 'DMSerifDisplay_400Regular.ttf', False),
     'caveat': ('Caveat', 'Caveat_400Regular.ttf', False),
     'marker': ('Permanent Marker', 'PermanentMarker_400Regular.ttf', False),
-    'poppins': ('Poppins', 'Poppins_600SemiBold.ttf', False),
+    'poppins': ('Poppins SemiBold', 'Poppins_600SemiBold.ttf', False),
     'dm-sans': ('DM Sans', 'DMSans_700Bold.ttf', True),
     'outfit': ('Outfit', 'Outfit_700Bold.ttf', True),
-    'manrope': ('Manrope', 'Manrope_800ExtraBold.ttf', True),
+    'manrope': ('Manrope ExtraBold', 'Manrope_800ExtraBold.ttf', False),
     'oswald': ('Oswald', 'Oswald_700Bold.ttf', True),
-    'bricolage': ('Bricolage Grotesque', 'BricolageGrotesque_800ExtraBold.ttf', True),
-    'syne': ('Syne', 'Syne_800ExtraBold.ttf', True),
+    'bricolage': ('Bricolage Grotesque ExtraBold', 'BricolageGrotesque_800ExtraBold.ttf', False),
+    'syne': ('Syne ExtraBold', 'Syne_800ExtraBold.ttf', False),
     'unbounded': ('Unbounded', 'Unbounded_700Bold.ttf', True),
     'rubik-mono': ('Rubik Mono One', 'RubikMonoOne_400Regular.ttf', False),
     'righteous': ('Righteous', 'Righteous_400Regular.ttf', False),
@@ -33,11 +35,21 @@ FONTS = {
     'pacifico': ('Pacifico', 'Pacifico_400Regular.ttf', False),
     'lobster': ('Lobster', 'Lobster_400Regular.ttf', False),
     'fredoka': ('Fredoka', 'Fredoka_700Bold.ttf', True),
-    'baloo': ('Baloo 2', 'Baloo2_800ExtraBold.ttf', True),
+    'baloo': ('Baloo 2 ExtraBold', 'Baloo2_800ExtraBold.ttf', False),
     'comfortaa': ('Comfortaa', 'Comfortaa_700Bold.ttf', True),
     'dancing': ('Dancing Script', 'DancingScript_700Bold.ttf', True),
     'cormorant': ('Cormorant Garamond', 'CormorantGaramond_700Bold.ttf', True),
     'baskerville': ('Libre Baskerville', 'LibreBaskerville_700Bold.ttf', True),
+    'instrument-serif': ('Instrument Serif', 'InstrumentSerif_400Regular.ttf', False),
+    'bodoni': ('Bodoni Moda', 'BodoniModa_700Bold.ttf', True),
+    'great-vibes': ('Great Vibes', 'GreatVibes_400Regular.ttf', False),
+    'space-mono': ('Space Mono', 'SpaceMono_700Bold.ttf', True),
+    'press-start': ('Press Start 2P', 'PressStart2P_400Regular.ttf', False),
+    'barlow-condensed': ('Barlow Condensed ExtraBold', 'BarlowCondensed_800ExtraBold.ttf', False),
+    'bowlby': ('Bowlby One', 'BowlbyOne_400Regular.ttf', False),
+    'kanit': ('Kanit ExtraBold', 'Kanit_800ExtraBold.ttf', False),
+    'sora': ('Sora', 'Sora_700Bold.ttf', True),
+    'kaushan': ('Kaushan Script', 'KaushanScript_400Regular.ttf', False),
 }
 ALIASES = {'sans': 'inter', 'bold': 'montserrat', 'mono': 'space-grotesk', 'serif': 'playfair',
            'serif_bold': 'fraunces', 'condensed': 'bebas'}

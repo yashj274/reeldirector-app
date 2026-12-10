@@ -654,3 +654,27 @@ class ReverseExportTests(unittest.TestCase):
             self.assertLess(diff(frame(out, 2.4), frame(source, 0.5667)), 6)  # frame 72 of 75
             self.assertGreater(diff(frame(out, 0), frame(source, 0.5)), 6, 'not just the forward clip')
             self.assertEqual(render_preview.preview_key(None, False, True), 's1_v0_r1')
+
+
+@unittest.skipUnless(shutil.which('ffmpeg'), 'needs FFmpeg')
+class FontResolutionTests(unittest.TestCase):
+    def test_libass_draws_every_font_with_its_own_file(self):
+        """A wrong family name makes libass fall back to Inter without any error."""
+        import render_text
+        try:
+            from fontTools.ttLib import TTFont
+        except ImportError:
+            self.skipTest('needs fontTools')
+        with tempfile.TemporaryDirectory() as folder:
+            for font_id, (family, file_name, _bold) in render_text.FONTS.items():
+                with self.subTest(font=font_id):
+                    names = TTFont(render_text.FONT_DIR / file_name)['name']
+                    postscript = names.getDebugName(6)
+                    ass = Path(folder) / f'{font_id}.ass'
+                    render_text.write_text_items(ass, 360, 640, [{'kind': 'title', 'text': 'Hello', 'start': 0, 'end': 1, 'font': font_id,
+                                                                  'x': 50, 'y': 50, 'animation': 'none', 'effect': 'none'}])
+                    log = subprocess.run(['ffmpeg', '-nostdin', '-v', 'verbose', '-f', 'lavfi', '-i', 'color=c=black:s=360x640:d=0.1', '-vf',
+                                          f"ass={ass}:fontsdir={render_text.FONT_DIR}", '-frames:v', '1', '-f', 'null', '-'],
+                                         capture_output=True, text=True).stderr
+                    chosen = [line.split('-> ')[-1] for line in log.splitlines() if 'fontselect' in line]
+                    self.assertTrue(chosen and chosen[0].startswith(postscript), f'{family} drew with {chosen[:1]}')

@@ -157,6 +157,46 @@ export const REEL_FONTS: ReelFont[] = [
     id: 'baskerville', label: 'Baskerville', renderFamily: 'Libre Baskerville', category: 'serif', group: 'elegant', lazy: true,
     weights: [700], expoFamily: { 700: 'LibreBaskerville_700Bold' },
   },
+  {
+    id: 'instrument-serif', label: 'Instrument', renderFamily: 'Instrument Serif', category: 'serif', group: 'elegant', lazy: true,
+    weights: [400], expoFamily: { 400: 'InstrumentSerif_400Regular' },
+  },
+  {
+    id: 'bodoni', label: 'Bodoni', renderFamily: 'Bodoni Moda', category: 'serif', group: 'elegant', lazy: true,
+    weights: [700], expoFamily: { 700: 'BodoniModa_700Bold' },
+  },
+  {
+    id: 'great-vibes', label: 'Great Vibes', renderFamily: 'Great Vibes', category: 'script', group: 'elegant', lazy: true,
+    weights: [400], expoFamily: { 400: 'GreatVibes_400Regular' },
+  },
+  {
+    id: 'space-mono', label: 'Space Mono', renderFamily: 'Space Mono', category: 'sans', group: 'retro', lazy: true,
+    weights: [700], expoFamily: { 700: 'SpaceMono_700Bold' },
+  },
+  {
+    id: 'press-start', label: 'Pixel', renderFamily: 'Press Start 2P', category: 'display', group: 'retro', lazy: true,
+    weights: [400], expoFamily: { 400: 'PressStart2P_400Regular' },
+  },
+  {
+    id: 'barlow-condensed', label: 'Barlow Condensed', renderFamily: 'Barlow Condensed', category: 'sans', group: 'bold', lazy: true,
+    weights: [800], expoFamily: { 800: 'BarlowCondensed_800ExtraBold' },
+  },
+  {
+    id: 'bowlby', label: 'Bowlby', renderFamily: 'Bowlby One', category: 'display', group: 'bold', lazy: true,
+    weights: [400], expoFamily: { 400: 'BowlbyOne_400Regular' },
+  },
+  {
+    id: 'kanit', label: 'Kanit', renderFamily: 'Kanit', category: 'sans', group: 'bold', lazy: true,
+    weights: [800], expoFamily: { 800: 'Kanit_800ExtraBold' },
+  },
+  {
+    id: 'sora', label: 'Sora', renderFamily: 'Sora', category: 'sans', group: 'simple', lazy: true,
+    weights: [700], expoFamily: { 700: 'Sora_700Bold' },
+  },
+  {
+    id: 'kaushan', label: 'Kaushan', renderFamily: 'Kaushan Script', category: 'script', group: 'playful', lazy: true,
+    weights: [400], expoFamily: { 400: 'KaushanScript_400Regular' },
+  },
 ];
 
 
