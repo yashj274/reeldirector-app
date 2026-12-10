@@ -127,7 +127,8 @@ export default function EditorScreen() {
   const previewKeyFor = useCallback((item: VideoItem) => {
     const smooth = item.smoothSlowMo && (item.speed === 0.5 || item.speed === 0.75) ? item.speed : 1;
     const clean = !!doc?.meta?.cleanVoice;
-    return smooth === 1 && !clean ? null : `s${smooth}_v${clean ? 1 : 0}`;
+    const reverse = !!item.reverse && !item.freeze;
+    return smooth === 1 && !clean && !reverse ? null : `s${smooth}_v${clean ? 1 : 0}${reverse ? '_r1' : ''}`;
   }, [doc?.meta?.cleanVoice]);
   const previewUri = useCallback((item: VideoItem): string | null => {
     const key = previewKeyFor(item);
@@ -147,7 +148,7 @@ export default function EditorScreen() {
       requestedPreviews.current.add(marker);
       setPreparing((count) => count + 1);
       const speed = key.startsWith('s1_') ? null : item.speed;
-      void api.clipPreview(id, clip.clip_id, speed, key.endsWith('v1'))
+      void api.clipPreview(id, clip.clip_id, speed, key.includes('_v1'), key.endsWith('_r1'))
         .then(() => editor.refreshProject())
         .catch(() => { requestedPreviews.current.delete(marker); })
         .finally(() => setPreparing((count) => Math.max(0, count - 1)));
@@ -157,7 +158,11 @@ export default function EditorScreen() {
   const duration = doc ? docDuration(doc) : 0;
   const playItems: WebPlayItem[] = useMemo(() => main.map((item, index): WebPlayItem => {
     const base: PlayItem = {
-      id: item.id, uri: previewUri(item) || clipFor(item)?.video_url || null, inPoint: item.inPoint, outPoint: item.outPoint,
+      id: item.id, uri: previewUri(item) || clipFor(item)?.video_url || null,
+      // A reversed copy runs backwards: the forward in/out points map to length - t.
+      ...(item.reverse && !item.freeze && previewUri(item)
+        ? { inPoint: Math.max(0, item.sourceDuration - item.outPoint), outPoint: Math.max(0, item.sourceDuration - item.inPoint) }
+        : { inPoint: item.inPoint, outPoint: item.outPoint }),
       speed: item.speed, volume: item.freeze ? 0 : item.volume ?? 1, start: item.start, duration: item.duration,
       ...(item.freeze ? { freeze: true } : {}),
     };
@@ -369,6 +374,10 @@ export default function EditorScreen() {
       edit(result.doc);
       setSelectedId(result.id);
       setNotice('Freeze frame added: the frame under the playhead holds for 2 s. Drag its edges to change the length.');
+    } else if (action === 'reverse') {
+      if (selected.type !== 'video' || selected.freeze) { setNotice('A freeze frame has nothing to reverse.'); return; }
+      edit(updateItem(doc, selected.id, { reverse: selected.reverse ? undefined : true } as Partial<VideoItem>));
+      setNotice(selected.reverse ? 'This clip plays forwards again.' : 'This clip now plays backwards. The preview shows it as soon as the reversed copy is ready.');
     } else if (action === 'copyStyle') {
       setCopiedStyle(copyStyle(selected));
       setNotice(selected.type === 'text' ? 'Text style copied. Select another text and tap Paste style.' : 'Clip style copied (filter, adjust, effect, opacity). Select another clip and tap Paste style.');

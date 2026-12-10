@@ -590,3 +590,32 @@ class FreezeFrameExportTests(unittest.TestCase):
                                     capture_output=True, text=True).stderr
             peak = float(re.search(r'max_volume: (-?[\d.]+) dB', volume).group(1))
             self.assertLess(peak, -35, 'no sound (the source has a loud tone)')  # silence here = a tiny AAC DC offset
+
+
+@unittest.skipUnless(shutil.which('ffmpeg'), 'needs FFmpeg')
+class ReverseExportTests(unittest.TestCase):
+    def test_reverse_plays_the_used_part_backwards(self):
+        import render_preview
+        ffmpeg = shutil.which('ffmpeg')
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            source = work / 'moving.mp4'
+            subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=180x320:rate=30:duration=3.4',
+                            '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3.4', '-shortest',
+                            '-c:v', 'libx264', '-qp', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(source)], check=True)
+
+            def frame(video, at):
+                return subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-ss', f'{at:.4f}', '-i', str(video), '-frames:v', '1',
+                                       '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], check=True, capture_output=True).stdout
+
+            def diff(a, b):
+                return sum(abs(x - y) for x, y in zip(a[::53], b[::53])) / len(a[::53])
+
+            out = work / 'reversed.mp4'
+            server._normalize_video_clip(source, out, 180, 320, 30, 0.5, 3.0, reverse=True)
+            self.assertEqual(frame_count(ffmpeg, out), 75)  # 2.5 s
+            # The first frame shown is the source's last used frame, the last one its first.
+            self.assertLess(diff(frame(out, 0), frame(source, 2.9667)), 6)
+            self.assertLess(diff(frame(out, 2.4), frame(source, 0.5667)), 6)  # frame 72 of 75
+            self.assertGreater(diff(frame(out, 0), frame(source, 0.5)), 6, 'not just the forward clip')
+            self.assertEqual(render_preview.preview_key(None, False, True), 's1_v0_r1')

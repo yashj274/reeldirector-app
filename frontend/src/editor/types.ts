@@ -78,6 +78,7 @@ export interface VideoItem extends BaseItem {
   adjust?: Adjust; // Adjust sliders (Filters → Adjust)
   effect?: { id: string; duration?: number }; // clip effect (editor/effects.ts)
   crop?: { scale: number; x: number; y: number }; // fixed zoom + position (editor/motion.ts withCrop)
+  reverse?: boolean; // plays backwards (picture and sound); in/out points stay in the forward clip
   freeze?: number; // freeze frame: the frame at inPoint, held for this many seconds (silent)
   frame?: Frame; // only for B-roll / picture-in-picture
 }

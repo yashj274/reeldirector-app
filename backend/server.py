@@ -135,6 +135,7 @@ class ClipPreviewIn(BaseModel):
     video_storage_path: str
     speed: Optional[float] = None  # smooth slow motion at this speed (0.5 or 0.75)
     clean_voice: bool = False
+    reverse: bool = False  # the copy plays backwards (Reverse)
 
 
 class StabilizeIn(BaseModel):
@@ -195,6 +196,7 @@ class SegmentIn(BaseModel):
     fade_out: float = 0.0  # clip effect: seconds fading to black at the end
     effect: Optional[Dict[str, Any]] = None  # clip effect {id, duration}: blur / flash / B&W / spin
     freeze: float = 0.0  # freeze frame: hold the frame at trim_start_seconds this many seconds (silent)
+    reverse: bool = False  # play this piece (source trim_start..trim_end) backwards, sound too
 
 
 class TextItemIn(BaseModel):
@@ -850,12 +852,18 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           motion: Optional[List[Dict[str, Any]]] = None, smooth_slow_motion: bool = False,
                           opacity: float = 1.0, adjust: Optional[Dict[str, Any]] = None,
                           fade_in: float = 0.0, fade_out: float = 0.0,
-                          effect: Optional[Dict[str, Any]] = None, freeze: bool = False) -> None:
+                          effect: Optional[Dict[str, Any]] = None, freeze: bool = False, reverse: bool = False) -> None:
     """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams.
 
     freeze: the piece is a still of the frame at trim_start_seconds, held until trim_end_seconds, silent.
     """
     ffmpeg = _ffmpeg_executable()
+    if reverse and not freeze:
+        # Reverse just the used part of the source (one second at a time), then treat that as the clip.
+        reversed_file = output_file.with_suffix(".reversed.mp4")
+        length = render_preview.reverse_range(ffmpeg, input_file, reversed_file, trim_start_seconds, trim_end_seconds)
+        input_file, trim_start_seconds, trim_end_seconds = reversed_file, 0.0, length
+        stabilization = None  # measured on the forward clip
     probe = subprocess.run(
         [ffmpeg, "-i", str(input_file)], check=False, capture_output=True, text=True, timeout=45,
     )
@@ -3390,14 +3398,14 @@ async def clip_preview(body: ClipPreviewIn, user=Depends(ai_rate_limit("stabiliz
     if not is_project_media_path(body.video_storage_path, prefix):
         raise HTTPException(400, "Media storage path must belong to this project")
     speed = body.speed if body.speed in render_preview.SMOOTH_SPEEDS else None
-    if speed is None and not body.clean_voice:
+    if speed is None and not body.clean_voice and not body.reverse:
         raise HTTPException(400, "Nothing to process for this preview")
     doc = await fetch_project(body.project_id, user["id"])
     if not doc:
         raise HTTPException(404, "Project not found")
     if not any(clip.get("video_storage_path") == body.video_storage_path for clip in doc.get("clips") or []):
         raise HTTPException(404, "This clip is no longer in the project")
-    key = render_preview.preview_key(speed, body.clean_voice)
+    key = render_preview.preview_key(speed, body.clean_voice, body.reverse)
     output_path = f"{prefix}{Path(body.video_storage_path).stem}-preview-{key}-{uuid.uuid4().hex[:6]}.mp4"
     async with _stabilize_slot:
         with tempfile.TemporaryDirectory(prefix="reel-preview-") as folder:
@@ -3405,7 +3413,7 @@ async def clip_preview(body: ClipPreviewIn, user=Depends(ai_rate_limit("stabiliz
             output = Path(folder) / "preview.mp4"
             try:
                 await download_media_file(body.video_storage_path, source, 400 * 1024 ** 2)
-                await asyncio.to_thread(render_preview.build, _ffmpeg_executable(), source, output, speed, body.clean_voice, VOICE_CLEANUP)
+                await asyncio.to_thread(render_preview.build, _ffmpeg_executable(), source, output, speed, body.clean_voice, VOICE_CLEANUP, body.reverse)
             except Exception:
                 log.exception("clip preview failed for project %s", body.project_id)
                 raise HTTPException(502, "The preview could not be prepared. The export will still include it.")
@@ -4241,6 +4249,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                             **({"curves": segment.adjust["curves"]} if isinstance(segment.adjust.get("curves"), dict) else {})}
                            if isinstance(segment.adjust, dict) else None),
                 **({"freeze": freeze} if freeze else {}),
+                **({"reverse": True} if segment.reverse and not freeze else {}),
                 "fade_in": max(0.0, min(2.0, float(segment.fade_in))) if math.isfinite(float(segment.fade_in)) else 0.0,
                 "fade_out": max(0.0, min(2.0, float(segment.fade_out))) if math.isfinite(float(segment.fade_out)) else 0.0,
                 "effect": render_effects.clean(segment.effect),
@@ -4434,7 +4443,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                                and not voiceover_path and not broll_items(doc) and not sfx_plan and not body.clean_voice)
 
     validate_broll(doc, expected_prefix)
-    if body.render_provider == "creatomate" and not any(plan.get("freeze") for plan in segment_plan):  # freeze frames: FFmpeg only
+    if body.render_provider == "creatomate" and not any(plan.get("freeze") or plan.get("reverse") for plan in segment_plan):  # freeze / reverse: FFmpeg only
         return await start_creatomate_render(
             pid, doc, clips, body, user["id"], expected_prefix, width, height,
             requested_style, soundtrack_path, soundtrack, normalized_edits,
@@ -4514,7 +4523,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     motion=plan.get("motion"), smooth_slow_motion=bool(plan.get("smooth_slow_motion")),
                     opacity=plan.get("opacity", 1.0), adjust=plan.get("adjust"),
                     fade_in=plan.get("fade_in", 0.0), fade_out=plan.get("fade_out", 0.0), effect=plan.get("effect"),
-                    freeze=bool(plan.get("freeze")),
+                    freeze=bool(plan.get("freeze")), reverse=bool(plan.get("reverse")),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

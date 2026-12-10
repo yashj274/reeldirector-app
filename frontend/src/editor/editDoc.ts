@@ -156,12 +156,13 @@ export function addFreezeFrame(doc: EditProject, id: string, time: number): { do
   if (!found || found.item.type !== 'video' || found.item.freeze) return null;
   const item = found.item;
   const local = clamp(time - item.start, 0, item.duration);
-  const frameAt = round(clamp(item.inPoint + local * item.speed, item.inPoint, Math.max(item.inPoint, item.outPoint - 0.05)), 4);
+  const at = item.reverse ? item.outPoint - local * item.speed : item.inPoint + local * item.speed;
+  const frameAt = round(clamp(at, item.inPoint, Math.max(item.inPoint, item.outPoint - 0.05)), 4);
   const still: VideoItem = {
     ...item, id: newId('video'), inPoint: frameAt, outPoint: round(frameAt + 0.1, 4), speed: 1, volume: 0, freeze: FREEZE_SECONDS,
     motion: undefined, effect: undefined, transitionIn: undefined, smoothSlowMo: undefined,
   } as VideoItem;
-  for (const key of ['motion', 'effect', 'transitionIn', 'smoothSlowMo'] as const) delete (still as any)[key];
+  for (const key of ['motion', 'effect', 'transitionIn', 'smoothSlowMo', 'reverse'] as const) delete (still as any)[key];
   const split = splitItem(doc, id, time);
   let items = mainItems(split ? split.doc : doc);
   const anchor = split ? split.id : id;
@@ -219,7 +220,12 @@ export function splitItem(doc: EditProject, id: string, time: number): { doc: Ed
   const secondId = newId(item.type);
   let first: TrackItem;
   let second: TrackItem;
-  if (item.type === 'video') {
+  if (item.type === 'video' && item.reverse) {
+    // Backwards: the earlier part on the timeline is the later part of the source.
+    const cut = round(item.outPoint - local * item.speed, 4);
+    first = { ...item, inPoint: cut };
+    second = { ...item, id: secondId, outPoint: cut };
+  } else if (item.type === 'video') {
     const cut = round(item.inPoint + local * item.speed, 4);
     first = { ...item, outPoint: cut };
     second = { ...item, id: secondId, inPoint: cut };
@@ -265,6 +271,11 @@ export function trimPatch(base: TrackItem, edge: 'start' | 'end', delta: number,
   if (base.type === 'video') {
     const sourceEnd = Math.max(base.outPoint, sourceDurationLimit || base.sourceDuration || base.outPoint);
     const minSource = MIN_ITEM * base.speed;
+    if (base.reverse) {
+      // Backwards: the timeline's start edge is the source's out point, its end edge the in point.
+      if (edge === 'start') return { outPoint: round(clamp(base.outPoint - delta * base.speed, base.inPoint + minSource, sourceEnd), 4) } as Partial<VideoItem>;
+      return { inPoint: round(clamp(base.inPoint - delta * base.speed, 0, base.outPoint - minSource), 4) } as Partial<VideoItem>;
+    }
     if (edge === 'start') {
       return { inPoint: round(clamp(base.inPoint + delta * base.speed, 0, base.outPoint - minSource), 4) } as Partial<VideoItem>;
     }
@@ -576,6 +587,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
   const segments = mainItems(doc).filter((item) => item.shotIndex !== undefined).map((item, index) => ({
     shot_index: item.shotIndex!, trim_start_seconds: round(item.inPoint, 4), trim_end_seconds: round(item.outPoint, 4),
     ...(item.freeze ? { freeze: round(clamp(item.freeze, MIN_ITEM, MAX_FREEZE), 2) } : {}),
+    ...(item.reverse && !item.freeze ? { reverse: true } : {}),
     playback_rate: item.speed, volume: clamp(item.volume ?? 1, 0, 1),
     filter_preset: item.filter?.presetId || 'original', brightness: clamp(item.brightness || 0, -0.5, 0.5),
     filter_intensity: round(clamp(item.filter?.intensity ?? 1, 0, 1), 2),

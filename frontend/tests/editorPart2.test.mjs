@@ -359,3 +359,18 @@ test('crop: a fixed zoom/position under the clip motion, exported as motion keys
   const payload = toExportPayload({ version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [{ id: 'main', kind: 'main', items: reflowMain([clip]) }] }, { clips: [] }, {});
   assert.deepEqual(payload.segments[0].motion, [{ t: 0, scale: 2, x: 0.2, y: 0 }]);
 });
+
+test('reverse: split, trim and freeze follow the backwards clip; exported as reverse', async () => {
+  const { splitItem, trimPatch } = await import('../src/editor/editDoc.ts');
+  const clip = { id: 'a', type: 'video', src: 'a', shotIndex: 0, inPoint: 1, outPoint: 5, speed: 1, volume: 1, sourceDuration: 6, reverse: true };
+  const doc = { version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [{ id: 'main', kind: 'main', items: reflowMain([clip]) }] };
+  const split = splitItem(doc, 'a', 1);
+  const [first, second] = split.doc.tracks[0].items;
+  assert.deepEqual([first.inPoint, first.outPoint, second.inPoint, second.outPoint], [4, 5, 1, 4]);
+  assert.deepEqual(trimPatch(clip, 'start', 0.5), { outPoint: 4.5 });
+  assert.deepEqual(trimPatch(clip, 'end', -1), { inPoint: 2 });
+  const frozen = addFreezeFrame(doc, 'a', 1).doc.tracks[0].items[1];
+  assert.deepEqual([frozen.inPoint, frozen.reverse], [4, undefined]);
+  const payload = toExportPayload(doc, { clips: [] }, {});
+  assert.equal(payload.segments[0].reverse, true);
+});
