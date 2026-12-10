@@ -427,3 +427,20 @@ test('intro transition: the first clip can come in from black without changing t
   assert.equal(pieces.length, 3);
   assert.equal(pieces[2].transitionIn.type, 'dissolve');
 });
+
+test('apply to all clips: filters + adjustments, or the effect, go onto every clip', async () => {
+  const { applyToAllClips } = await import('../src/editor/editDoc.ts');
+  const clip = (id, extra = {}) => ({ id, type: 'video', src: id, shotIndex: 0, inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2, ...extra });
+  const doc = { version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [{ id: 'main', kind: 'main', items: reflowMain([
+    clip('a', { filter: { presetId: 'teal', intensity: 0.7 }, adjust: { contrast: 15 }, effect: { id: 'zoom_in' } }),
+    clip('b', { filter: { presetId: 'mono', intensity: 1 }, brightness: 0.2 }),
+    clip('c'),
+  ]) }] };
+  const looks = applyToAllClips(doc, 'a', ['filter', 'brightness', 'adjust']).tracks[0].items;
+  assert.deepEqual(looks.map((item) => [item.filter?.presetId, item.adjust?.contrast, item.brightness, item.effect?.id]),
+    [['teal', 15, undefined, 'zoom_in'], ['teal', 15, undefined, undefined], ['teal', 15, undefined, undefined]]);
+  const effects = applyToAllClips(doc, 'a', ['effect']).tracks[0].items;
+  assert.deepEqual(effects.map((item) => [item.effect?.id, item.filter?.presetId]), [['zoom_in', 'teal'], ['zoom_in', 'mono'], ['zoom_in', undefined]]);
+  const none = applyToAllClips(doc, 'c', ['effect']).tracks[0].items;
+  assert.deepEqual(none.map((item) => item.effect), [undefined, undefined, undefined], 'no effect on the source clears them');
+});

@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Pressable, StyleSheet, Text, View,
-  Platform,
+  Platform, useWindowDimensions,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -68,6 +68,15 @@ type ReviewTake = {
 };
 export default function DirectorCamera() {
   const t = useT();
+  // The preview shows exactly the 9:16 picture that is recorded (and that the reel uses). Filling a
+  // taller phone screen instead cut off the sides, so the camera looked zoomed in.
+  const screen = useWindowDimensions();
+  const frameWidth = Math.min(screen.width, screen.height * 9 / 16);
+  const frameHeight = frameWidth * 16 / 9;
+  const reelFrame = {
+    position: 'absolute' as const, overflow: 'hidden' as const, width: frameWidth, height: frameHeight,
+    left: (screen.width - frameWidth) / 2, top: Math.max(0, (screen.height - frameHeight) / 2),
+  };
   const { id, shot, retake: retakeParam } = useLocalSearchParams<{ id: string; shot?: string; retake?: string }>();
   const editorRetake = retakeParam === '1';
   const router = useRouter();
@@ -1111,7 +1120,7 @@ export default function DirectorCamera() {
   return (
     <View ref={rootRef} style={styles.root} testID="director-camera-screen" {...(review ? {} : pinchHandlers)}>
       {Platform.OS === 'web'
-        ? webStream ? <View style={styles.previewClip} pointerEvents="none">{createElement('video' as any, {
+        ? webStream ? <View style={reelFrame} pointerEvents="none">{createElement('video' as any, {
           ref: (element: HTMLVideoElement | null) => { webVideoRef.current = element; },
           autoPlay: true,
           muted: true,
@@ -1132,7 +1141,7 @@ export default function DirectorCamera() {
         )
         : <CameraView
           ref={cameraRef}
-          style={StyleSheet.absoluteFill}
+          style={reelFrame}
           mode={nativeMode}
           mute={false}
           videoQuality="1080p"

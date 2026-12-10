@@ -11,7 +11,7 @@ import { useFonts } from 'expo-font';
 
 import { api, sfxUrl, type LibraryTrack } from '@/src/api';
 import {
-  addFreezeFrame, addItem, appendClip, copyStyle, extractAudio, toggleTrack, visibleDoc, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, introSeconds, overlapBefore,
+  addFreezeFrame, addItem, applyToAllClips, appendClip, copyStyle, extractAudio, toggleTrack, visibleDoc, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, introSeconds, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
@@ -690,7 +690,8 @@ export default function EditorScreen() {
           onChange={(motion, history = true) => { playback.pause(); commit(updateItem(doc, selected.id, { motion } as Partial<VideoItem>), history); }} />
       ) : null;
       case 'effects': return selected?.type === 'video' ? (
-        <EffectsTool item={selected} frame={swatchFrame} onStart={checkpoint}
+        <EffectsTool item={selected} frame={swatchFrame} onStart={checkpoint} clipCount={main.length}
+          onApplyAll={() => { edit(applyToAllClips(doc, selected.id, ['effect'])); setNotice(selected.effect ? 'Every clip now has this effect. Undo to go back.' : 'Effects removed from every clip. Undo to go back.'); }}
           onChange={(effect, history = true) => { playback.pause(); commit(updateItem(doc, selected.id, { effect } as Partial<VideoItem>), history); }} />
       ) : null;
       case 'crop': return selected?.type === 'video' ? (
@@ -707,7 +708,8 @@ export default function EditorScreen() {
       ) : null;
       case 'filter': return selected?.type === 'video' ? (
         <FilterTool item={selected} frame={swatchFrame} onStart={checkpoint} retaking={busy === 'retake'} onRetake={() => void retake()}
-          preview={Platform.OS === 'web' ? 'full' : 'approximate'}
+          preview={Platform.OS === 'web' ? 'full' : 'approximate'} clipCount={main.length}
+          onApplyAll={() => { edit(applyToAllClips(doc, selected.id, ['filter', 'brightness', 'adjust'])); setNotice('Every clip now has this filter and these adjustments. Undo to go back.'); }}
           onFilter={(presetId) => edit(updateItem(doc, selected.id, { filter: presetId === 'original' ? undefined : { presetId, intensity: selected.filter?.intensity ?? 1 } } as Partial<VideoItem>))}
           onIntensity={(intensity) => selected.filter && commit(updateItem(doc, selected.id, { filter: { ...selected.filter, intensity } } as Partial<VideoItem>), false)}
           onBrightness={(brightness) => commit(updateItem(doc, selected.id, { brightness } as Partial<VideoItem>), false)}

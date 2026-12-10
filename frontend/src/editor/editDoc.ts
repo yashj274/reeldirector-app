@@ -206,6 +206,23 @@ export function visibleDoc(doc: EditProject): EditProject {
   return doc.tracks.some((track) => track.hidden) ? { ...doc, tracks: doc.tracks.map((track) => (track.hidden ? { ...track, items: [] } : track)) } : doc;
 }
 
+/** "Apply to all clips": copy these fields of one clip onto every clip on the main track. */
+export function applyToAllClips(doc: EditProject, id: string, keys: readonly ('filter' | 'brightness' | 'adjust' | 'effect')[]): EditProject {
+  const source = mainItems(doc).find((item) => item.id === id);
+  if (!source) return doc;
+  const items = mainItems(doc).map((item) => {
+    if (item.id === id) return item;
+    const next: VideoItem = { ...item };
+    for (const key of keys) {
+      const value = source[key];
+      if (value === undefined) delete (next as any)[key];
+      else (next as any)[key] = JSON.parse(JSON.stringify(value));
+    }
+    return next;
+  });
+  return setMain(doc, items);
+}
+
 /** The look of a clip or text, for Copy style / Paste style (like Edits). */
 export type ItemStyle = { kind: 'video' | 'text'; patch: Record<string, unknown> };
 const STYLE_KEYS = {

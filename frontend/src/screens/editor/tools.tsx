@@ -180,9 +180,11 @@ const ADJUST_SLIDERS: [Exclude<keyof Adjust, 'hsl' | 'wheels' | 'curves'>, strin
   ['sharpen', 'Sharpen', false],
 ];
 
-export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, onAdjust, onStart, onRetake, retaking, preview }: {
+export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, onAdjust, onStart, onRetake, retaking, preview, onApplyAll, clipCount }: {
   item: VideoItem; frame: any; onFilter: (id: string) => void; onIntensity: (value: number) => void; onBrightness: (value: number) => void;
   onAdjust: (adjust: Adjust) => void; onStart: () => void; onRetake: () => void; retaking: boolean; preview: 'full' | 'approximate';
+  /** Give every clip this clip's filter, strength and adjustments. */
+  onApplyAll: () => void; clipCount: number;
 }) {
   const [tab, setTab] = useState<'filters' | 'adjust' | 'hsl' | 'wheels' | 'curves'>('filters');
   const [hslColor, setHslColor] = useState<HslColor>('red');
@@ -305,6 +307,9 @@ export function FilterTool({ item, frame, onFilter, onIntensity, onBrightness, o
           ) : null}
         </>
       )}
+      {clipCount > 1 ? (
+        <ActionButton icon="copy-outline" label={`Apply to all ${clipCount} clips`} onPress={onApplyAll} />
+      ) : null}
       {preview === 'approximate' ? <Hint>Your phone shows a simplified filter preview. The exported video applies the full effect.</Hint> : null}
       {tab === 'filters' ? <ActionButton icon="refresh-outline" label="Retake this shot" onPress={onRetake} loading={retaking} /> : null}
     </>
@@ -743,8 +748,10 @@ function GlThumb({ type: kind, progress, from, to }: { type: TransitionType; pro
 // ---------------------------------------------------------------- effects
 
 /** Clip effects like Edits: In & out and Motion, with looping previews on the clip's frame. */
-export function EffectsTool({ item, frame, onChange, onStart }: {
+export function EffectsTool({ item, frame, onChange, onStart, onApplyAll, clipCount }: {
   item: VideoItem; frame: any; onChange: (effect: ClipEffect | undefined, history?: boolean) => void; onStart: () => void;
+  /** Put this clip's effect (or no effect) on every clip. */
+  onApplyAll: () => void; clipCount: number;
 }) {
   const current = effectInfo(item.effect?.id);
   const [category, setCategory] = useState<EffectCategory>(current?.category ?? 'In & out');
@@ -790,6 +797,9 @@ export function EffectsTool({ item, frame, onChange, onStart }: {
             format={() => `${seconds.toFixed(1)}s`} onStart={onStart}
             onChange={(value) => onChange({ id: current.id, duration: Math.round((EFFECT_MIN_SECONDS + (value / 100) * (EFFECT_MAX_SECONDS - EFFECT_MIN_SECONDS)) * 10) / 10 }, false)} />
         </>
+      ) : null}
+      {clipCount > 1 ? (
+        <ActionButton icon="copy-outline" label={current ? `Apply ${current.label} to all ${clipCount} clips` : `Remove effects from all ${clipCount} clips`} onPress={onApplyAll} />
       ) : null}
       <Hint>{current ? `${current.label} on this clip. Play to see it; the export matches.` : category === 'Styles' ? 'Styles change the whole clip\'s look; you see them live in the preview.' : 'Pick an effect for this clip.'}</Hint>
     </>
