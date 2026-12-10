@@ -199,7 +199,8 @@ Curves in PR #85 (shader `curves()`, Catmull-Rom through 5 points; export bakes 
 Edits-style header in PR #86 (✕ · title · resolution chip → Format · white Next › pill → export sheet).
 Owner decisions (10 Dec): keep our theme colours (no Edits yellow); no Links, Doodles or Text to speech.
 3-column transitions grid + Datamosh and Morph (pro, parity-tested) in PR #87 (52 transitions).
-**Resume point:** go through docs/EDITS_PARITY.md for the remaining ⬜ items.
+Text opacity + Copy style / Paste style in PR #88 (`editDoc.copyStyle/pasteStyle`, `render_text.fade_alpha`).
+**Resume point:** Reverse, Freeze frame, Crop, Extract audio; then track hide/mute icons.
 
 ## Owner's Mac setup
 

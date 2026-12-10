@@ -20,8 +20,8 @@ Edits (text layer selected): ‹ back · Split · Edit · Text to speech · Copy
 |---|---|
 | Split, Duplicate, Delete, Replace, Speed, Volume, Filter, Motion, Stabilize | ✅ |
 | **Opacity** (clip, overlay) | ✅ new: preview + export |
-| Opacity for text | ⬜ |
-| Copy / paste style between clips | ⬜ |
+| Opacity for text | ✅ PR #88 (preview + export: letters, box, outline and shadow fade together) |
+| Copy / paste style between clips | ✅ PR #88 (clips: filter, adjust, effect, opacity; texts: font, size, colour, style, animations, opacity) |
 | Text to speech | ✖ not wanted (owner, 10 Dec) |
 | Adjust, Effects, Crop, Reverse, Freeze frame, Extract audio | ⬜ (see 4, 5) |
 

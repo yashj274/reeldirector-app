@@ -111,6 +111,7 @@ export interface TextItem extends BaseItem {
   maxWidth: number; // %
   animationIn?: TextAnimation;
   animationOut?: TextAnimation;
+  opacity?: number; // 0 – 1, missing = 1
 }
 
 export interface AudioItem extends BaseItem {

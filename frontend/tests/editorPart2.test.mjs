@@ -8,7 +8,7 @@ import { effectMetrics, textEffect } from '../src/editor/textEffects.ts';
 import { adjustCss, curveAt, curveValues, presetCss, scaleCss } from '../src/editor/looks.ts';
 import { beatMarks, fadeSpans, gainAt } from '../src/editor/audioMix.ts';
 import { etaLabel, formatRemaining, initialEstimate, nextEta, rawRemainingSeconds } from '../src/editor/exportEstimate.ts';
-import { docDuration, overlapBefore, reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
+import { copyStyle, docDuration, overlapBefore, pasteStyle, reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
 
 const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-6, `${message}: ${actual} ≠ ${expected}`);
 
@@ -314,4 +314,20 @@ test('curves: values and the Catmull-Rom curve match the export twin', () => {
   // render_filters.curve_at gives 0, 0.026, 0.1, 0.5, 0.9, 0.974, 1 for these x.
   const got = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1].map((x) => Math.round(curveAt(x, v[0], v[1], v[2]) * 1000) / 1000);
   assert.deepEqual(got, [0, 0.026, 0.1, 0.5, 0.9, 0.974, 1]);
+});
+
+test('copy / paste style moves the look between clips (or texts), and text opacity is exported', () => {
+  const clip = (id, extra = {}) => ({ id, type: 'video', src: id, shotIndex: 0, inPoint: 0, outPoint: 4, speed: 1, volume: 1, sourceDuration: 4, ...extra });
+  const text = { id: 't', type: 'text', role: 'title', text: 'Hi', start: 0, duration: 2, fontId: 'anton', weight: 700, size: 7, color: '#FF0000', align: 'center', x: 50, y: 50, maxWidth: 90, opacity: 0.5 };
+  const doc = { version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [
+    { id: 'main', kind: 'main', items: reflowMain([clip('a', { filter: { presetId: 'teal', intensity: 0.8 }, adjust: { contrast: 20 }, opacity: 0.7 }), clip('b')]) },
+    { id: 'text', kind: 'text', items: [text] },
+  ] };
+  const style = copyStyle(doc.tracks[0].items[0]);
+  const pasted = pasteStyle(doc, 'b', style);
+  const b = pasted.tracks[0].items.find((item) => item.id === 'b');
+  assert.deepEqual([b.filter, b.adjust, b.opacity, b.src], [{ presetId: 'teal', intensity: 0.8 }, { contrast: 20 }, 0.7, 'b']);
+  assert.equal(pasteStyle(doc, 't', style), null, 'a clip style does not paste onto text');
+  const payload = toExportPayload(doc, { clips: [] }, { white: '#FFFFFF' });
+  assert.equal(payload.text_items[0].opacity, 0.5);
 });

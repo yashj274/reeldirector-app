@@ -212,6 +212,7 @@ class TextItemIn(BaseModel):
     effect: Optional[str] = None  # none|outline|shadow|box|soft; None = the role's original look
     size_pct: Optional[float] = None  # exact size, % of the shorter edge (newer apps); `size` is the fallback
     color_hex: Optional[str] = None  # exact colour '#RRGGBB' (newer apps); `color` is the fallback
+    opacity: float = 1.0  # 0 – 1, the whole text (letters, box, outline, shadow)
 
 
 class AudioItemIn(BaseModel):
@@ -3665,6 +3666,8 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
             "x_alignment": "50%", "y_alignment": "50%", "font_family": font_families.get(item["font"], "Inter"),
             "fill_color": item.get("color_hex") or title_colors.get(item["color"], "#ffffff"),
         })
+        if item.get("opacity", 1.0) < 1:
+            element["opacity"] = f"{item['opacity'] * 100:.0f}%"
         effect = item.get("effect")
         if effect in {"none", "outline", "shadow"}:
             element["background_color"] = None
@@ -4315,6 +4318,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                 "animation_out": item.animation_out, "effect": render_text.resolve_effect(item.effect, item.kind),
                 **({"size_pct": float(item.size_pct)} if item.size_pct and 1 <= float(item.size_pct) <= 25 else {}),
                 **({"color_hex": item.color_hex.upper()} if render_text.hex_bgr(item.color_hex) else {}),
+                **({"opacity": max(0.0, min(1.0, float(item.opacity)))} if math.isfinite(float(item.opacity)) and float(item.opacity) < 1 else {}),
             })
 
     if body.title_font not in set(render_text.FONTS) | set(render_text.ALIASES):

@@ -220,7 +220,15 @@ def is_dark_hex(color_hex):
     return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.3
 
 
-def _style(name, width, height, font_id, size, color, kind='title', effect=None, size_pct=None, color_hex=None):
+def fade_alpha(alpha_hex, opacity):
+    """An ASS alpha ('00' opaque – 'FF' clear) made `opacity` times as visible."""
+    if opacity >= 1:
+        return alpha_hex
+    seen = (255 - int(alpha_hex, 16)) * max(0.0, opacity)
+    return f'{255 - round(seen):02X}'
+
+
+def _style(name, width, height, font_id, size, color, kind='title', effect=None, size_pct=None, color_hex=None, opacity=1.0):
     """Return (style lines, font size, shadow) for one text item.
 
     shadow is None or (style name, x offset, y offset, blur) for a separate soft
@@ -233,7 +241,8 @@ def _style(name, width, height, font_id, size, color, kind='title', effect=None,
     font_size = min(width, height) * (exact / 100 if 1 <= exact <= 25 else scale.get(size, scale['medium']))  # the em
     ass_size = ass_font_size(font_id, font_size)
     bgr = hex_bgr(color_hex)
-    text_color = '&H00' + (bgr or COLORS.get(color, 'FFFFFF'))
+    a = lambda alpha_hex: fade_alpha(alpha_hex, opacity)  # noqa: E731
+    text_color = f"&H{a('00')}" + (bgr or COLORS.get(color, 'FFFFFF'))
     effect = resolve_effect(effect, kind)
     dark = is_dark_hex(color_hex) if bgr else color == 'black'
     contrast = 'FFFFFF' if dark else '000000'
@@ -243,16 +252,16 @@ def _style(name, width, height, font_id, size, color, kind='title', effect=None,
                 f'{-1 if bold else 0},0,0,0,100,100,0,0,{border_style},{outline},0,5,0,0,0,1')
 
     if effect in ('box', 'soft'):
-        background = f"&H{BOX_ALPHA['light'] if dark else BOX_ALPHA[effect]}{contrast}"
+        background = f"&H{a(BOX_ALPHA['light'] if dark else BOX_ALPHA[effect])}{contrast}"
         padding = max(2, round(width * BOX_PADDING[effect]))
         return [line(name, text_color, 3, padding, background)], font_size, None
     if effect == 'outline':
         width_px = max(1, round(font_size * OUTLINE_WIDTH, 1))
-        return [line(name, text_color, 1, f'{width_px:g}', '&H00' + contrast)], font_size, None
-    styles = [line(name, text_color, 1, 0, '&H00' + contrast)]
+        return [line(name, text_color, 1, f'{width_px:g}', f"&H{a('00')}" + contrast)], font_size, None
+    styles = [line(name, text_color, 1, 0, f"&H{a('00')}" + contrast)]
     if effect == 'shadow':
         shadow_name = f'{name}Shadow'
-        styles.insert(0, line(shadow_name, f'&H{SHADOW_ALPHA}{contrast}', 1, 0, '&H00' + contrast))
+        styles.insert(0, line(shadow_name, f'&H{a(SHADOW_ALPHA)}{contrast}', 1, 0, f"&H{a('00')}" + contrast))
         offset = max(1, round(font_size * SHADOW_OFFSET))
         blur = max(.5, round(font_size * SHADOW_BLUR / 2, 1))
         return styles, font_size, (shadow_name, 0, offset, blur)
@@ -341,7 +350,7 @@ def write_text_items(path, width, height, items):
         name = f'Text{index + 1}'
         item_styles, font_size, shadow = _style(name, width, height, item.get('font', 'inter'), item.get('size', 'medium'),
                                                 item.get('color', 'white'), kind, item.get('effect'),
-                                                item.get('size_pct'), item.get('color_hex'))
+                                                item.get('size_pct'), item.get('color_hex'), float(item.get('opacity', 1.0)))
         font_id = item.get('font', 'inter')
         text = (wrap_text(item['text'], font_size, width * .92, 3, font_id) if kind == 'caption'
                 else wrap_text(item['text'], font_size, width * .9, 2, font_id))
