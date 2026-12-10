@@ -187,7 +187,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
   // ------------------------------------------------------------ clip ↔ element
 
   const sourceTimeAt = (item: WebPlayItem, t: number) =>
-    Math.max(0, item.inPoint + clamp(t - item.start, 0, item.duration) * (item.speed || 1));
+    item.freeze ? item.inPoint : Math.max(0, item.inPoint + clamp(t - item.start, 0, item.duration) * (item.speed || 1));
 
   const slotFor = (index: number, keep: Set<number>): Slot | null => {
     const list = itemsRef.current;
@@ -366,7 +366,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
 
       const want = sourceTimeAt(item, t);
       const speed = item.speed || 1;
-      if (playingRef.current && allReady) {
+      if (playingRef.current && allReady && !item.freeze) {
         const drift = el.currentTime - want;
         if (Math.abs(drift) > 0.3) { try { el.currentTime = want; } catch { /* later */ } }
         el.playbackRate = Math.abs(drift) > 0.04 ? speed * (drift > 0 ? 0.94 : 1.06) : speed;

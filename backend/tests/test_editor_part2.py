@@ -564,3 +564,29 @@ class TextOpacityTests(unittest.TestCase):
         self.assertIn('&H7FFFFFFF', box)
         shadow = render_text._style('T', 1080, 1920, 'inter', 'medium', 'white', 'title', 'shadow', None, None, 0.5)[0][0]
         self.assertIn('&HAC000000', shadow)  # 65% shadow at half opacity
+
+
+@unittest.skipUnless(shutil.which('ffmpeg'), 'needs FFmpeg')
+class FreezeFrameExportTests(unittest.TestCase):
+    def test_freeze_holds_one_frame_for_its_length_and_is_silent(self):
+        ffmpeg = shutil.which('ffmpeg')
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            source = work / 'moving.mp4'
+            # A clip that changes every frame (moving test pattern) with a tone.
+            subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x568:rate=30:duration=3',
+                            '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-shortest',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(source)], check=True)
+            out = work / 'freeze.mp4'
+            server._normalize_video_clip(source, out, 180, 320, 30, 1.0, 2.5, freeze=True)
+            self.assertEqual(frame_count(ffmpeg, out), 45)  # 1.5 s at 30 fps
+            frames = subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-i', str(out), '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
+                                    check=True, capture_output=True).stdout
+            size = 180 * 320
+            first, last = frames[:size], frames[-size:]
+            diff = sum(abs(a - b) for a, b in zip(first[::97], last[::97])) / len(first[::97])
+            self.assertLess(diff, 2.0, 'the picture does not move')
+            volume = subprocess.run([ffmpeg, '-nostdin', '-i', str(out), '-af', 'volumedetect', '-f', 'null', '-'],
+                                    capture_output=True, text=True).stderr
+            peak = float(re.search(r'max_volume: (-?[\d.]+) dB', volume).group(1))
+            self.assertLess(peak, -35, 'no sound (the source has a loud tone)')  # silence here = a tiny AAC DC offset

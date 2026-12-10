@@ -12,6 +12,8 @@ export type PlayItem = {
   volume: number;
   start: number;
   duration: number;
+  /** Freeze frame: show the frame at inPoint for `duration`, no sound. */
+  freeze?: boolean;
 };
 
 type Pending = { sourceTime: number; play: boolean };
@@ -173,6 +175,7 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
   const slotRef = useRef<0 | 1>(0);
   const timeRef = useRef(0);
   const playingRef = useRef(false);
+  const freezeClock = useRef<{ index: number; at: number } | null>(null);
   const pending = useRef<Pending | null>({ sourceTime: items[0]?.inPoint || 0, play: false });
   const lastStateUpdate = useRef(0);
   const volumeRef = useRef(masterVolume);
@@ -293,7 +296,7 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
     let index = list.findIndex((item) => t < item.start + item.duration - 1e-6);
     if (index < 0) index = list.length - 1;
     const item = list[index];
-    return { index, t, sourceTime: item.inPoint + clamp(t - item.start, 0, item.duration) * item.speed };
+    return { index, t, sourceTime: item.freeze ? item.inPoint : item.inPoint + clamp(t - item.start, 0, item.duration) * item.speed };
   };
 
   const seek = useCallback((value: number) => {
@@ -362,6 +365,29 @@ export function useReelPlayback(items: PlayItem[], masterVolume: number, onLoadE
       const item = list[index];
       const current = activePlayer();
       if (!item) return;
+      if (item.freeze) {
+        // A still: hold the player on the frame and run the playhead on the wall clock.
+        const now = performance.now();
+        if (freezeClock.current?.index !== index) {
+          freezeClock.current = { index, at: now - Math.max(0, timeRef.current - item.start) * 1000 };
+          try { current.pause(); } catch { /* released */ }
+        }
+        setWaiting(false);
+        const t = item.start + (now - freezeClock.current.at) / 1000;
+        if (t < item.start + item.duration) { publishTime(t); return; }
+        freezeClock.current = null;
+        const next = list[index + 1];
+        if (!next) {
+          playingRef.current = false;
+          setPlaying(false);
+          publishTime(item.start + item.duration, true);
+          return;
+        }
+        publishTime(next.start);
+        goTo(index + 1, next.inPoint, true);
+        return;
+      }
+      freezeClock.current = null;
       if (!isReady(current)) { setWaiting(true); return; }
       const sourceTime = current.currentTime;
       if (!Number.isFinite(sourceTime)) return;

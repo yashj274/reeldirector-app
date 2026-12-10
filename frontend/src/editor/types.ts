@@ -77,6 +77,7 @@ export interface VideoItem extends BaseItem {
   opacity?: number; // 0 – 1, missing = 1; a see-through clip shows the black background
   adjust?: Adjust; // Adjust sliders (Filters → Adjust)
   effect?: { id: string; duration?: number }; // clip effect (editor/effects.ts)
+  freeze?: number; // freeze frame: the frame at inPoint, held for this many seconds (silent)
   frame?: Frame; // only for B-roll / picture-in-picture
 }
 
