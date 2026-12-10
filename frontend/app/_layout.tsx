@@ -7,7 +7,7 @@ import { api } from '@/src/api';
 import { useAppFonts } from '@/src/appFonts';
 import { ServerWakeBanner } from '@/src/ServerWakeBanner';
 import { AuthGateCover, useAuthGate } from '@/src/AuthGate';
-import { prefetchScreens } from '@/src/lazyScreen';
+import { prefetchScreens, recoverFromStaleBuild } from '@/src/lazyScreen';
 import { theme } from '@/src/theme';
 import { installErrorTracking, trackAppOpen, trackScreen } from '@/src/analytics';
 
@@ -29,7 +29,7 @@ export default function RootLayout() {
   // first paint briefly (bounded by a timeout) until the UI fonts are ready.
   const fontsReady = useAppFonts();
   const { blocking } = useAuthGate();
-  useEffect(() => { prefetchScreens(); }, []);
+  useEffect(() => { recoverFromStaleBuild(); prefetchScreens(); }, []);
   const pathname = usePathname();
   useEffect(() => { trackScreen(pathname); }, [pathname]);
   useEffect(() => { if (fontsReady && !blocking) trackAppOpen(); }, [fontsReady, blocking]);
