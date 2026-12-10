@@ -28,6 +28,7 @@ const WEB_NO_BROWSER_GESTURES = Platform.OS === 'web' ? ({ touchAction: 'none', 
 
 export type TimelineProps = {
   doc: EditProject;
+  onToggleTrack?: (kind: TrackKind) => void; // speaker / eye icons
   duration: number;
   zoom: number;
   onZoom: (zoom: number) => void;
@@ -352,10 +353,20 @@ export function Timeline(props: TimelineProps) {
         ))}
       </Animated.View>
 
-      <View pointerEvents="none" style={[styles.trackIcons, { height }]}>
-        {([['videocam-outline', top.main, MAIN], ['images-outline', top.overlay, overlay.count * LANE], ['text-outline', top.text, text.count * LANE], ['musical-notes-outline', top.audio, audioLanes * LANE]] as const).map(([icon, y, h]) => (
-          <View key={icon} style={[styles.trackIcon, { top: y, height: h }]}><Ionicons name={icon} size={14} color={theme.color.onSurface3} /></View>
-        ))}
+      <View pointerEvents="box-none" style={[styles.trackIcons, { height }]}>
+        {([['main', top.main, MAIN], ['overlay', top.overlay, overlay.count * LANE], ['text', top.text, text.count * LANE], ['audio', top.audio, audioLanes * LANE]] as const).map(([kind, y, h]) => {
+          const track = doc.tracks.find((value) => value.kind === kind);
+          const sound = kind === 'main' || kind === 'audio';
+          const off = sound ? !!track?.muted : !!track?.hidden;
+          const icon = sound ? (off ? 'volume-mute' : 'volume-high-outline') : (off ? 'eye-off' : 'eye-outline');
+          const name = kind === 'main' ? 'clip sound' : kind === 'audio' ? 'audio track' : kind === 'overlay' ? 'overlays' : 'text';
+          return (
+            <Pressable key={kind} onPress={() => props.onToggleTrack?.(kind)} style={[styles.trackIcon, { top: y, height: h }]} hitSlop={4}
+              accessibilityRole="switch" accessibilityState={{ checked: !off }} accessibilityLabel={`${sound ? 'Sound' : 'Show'}: ${name}`}>
+              <Ionicons name={icon} size={14} color={off ? theme.color.warning : theme.color.onSurface3} />
+            </Pressable>
+          );
+        })}
       </View>
       <Animated.View
         {...lineResponder.panHandlers}

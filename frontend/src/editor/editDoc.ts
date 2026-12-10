@@ -189,6 +189,16 @@ export function extractAudio(doc: EditProject, id: string): { doc: EditProject; 
   return { doc: withItems(silent, 'audio', [...getTrack(silent, 'audio').items, sound]), id: sound.id };
 }
 
+/** Speaker icon (main, audio) or eye icon (overlay, text) on a track, like Edits. */
+export function toggleTrack(doc: EditProject, kind: TrackKind): EditProject {
+  const flag = kind === 'main' || kind === 'audio' ? 'muted' : 'hidden';
+  return { ...doc, tracks: doc.tracks.map((track) => (track.kind === kind ? { ...track, [flag]: !track[flag] || undefined } : track)) };
+}
+/** The doc as the preview draws it: hidden tracks have no items. */
+export function visibleDoc(doc: EditProject): EditProject {
+  return doc.tracks.some((track) => track.hidden) ? { ...doc, tracks: doc.tracks.map((track) => (track.hidden ? { ...track, items: [] } : track)) } : doc;
+}
+
 /** The look of a clip or text, for Copy style / Paste style (like Edits). */
 export type ItemStyle = { kind: 'video' | 'text'; patch: Record<string, unknown> };
 const STYLE_KEYS = {
@@ -606,7 +616,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     shot_index: item.shotIndex!, trim_start_seconds: round(item.inPoint, 4), trim_end_seconds: round(item.outPoint, 4),
     ...(item.freeze ? { freeze: round(clamp(item.freeze, MIN_ITEM, MAX_FREEZE), 2) } : {}),
     ...(item.reverse && !item.freeze ? { reverse: true } : {}),
-    playback_rate: item.speed, volume: clamp(item.volume ?? 1, 0, 1),
+    playback_rate: item.speed, volume: getTrack(doc, 'main').muted ? 0 : clamp(item.volume ?? 1, 0, 1),
     filter_preset: item.filter?.presetId || 'original', brightness: clamp(item.brightness || 0, -0.5, 0.5),
     filter_intensity: round(clamp(item.filter?.intensity ?? 1, 0, 1), 2),
     transition_in: index ? transitionPayload(item.transitionIn) : null,
@@ -619,7 +629,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     ...((item.opacity ?? 1) < 1 ? { opacity: round(clamp(item.opacity ?? 1, 0, 1), 2) } : {}),
     ...(item.adjust && Object.values(item.adjust).some(Boolean) ? { adjust: item.adjust } : {}),
   }));
-  const text_items = (getTrack(doc, 'text').items as TextItem[])
+  const text_items = (getTrack(doc, 'text').hidden ? [] : getTrack(doc, 'text').items as TextItem[])
     .filter((item) => item.text.trim() && item.start < duration)
     .map((item) => ({
       kind: item.role === 'caption' ? 'caption' : 'title', text: item.text.trim().slice(0, 180),
@@ -631,7 +641,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
       animation: animationIn(item), animation_out: animationOut(item), effect: textEffect(item),
       ...((item.opacity ?? 1) < 1 ? { opacity: round(clamp(item.opacity ?? 1, 0, 1), 2) } : {}),
     }));
-  const audioTrack = getTrack(doc, 'audio').items as AudioItem[];
+  const audioTrack = getTrack(doc, 'audio').muted ? [] : getTrack(doc, 'audio').items as AudioItem[];
   const sound_effects = audioTrack.filter((item) => item.role === 'sfx' && item.start < duration)
     .map((item) => ({ role: 'sfx', sfx: item.src, start: round(item.start), volume: clamp(item.volume, 0, 1) }));
   const clip_sounds = audioTrack.filter((item) => item.role === 'clip' && item.shotIndex !== undefined && item.start < duration)

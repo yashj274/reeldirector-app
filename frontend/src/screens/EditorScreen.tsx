@@ -11,7 +11,7 @@ import { useFonts } from 'expo-font';
 
 import { api, sfxUrl } from '@/src/api';
 import {
-  addFreezeFrame, addItem, appendClip, copyStyle, extractAudio, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
+  addFreezeFrame, addItem, appendClip, copyStyle, extractAudio, toggleTrack, visibleDoc, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
@@ -163,7 +163,7 @@ export default function EditorScreen() {
       ...(item.reverse && !item.freeze && previewUri(item)
         ? { inPoint: Math.max(0, item.sourceDuration - item.outPoint), outPoint: Math.max(0, item.sourceDuration - item.inPoint) }
         : { inPoint: item.inPoint, outPoint: item.outPoint }),
-      speed: item.speed, volume: item.freeze ? 0 : item.volume ?? 1, start: item.start, duration: item.duration,
+      speed: item.speed, volume: item.freeze || (doc && getTrack(doc, 'main').muted) ? 0 : item.volume ?? 1, start: item.start, duration: item.duration,
       ...(item.freeze ? { freeze: true } : {}),
     };
     const clip: any = clipFor(item);
@@ -189,12 +189,13 @@ export default function EditorScreen() {
     const names = usedFonts.split(',').filter((id) => id && getFont(id).lazy).map((id) => expoFontFamily(id, 700));
     if (names.length) void loadLazyFonts(names).then((loaded) => { if (loaded) setLazyFonts((n) => n + 1); });
   }, [usedFonts]);
-  const audioTracks: TimelineAudio[] = useMemo(() => audioItems.flatMap((item) => {
+  const audioMuted = !!(doc && getTrack(doc, 'audio').muted);
+  const audioTracks: TimelineAudio[] = useMemo(() => (audioMuted ? [] : audioItems).flatMap((item) => {
     const url = item.role === 'music' ? project?.soundtrack?.signed_url : item.role === 'voiceover' ? project?.voiceover?.signed_url
       : item.role === 'sfx' ? sfxUrl(item.src)
       : item.role === 'clip' ? (project?.clips || []).find((clip: any) => clip.video_storage_path === item.src)?.video_url || null : null;
     return url ? [{ item, url }] : [];
-  }), [audioItems, project?.soundtrack?.signed_url, project?.voiceover?.signed_url, project?.clips]);
+  }), [audioItems, project?.soundtrack?.signed_url, project?.voiceover?.signed_url, project?.clips, audioMuted]);
   const timelineAudio = useTimelineAudio(audioTracks, duration, playback.playing && !playback.waiting, playback.jumps, playback.getTime);
   const togglePlay = useCallback(() => { timelineAudio.unlock(); playback.toggle(); }, [playback, timelineAudio]);
   const playRange = useCallback((from: number, to: number) => { timelineAudio.unlock(); playback.playRange(Math.max(0, from), Math.min(duration, to)); }, [duration, playback, timelineAudio]);
@@ -817,7 +818,7 @@ export default function EditorScreen() {
         }}>
           {doc && stageSize.height > 0 ? (
             <PreviewStage
-              doc={doc} width={stageSize.width} height={stageSize.height} player={playback.player} attachStage={playback.attachStage} activeItem={activeItem}
+              doc={visibleDoc(doc)} width={stageSize.width} height={stageSize.height} player={playback.player} attachStage={playback.attachStage} activeItem={activeItem}
               clipFor={clipFor} time={playback.time} position={playback.position} playing={playback.playing} waiting={playback.waiting}
               fontsLoaded={fontsLoaded} selectedId={selectedId}
               onSelect={(itemId) => { select(itemId); setTool('editText'); }}
@@ -860,7 +861,7 @@ export default function EditorScreen() {
                   onEditStart={onEditStart} onTrim={onTrim} onTrimEnd={() => { trimBase.current = null; }}
                   onReorder={(itemId, index) => { checkpoint(); commit(moveMainItem(doc, itemId, index), false); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); }}
                   onMoveItem={(itemId, start) => commit(moveTimedItem(doc, itemId, start), false)}
-                  onLaneTap={onLaneTap} onAddClip={() => openTool('addClip')}
+                  onLaneTap={onLaneTap} onAddClip={() => openTool('addClip')} onToggleTrack={(kind) => edit(toggleTrack(doc, kind))}
                   onJoint={(itemId) => { select(null); setJointId(itemId); openTool('transition'); }} activeJoint={tool === 'transition' ? jointId : null}
                   thumbnailFor={(item) => clipFor(item)?.frame_url}
                 />

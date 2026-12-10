@@ -33,7 +33,8 @@ export interface EditMeta {
 export interface Track {
   id: string;
   kind: TrackKind;
-  muted?: boolean;
+  muted?: boolean; // main / audio: silent in the preview and the export (speaker icon)
+  hidden?: boolean; // overlay / text: not shown in the preview or the export (eye icon)
   items: TrackItem[];
 }
 
