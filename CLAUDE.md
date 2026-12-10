@@ -206,7 +206,8 @@ Reverse in PR #91 (`VideoItem.reverse`; preview copy key `_r1`; `render_preview.
 Extract audio in PR #92 (AudioItem role `clip` + `shotIndex`; export mixes it from the source clip via `sfx_items` with in_point/duration/fades).
 Track mute/hide icons in PR #93 (`Track.muted` / `Track.hidden`, `editDoc.toggleTrack/visibleDoc`; server skips a hidden overlay track).
 Effects batch 3 in PR #94 (18 data-only effects → 57).
-**Resume point:** more fonts (last ⬜ in docs/EDITS_PARITY.md), then native Skia preview (gap 1).
+10 more fonts in PR #95 (43 total); fixed 5 fonts that exported as Inter (`render_text.FONTS` family must be the file's name ID 1; `FontResolutionTests`).
+**Resume point:** docs/EDITS_PARITY.md has no ⬜ left. Next: native Skia preview (gap 1), native camera (gap 2), Android build (gap 3).
 
 ## Owner's Mac setup
 

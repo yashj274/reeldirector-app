@@ -96,7 +96,9 @@ Retro · Playful · Elegant; ✅ 12 one-tap Styles (font + colour + finish: Head
 pop, Minimal, Boxed, Classic, Bubble, Script, Loud, Magazine, Note); colours, outline/shadow/box,
 align, animations, captions. ✅ Titles (PR #75): 8 title + subtitle layouts (Big & small, Classic,
 Location, Script, Headline, Magazine, Retro, Neon). ✅ Export uses each text's exact size and colour.
-✅ Size slider 2–16% (PR #76). ⬜ Even more fonts.
+✅ Size slider 2–16% (PR #76). ✅ 10 more fonts (PR #95 → 43): Instrument Serif, Bodoni Moda, Great Vibes, Space Mono,
+Press Start 2P, Barlow Condensed, Bowlby One, Kanit, Sora, Kaushan Script. The same PR fixed exports drawing Manrope,
+Bricolage, Syne, Baloo and Poppins with Inter (libass needs the file's own family name; a test now checks every font).
 
 ## 7. Questions for the owner
 1. Links, Doodles, Captions (auto captions were "not wanted yet"), Text to speech: which do you want, and when?
