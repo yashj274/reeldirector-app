@@ -194,6 +194,7 @@ class SegmentIn(BaseModel):
     fade_in: float = 0.0   # clip effect: seconds fading up from black at the start
     fade_out: float = 0.0  # clip effect: seconds fading to black at the end
     effect: Optional[Dict[str, Any]] = None  # clip effect {id, duration}: blur / flash / B&W / spin
+    freeze: float = 0.0  # freeze frame: hold the frame at trim_start_seconds this many seconds (silent)
 
 
 class TextItemIn(BaseModel):
@@ -849,13 +850,20 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
                           motion: Optional[List[Dict[str, Any]]] = None, smooth_slow_motion: bool = False,
                           opacity: float = 1.0, adjust: Optional[Dict[str, Any]] = None,
                           fade_in: float = 0.0, fade_out: float = 0.0,
-                          effect: Optional[Dict[str, Any]] = None) -> None:
-    """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams."""
+                          effect: Optional[Dict[str, Any]] = None, freeze: bool = False) -> None:
+    """Transcode mixed phone/AI sources into matching MP4 video and AAC audio streams.
+
+    freeze: the piece is a still of the frame at trim_start_seconds, held until trim_end_seconds, silent.
+    """
     ffmpeg = _ffmpeg_executable()
     probe = subprocess.run(
         [ffmpeg, "-i", str(input_file)], check=False, capture_output=True, text=True, timeout=45,
     )
-    has_audio = "Audio:" in probe.stderr
+    has_audio = "Audio:" in probe.stderr and not freeze
+    hold = (trim_end_seconds - trim_start_seconds) if freeze and trim_end_seconds is not None else 0.0
+    if freeze:
+        stabilization, smooth_slow_motion, playback_rate = None, False, 1.0
+        trim_end_seconds = trim_start_seconds + 0.5  # read just enough of the source for its first frame
     command = [ffmpeg, "-y", "-filter_threads", "1", "-filter_complex_threads", "1"]
     if trim_start_seconds > 0:
         command.extend(["-ss", f"{trim_start_seconds:.3f}"])
@@ -872,6 +880,9 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         framing = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
     rate = max(0.5, min(2.0, float(playback_rate or 1)))
     video_filter = f"{framing},setpts=(PTS-STARTPTS)/{rate:.3f},setsar=1,fps={fps},format=yuv420p"
+    if freeze:
+        video_filter = f"trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={hold:.3f}," + video_filter
+        trim_end_seconds = trim_start_seconds + hold  # from here on: the piece is `hold` seconds long
     if smooth_slow_motion and rate < 1:
         # Smooth slow motion: build the missing frames from the motion between real ones,
         # instead of showing each frame twice.
@@ -4183,6 +4194,13 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
             start, end = float(segment.trim_start_seconds), float(segment.trim_end_seconds)
             rate, volume = float(segment.playback_rate), float(segment.volume)
             brightness = float(segment.brightness)
+            freeze = float(segment.freeze or 0)
+            if not math.isfinite(freeze) or freeze < 0 or freeze > 10.01:
+                raise HTTPException(400, f"{label} has an invalid freeze length.")
+            if freeze:
+                # The still is the frame at `start`; from here on it is a `freeze`-second piece at 1x.
+                freeze = max(0.2, freeze)
+                end, rate, volume = start + freeze, 1.0, 0.0
             if not all(math.isfinite(value) for value in (start, end, rate, volume, brightness)):
                 raise HTTPException(400, f"{label} has an invalid number.")
             if start < 0:
@@ -4190,7 +4208,9 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
             if end <= start + 0.1:
                 raise HTTPException(400, f"{label} needs at least 0.1 seconds between its in and out points.")
             source_duration = max(0.0, float(clip.get("duration_seconds") or 0))
-            if source_duration and end > source_duration + 0.5:
+            if freeze and source_duration and start > source_duration + 0.5:
+                raise HTTPException(400, f"{label} freezes a frame beyond the saved clip.")
+            if not freeze and source_duration and end > source_duration + 0.5:
                 raise HTTPException(400, f"{label} ends beyond the saved clip duration.")
             if rate not in {0.5, 0.75, 1.0, 1.25, 1.5, 2.0}:
                 raise HTTPException(400, f"{label} has an unsupported playback speed.")
@@ -4220,6 +4240,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                             **({"wheels": segment.adjust["wheels"]} if isinstance(segment.adjust.get("wheels"), dict) else {}),
                             **({"curves": segment.adjust["curves"]} if isinstance(segment.adjust.get("curves"), dict) else {})}
                            if isinstance(segment.adjust, dict) else None),
+                **({"freeze": freeze} if freeze else {}),
                 "fade_in": max(0.0, min(2.0, float(segment.fade_in))) if math.isfinite(float(segment.fade_in)) else 0.0,
                 "fade_out": max(0.0, min(2.0, float(segment.fade_out))) if math.isfinite(float(segment.fade_out)) else 0.0,
                 "effect": render_effects.clean(segment.effect),
@@ -4413,7 +4434,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                                and not voiceover_path and not broll_items(doc) and not sfx_plan and not body.clean_voice)
 
     validate_broll(doc, expected_prefix)
-    if body.render_provider == "creatomate":
+    if body.render_provider == "creatomate" and not any(plan.get("freeze") for plan in segment_plan):  # freeze frames: FFmpeg only
         return await start_creatomate_render(
             pid, doc, clips, body, user["id"], expected_prefix, width, height,
             requested_style, soundtrack_path, soundtrack, normalized_edits,
@@ -4493,6 +4514,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     motion=plan.get("motion"), smooth_slow_motion=bool(plan.get("smooth_slow_motion")),
                     opacity=plan.get("opacity", 1.0), adjust=plan.get("adjust"),
                     fade_in=plan.get("fade_in", 0.0), fade_out=plan.get("fade_out", 0.0), effect=plan.get("effect"),
+                    freeze=bool(plan.get("freeze")),
                 )
                 if not local_clip.stat().st_size:
                     raise RuntimeError("A saved video clip could not be normalized")

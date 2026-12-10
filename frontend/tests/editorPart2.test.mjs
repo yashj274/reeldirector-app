@@ -8,7 +8,7 @@ import { effectMetrics, textEffect } from '../src/editor/textEffects.ts';
 import { adjustCss, curveAt, curveValues, presetCss, scaleCss } from '../src/editor/looks.ts';
 import { beatMarks, fadeSpans, gainAt } from '../src/editor/audioMix.ts';
 import { etaLabel, formatRemaining, initialEstimate, nextEta, rawRemainingSeconds } from '../src/editor/exportEstimate.ts';
-import { copyStyle, docDuration, overlapBefore, pasteStyle, reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
+import { addFreezeFrame, copyStyle, docDuration, overlapBefore, pasteStyle, reflowMain, setAllTransitions, setTransition, toExportPayload } from '../src/editor/editDoc.ts';
 
 const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-6, `${message}: ${actual} ≠ ${expected}`);
 
@@ -330,4 +330,20 @@ test('copy / paste style moves the look between clips (or texts), and text opaci
   assert.equal(pasteStyle(doc, 't', style), null, 'a clip style does not paste onto text');
   const payload = toExportPayload(doc, { clips: [] }, { white: '#FFFFFF' });
   assert.equal(payload.text_items[0].opacity, 0.5);
+});
+
+test('freeze frame: splits at the playhead, holds 2 s, and exports as a freeze segment', async () => {
+  const { trimPatch, splitItem } = await import('../src/editor/editDoc.ts');
+  const clip = { id: 'a', type: 'video', src: 'a', shotIndex: 0, inPoint: 1, outPoint: 5, speed: 1, volume: 1, sourceDuration: 6 };
+  const doc = { version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [{ id: 'main', kind: 'main', items: reflowMain([clip]) }] };
+  const { doc: next, id } = addFreezeFrame(doc, 'a', 1.5);
+  const main = next.tracks[0].items;
+  assert.equal(main.length, 3);
+  assert.equal(main[1].id, id);
+  assert.deepEqual([main[0].outPoint, main[1].inPoint, main[1].freeze, main[1].duration, main[1].volume, main[2].inPoint], [2.5, 2.5, 2, 2, 0, 2.5]);
+  assert.equal(docDuration(next), 6, 'the reel gets 2 s longer');
+  assert.equal(splitItem(next, id, main[1].start + 1), null, 'a still is not split');
+  assert.deepEqual(trimPatch(main[1], 'end', 1.5), { freeze: 3.5 });
+  const payload = toExportPayload(next, { clips: [] }, {});
+  assert.equal(payload.segments[1].freeze, 2);
 });

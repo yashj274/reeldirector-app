@@ -11,7 +11,7 @@ import { useFonts } from 'expo-font';
 
 import { api, sfxUrl } from '@/src/api';
 import {
-  addItem, appendClip, copyStyle, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
+  addFreezeFrame, addItem, appendClip, copyStyle, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
@@ -157,7 +157,8 @@ export default function EditorScreen() {
   const playItems: WebPlayItem[] = useMemo(() => main.map((item, index): WebPlayItem => {
     const base: PlayItem = {
       id: item.id, uri: previewUri(item) || clipFor(item)?.video_url || null, inPoint: item.inPoint, outPoint: item.outPoint,
-      speed: item.speed, volume: item.volume ?? 1, start: item.start, duration: item.duration,
+      speed: item.speed, volume: item.freeze ? 0 : item.volume ?? 1, start: item.start, duration: item.duration,
+      ...(item.freeze ? { freeze: true } : {}),
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
@@ -361,6 +362,12 @@ export default function EditorScreen() {
       const result = duplicateItem(doc, selected.id);
       edit(result.doc);
       setSelectedId(result.id);
+    } else if (action === 'freeze') {
+      const result = addFreezeFrame(doc, selected.id, playback.getTime());
+      if (!result) { setNotice('This is already a freeze frame; drag its edges to make it longer or shorter.'); return; }
+      edit(result.doc);
+      setSelectedId(result.id);
+      setNotice('Freeze frame added: the frame under the playhead holds for 2 s. Drag its edges to change the length.');
     } else if (action === 'copyStyle') {
       setCopiedStyle(copyStyle(selected));
       setNotice(selected.type === 'text' ? 'Text style copied. Select another text and tap Paste style.' : 'Clip style copied (filter, adjust, effect, opacity). Select another clip and tap Paste style.');

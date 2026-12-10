@@ -92,6 +92,7 @@ function withItems(doc: EditProject, kind: TrackKind, items: TrackItem[]): EditP
  */
 export function reflowMain(items: VideoItem[]): VideoItem[] {
   const durations = items.map((item) => {
+    if (item.freeze) return round(clamp(item.freeze, MIN_ITEM, MAX_FREEZE));
     const speed = SPEEDS.includes(item.speed as any) ? item.speed : 1;
     return round(Math.max(0.05, (item.outPoint - item.inPoint) / speed));
   });
@@ -143,6 +144,33 @@ export function removeEmptyText(doc: EditProject, keepId: string | null = null):
 }
 
 /** Copy an item. A clip copy goes right after the original; other items are placed just after it in time. */
+export const MAX_FREEZE = 10;
+export const FREEZE_SECONDS = 2;
+
+/**
+ * Freeze frame (like Edits): hold the frame under the playhead for 2 s. The clip is split
+ * at the playhead and the still goes between the halves (at an edge: before or after it).
+ */
+export function addFreezeFrame(doc: EditProject, id: string, time: number): { doc: EditProject; id: string } | null {
+  const found = findItem(doc, id);
+  if (!found || found.item.type !== 'video' || found.item.freeze) return null;
+  const item = found.item;
+  const local = clamp(time - item.start, 0, item.duration);
+  const frameAt = round(clamp(item.inPoint + local * item.speed, item.inPoint, Math.max(item.inPoint, item.outPoint - 0.05)), 4);
+  const still: VideoItem = {
+    ...item, id: newId('video'), inPoint: frameAt, outPoint: round(frameAt + 0.1, 4), speed: 1, volume: 0, freeze: FREEZE_SECONDS,
+    motion: undefined, effect: undefined, transitionIn: undefined, smoothSlowMo: undefined,
+  } as VideoItem;
+  for (const key of ['motion', 'effect', 'transitionIn', 'smoothSlowMo'] as const) delete (still as any)[key];
+  const split = splitItem(doc, id, time);
+  let items = mainItems(split ? split.doc : doc);
+  const anchor = split ? split.id : id;
+  const index = items.findIndex((value) => value.id === anchor);
+  const before = split ? true : local < item.duration / 2;
+  items = [...items.slice(0, before ? index : index + 1), still, ...items.slice(before ? index : index + 1)];
+  return { doc: setMain(split ? split.doc : doc, items), id: still.id };
+}
+
 /** The look of a clip or text, for Copy style / Paste style (like Edits). */
 export type ItemStyle = { kind: 'video' | 'text'; patch: Record<string, unknown> };
 const STYLE_KEYS = {
@@ -187,6 +215,7 @@ export function splitItem(doc: EditProject, id: string, time: number): { doc: Ed
   const { item, track } = found;
   const local = time - item.start;
   if (local < MIN_ITEM - 1e-6 || item.duration - local < MIN_ITEM - 1e-6) return null;
+  if (item.type === 'video' && item.freeze) return null; // a still: change its length instead
   const secondId = newId(item.type);
   let first: TrackItem;
   let second: TrackItem;
@@ -229,6 +258,10 @@ export function setVolume(doc: EditProject, id: string, volume: number) {
  * starting from `base` (the item as it was when the drag began).
  */
 export function trimPatch(base: TrackItem, edge: 'start' | 'end', delta: number, sourceDurationLimit?: number): Partial<TrackItem> {
+  if (base.type === 'video' && base.freeze) {
+    // A freeze frame: dragging either edge changes how long it holds.
+    return { freeze: round(clamp(base.freeze + (edge === 'end' ? delta : -delta), MIN_ITEM, MAX_FREEZE)) } as Partial<VideoItem>;
+  }
   if (base.type === 'video') {
     const sourceEnd = Math.max(base.outPoint, sourceDurationLimit || base.sourceDuration || base.outPoint);
     const minSource = MIN_ITEM * base.speed;
@@ -542,6 +575,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
   const duration = docDuration(doc);
   const segments = mainItems(doc).filter((item) => item.shotIndex !== undefined).map((item, index) => ({
     shot_index: item.shotIndex!, trim_start_seconds: round(item.inPoint, 4), trim_end_seconds: round(item.outPoint, 4),
+    ...(item.freeze ? { freeze: round(clamp(item.freeze, MIN_ITEM, MAX_FREEZE), 2) } : {}),
     playback_rate: item.speed, volume: clamp(item.volume ?? 1, 0, 1),
     filter_preset: item.filter?.presetId || 'original', brightness: clamp(item.brightness || 0, -0.5, 0.5),
     filter_intensity: round(clamp(item.filter?.intensity ?? 1, 0, 1), 2),

@@ -23,7 +23,9 @@ Edits (text layer selected): ‹ back · Split · Edit · Text to speech · Copy
 | Opacity for text | ✅ PR #88 (preview + export: letters, box, outline and shadow fade together) |
 | Copy / paste style between clips | ✅ PR #88 (clips: filter, adjust, effect, opacity; texts: font, size, colour, style, animations, opacity) |
 | Text to speech | ✖ not wanted (owner, 10 Dec) |
-| Adjust, Effects, Crop, Reverse, Freeze frame, Extract audio | ⬜ (see 4, 5) |
+| Adjust, Effects | ✅ |
+| Freeze frame | ✅ PR #89 (holds the frame under the playhead 2 s, silent; drag edges for length; FFmpeg export) |
+| Crop, Reverse, Extract audio | ⬜ |
 
 ## 3. Transitions panel
 Bottom sheet: "Apply to all transitions" radio, ✓; 3-column grid of animated previews; duration

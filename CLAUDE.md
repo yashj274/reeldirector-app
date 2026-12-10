@@ -200,7 +200,8 @@ Edits-style header in PR #86 (✕ · title · resolution chip → Format · whit
 Owner decisions (10 Dec): keep our theme colours (no Edits yellow); no Links, Doodles or Text to speech.
 3-column transitions grid + Datamosh and Morph (pro, parity-tested) in PR #87 (52 transitions).
 Text opacity + Copy style / Paste style in PR #88 (`editDoc.copyStyle/pasteStyle`, `render_text.fade_alpha`).
-**Resume point:** Reverse, Freeze frame, Crop, Extract audio; then track hide/mute icons.
+Freeze frame in PR #89 (`VideoItem.freeze` seconds; `editDoc.addFreezeFrame`; segment `freeze` → `_normalize_video_clip(freeze=True)`; Creatomate falls back to FFmpeg).
+**Resume point:** Crop, Reverse, Extract audio; then track hide/mute icons.
 
 ## Owner's Mac setup
 
