@@ -781,6 +781,7 @@ async function saveAudioTrack(
   projectId: string,
   track: 'soundtrack' | 'voiceover',
   file: { uri: string; name: string; mimeType?: string; file?: Blob },
+  extra: Record<string, unknown> = {},
 ) {
   const user = await currentUser();
   const project = await readProject(projectId);
@@ -795,7 +796,7 @@ async function saveAudioTrack(
   });
   if (error) { logBeta('upload', 'failed'); throw error; }
   const oldPath = project[track]?.storage_path;
-  const audioTrack = { storage_path: storagePath, title: file.name, content_type: file.mimeType || 'audio/mpeg' };
+  const audioTrack = { storage_path: storagePath, title: file.name, content_type: file.mimeType || 'audio/mpeg', ...extra };
   try {
     await updateProjectData({ ...project, [track]: audioTrack, updated_at: new Date().toISOString() });
   } catch (updateError) {
@@ -824,7 +825,50 @@ export const PENDING_CLIP_QUALITY = {
   reason: 'Your clip is saved. Rating it now.',
 };
 
+/** A track in the music library (built-in, or added by the admin). */
+export type LibraryTrack = {
+  id: string; title: string; mood: string; bpm: number; duration: number;
+  source: 'builtin' | 'custom'; license: string; credit: string; url: string;
+};
+
+/** A library track's play link: built-in tracks come from our server, added ones are signed links. */
+export function libraryTrackUrl(track: LibraryTrack) {
+  return track.url.startsWith('/') ? `${BASE}${track.url}` : track.url;
+}
+
 export const api = {
+  musicLibrary: async (): Promise<{ moods: string[]; tracks: LibraryTrack[] }> => request('/music/library'),
+  /** Use a library track as the project's music: a copy goes into the project, like an imported file. */
+  useLibraryTrack: async (project_id: string, track: LibraryTrack) => {
+    const url = libraryTrackUrl(track);
+    const name = `${track.title}.m4a`;
+    const extra = { library: { id: track.id, source: track.source, license: track.license, credit: track.credit, bpm: track.bpm } };
+    if (Platform.OS === 'web') {
+      const blob = await fetch(url).then((response) => {
+        if (!response.ok) throw new Error('Could not download that track. Check your connection and try again.');
+        return response.blob();
+      });
+      return saveAudioTrack(project_id, 'soundtrack', { uri: url, name, mimeType: 'audio/mp4', file: blob }, extra);
+    }
+    const { File, Paths } = await import('expo-file-system');
+    const local = await File.downloadFileAsync(url, Paths.cache, { idempotent: true });
+    return saveAudioTrack(project_id, 'soundtrack', { uri: local.uri, name, mimeType: 'audio/mp4' }, extra);
+  },
+  adminAddMusic: async (file: { uri: string; name: string; mimeType?: string; file?: Blob },
+    details: { title: string; mood: string; license: string; credit: string; bpm: number }) => {
+    const user = await currentUser();
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80) || 'track.mp3';
+    const storagePath = `${user.id}/music-uploads/${Date.now()}-${safeName}`;
+    const { File } = await import('expo-file-system');
+    const bytes = file.file ? await file.file.arrayBuffer() : await new File(file.uri).arrayBuffer();
+    const { error } = await getSupabase().storage.from('project-media').upload(storagePath, bytes, {
+      contentType: file.mimeType || 'audio/mpeg', upsert: false,
+    });
+    if (error) throw error;
+    return request('/admin/music', { method: 'POST', body: JSON.stringify({ storage_path: storagePath, ...details }) });
+  },
+  adminRemoveMusic: async (trackId: string) => request(`/admin/music/${encodeURIComponent(trackId)}`, { method: 'DELETE' }),
+
   warmBackend,
   adminAccess: async () => request('/auth/me'),
   adminOverview: async () => request('/admin/overview'),

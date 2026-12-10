@@ -3,6 +3,7 @@ import asyncio
 import array
 import os
 import json
+import secrets
 import logging
 import math
 import random
@@ -26,6 +27,7 @@ import render_jobs
 import render_text
 import render_filters
 import render_motion
+import music_library
 import render_preview
 import render_stabilize
 import render_transitions
@@ -2337,7 +2339,7 @@ UI_TRANSLATION_SOURCE = {
     "delete_project_confirm": "Delete “{title}”? Its clips, soundtrack, and exports will also be deleted.",
     "delete_project_action": "Delete",
     "delete_project_failed": "Could not delete this project. Please try again.",
-    "reel_ready": "Your reel is ready", "edit_this_video": "Edit this video",
+    "reel_ready": "Your reel is ready", "edit_this_video": "Edit this video", "music_library": "Music library",
     "edit_again_editor": "Reel editor", "edit_again_editor_hint": "Trim, transitions, text, music, effects",
     "edit_again_storyboard": "Storyboard", "edit_again_storyboard_hint": "Change or reshoot the shots",
     "edit_video_features": "Trim clips · filters · text & fonts · sound", "duration_label": "Duration",
@@ -3394,6 +3396,112 @@ async def clip_quality(body: ClipQualityIn, user=Depends(ai_rate_limit("clip_qua
                 "reason": "Clip saved. Review this frame manually; automatic review is unavailable."}
 
     return data
+
+
+class MusicTrackIn(BaseModel):
+    storage_path: str  # where the admin uploaded the file (their own folder)
+    title: str
+    mood: str
+    license: str  # e.g. "CC0", "CC BY 4.0 (credit: ...)", "Pixabay Content License"
+    credit: str = ""
+    bpm: float = 0.0
+
+
+_custom_music_cache: Dict[str, Any] = {"at": 0.0, "tracks": []}
+
+
+async def _custom_music(fresh: bool = False) -> List[Dict[str, Any]]:
+    if not fresh and time.time() - _custom_music_cache["at"] < 60:
+        return _custom_music_cache["tracks"]
+    try:
+        raw = json.loads((await download_media(music_library.CUSTOM_CATALOG)).decode("utf-8"))
+        tracks = [entry for entry in (music_library.clean_custom(item) for item in raw if isinstance(item, dict)) if entry]
+    except Exception:
+        tracks = []  # no catalog yet
+    _custom_music_cache.update(at=time.time(), tracks=tracks)
+    return tracks
+
+
+async def _save_custom_music(tracks: List[Dict[str, Any]]) -> None:
+    body = json.dumps(tracks, indent=1).encode("utf-8")
+    await get_supabase().storage.from_("project-media").upload(
+        music_library.CUSTOM_CATALOG, body, {"content-type": "application/json", "upsert": "true"})
+    _custom_music_cache.update(at=time.time(), tracks=tracks)
+
+
+@api.get("/music/library")
+async def music_library_list(user=Depends(current_user)):
+    """The music library: built-in tracks plus the ones the admin added, with play links."""
+    tracks = [{**track, "url": f"/api/music/file/{track['id']}"} for track in music_library.builtin_tracks()]
+    for track in await _custom_music():
+        try:
+            url = await signed_media_url(track["storage_path"], 6 * 3600)
+        except Exception:
+            continue
+        tracks.append({**{k: v for k, v in track.items() if k != "storage_path"}, "url": url})
+    return {"moods": music_library.MOODS, "tracks": tracks}
+
+
+@api.get("/music/file/{name}")
+async def music_file(name: str):
+    """A built-in library track (public, cached): composed by make_music.py."""
+    path = music_library.builtin_file(name)
+    if not path:
+        raise HTTPException(404, "Unknown track")
+    return FileResponse(path, media_type="audio/mp4", headers={"Cache-Control": "public, max-age=604800"})
+
+
+@api.post("/admin/music")
+async def admin_add_music(body: MusicTrackIn, admin=Depends(require_admin)):
+    """Add a track the admin uploaded to their own folder: moved into music-library/, listed in the catalog."""
+    if not body.storage_path.startswith(f"{admin['id']}/") or ".." in body.storage_path:
+        raise HTTPException(400, "Upload the track to your own folder first.")
+    if body.mood not in music_library.MOODS:
+        raise HTTPException(400, "Choose one of the library moods.")
+    if not body.title.strip() or not body.license.strip():
+        raise HTTPException(400, "Give the track a title and say where its licence comes from.")
+    data = await download_media(body.storage_path)
+    if len(data) > 25 * 1024 ** 2:
+        raise HTTPException(400, "Keep library tracks under 25 MB.")
+    suffix = (Path(body.storage_path).suffix.lower() or ".mp3")[:6]
+    track_id = f"custom-{int(time.time())}-{secrets.token_hex(3)}"
+    target = f"{music_library.CUSTOM_PREFIX}{track_id}{suffix}"
+    # Length: probe the file.
+    with tempfile.TemporaryDirectory(prefix="music-") as folder:
+        local = Path(folder) / f"track{suffix}"
+        local.write_bytes(data)
+        probe = subprocess.run([_ffmpeg_executable(), "-hide_banner", "-i", str(local)], capture_output=True, text=True, timeout=30).stderr
+    found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", probe)
+    if not found or "Audio:" not in probe:
+        raise HTTPException(400, "That file is not an audio track.")
+    duration = int(found.group(1)) * 3600 + int(found.group(2)) * 60 + float(found.group(3))
+    await get_supabase().storage.from_("project-media").upload(
+        target, data, {"content-type": "audio/mp4" if suffix in (".m4a", ".mp4") else "audio/mpeg", "upsert": "false"})
+    entry = music_library.clean_custom({"id": track_id, "title": body.title.strip(), "mood": body.mood, "bpm": body.bpm,
+                                        "duration": duration, "storage_path": target, "license": body.license.strip(),
+                                        "credit": body.credit.strip(), "added_at": int(time.time())})
+    tracks = await _custom_music(fresh=True)
+    await _save_custom_music(tracks + [entry])
+    try:
+        await get_supabase().storage.from_("project-media").remove([body.storage_path])
+    except Exception:
+        pass
+    return {"track": {k: v for k, v in entry.items() if k != "storage_path"}}
+
+
+@api.delete("/admin/music/{track_id}")
+async def admin_remove_music(track_id: str, admin=Depends(require_admin)):
+    tracks = await _custom_music(fresh=True)
+    keep = [track for track in tracks if track["id"] != track_id]
+    if len(keep) == len(tracks):
+        raise HTTPException(404, "That track is not in the library (built-in tracks cannot be removed).")
+    await _save_custom_music(keep)
+    gone = next(track for track in tracks if track["id"] == track_id)
+    try:
+        await get_supabase().storage.from_("project-media").remove([gone["storage_path"]])
+    except Exception:
+        pass
+    return {"removed": track_id}
 
 
 @api.get("/sfx/{name}")

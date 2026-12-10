@@ -9,7 +9,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 import { useFonts } from 'expo-font';
 
-import { api, sfxUrl } from '@/src/api';
+import { api, sfxUrl, type LibraryTrack } from '@/src/api';
 import {
   addFreezeFrame, addItem, appendClip, copyStyle, extractAudio, toggleTrack, visibleDoc, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, introSeconds, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
@@ -444,6 +444,19 @@ export default function EditorScreen() {
     setNotice('Music added to the timeline');
   });
 
+  const [libraryBusy, setLibraryBusy] = useState<string | null>(null);
+  const addLibraryTrack = (track: LibraryTrack) => run('music', async () => {
+    if (!id) return;
+    setLibraryBusy(track.id);
+    try {
+      await api.useLibraryTrack(id, track);
+      await editor.refreshProject();
+      setNotice(`"${track.title}" is on the timeline. Drag it to move or trim it.`);
+    } finally {
+      setLibraryBusy(null);
+    }
+  });
+
   const chooseVoiceover = () => run('voice', async () => {
     if (!id) return;
     const file = await pickFile('audio/*', 25);
@@ -752,6 +765,8 @@ export default function EditorScreen() {
           ) : (
         <AudioTool music={music} reelDuration={duration} busy={busy === 'music'} beatSyncing={busy === 'beats'} bpm={bpm}
           onChoose={() => void chooseMusic()} onBeatSync={() => void beatSync()} onStart={checkpoint}
+          onUseLibrary={(track) => void addLibraryTrack(track)} usingLibraryId={libraryBusy} onPreviewStart={() => playback.pause()}
+          libraryId={project?.soundtrack?.library?.id ?? null}
           onChange={(patch, history = true) => music && commit(updateItem(doc, music.id, patch), history)}
           findingBeats={busy === 'findBeats'} onFindBeats={() => void run('findBeats', async () => { await findBeats(true); })} />
           )}
