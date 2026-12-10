@@ -46,6 +46,7 @@ export default function FinalPlayer() {
   const [actionError, setActionError] = useState('');
   const [fs, setFs] = useState(false);
   const [showFormats, setShowFormats] = useState(false);
+  const [showEditAgain, setShowEditAgain] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -252,7 +253,7 @@ export default function FinalPlayer() {
             <SecActionRow title={t('change_regenerate')}>
               <SecAction icon="musical-notes-outline" label={t('change_music')} onPress={() => router.push({ pathname: '/project/[id]/music', params: { id: id!, current: exp.music?.id || '' } })} testID="final-change-music" />
               <SecAction icon="color-palette-outline" label={t('change_style')} onPress={() => cycleStyle(exp.editing_style, rebuild)} testID="final-change-style" />
-              <SecAction icon="brush-outline" label={t('edit_again')} onPress={() => router.push({ pathname: '/project/[id]/edit-storyboard', params: { id: id! } })} testID="final-edit-again" />
+              <SecAction icon="brush-outline" label={t('edit_again')} onPress={() => setShowEditAgain(true)} testID="final-edit-again" />
               <SecAction icon="apps-outline" label={t('more_formats')} onPress={() => setShowFormats(true)} testID="final-more-formats" />
             </SecActionRow>
           </View>
@@ -275,6 +276,30 @@ export default function FinalPlayer() {
               <Ionicons name="close" size={26} color={theme.color.white} />
             </Pressable>
           </SafeAreaView>
+        </View>
+      </Modal>
+
+      <Modal visible={showEditAgain} transparent animationType="slide" onRequestClose={() => setShowEditAgain(false)}>
+        <View style={styles.sheetRoot}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowEditAgain(false)} accessibilityLabel={t('cancel')} />
+          <View style={styles.sheet}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>{t('edit_again')}</Text>
+            {([
+              ['film-outline', 'edit_again_editor', 'edit_again_editor_hint', '/project/[id]/export', 'final-edit-again-editor'],
+              ['list-outline', 'edit_again_storyboard', 'edit_again_storyboard_hint', '/project/[id]/edit-storyboard', 'final-edit-again-storyboard'],
+            ] as const).map(([icon, label, hint, pathname, testID]) => (
+              <Pressable key={testID} style={styles.sheetRow} testID={testID} accessibilityRole="button"
+                onPress={() => { setShowEditAgain(false); router.push({ pathname, params: { id: id! } }); }}>
+                <Ionicons name={icon} size={20} color={theme.color.brand} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.sheetLabel, { flex: 0 }]}>{t(label)}</Text>
+                  <Text style={styles.metaLine}>{t(hint)}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={theme.color.onSurface3} />
+              </Pressable>
+            ))}
+          </View>
         </View>
       </Modal>
 

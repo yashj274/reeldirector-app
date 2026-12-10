@@ -2338,6 +2338,8 @@ UI_TRANSLATION_SOURCE = {
     "delete_project_action": "Delete",
     "delete_project_failed": "Could not delete this project. Please try again.",
     "reel_ready": "Your reel is ready", "edit_this_video": "Edit this video",
+    "edit_again_editor": "Reel editor", "edit_again_editor_hint": "Trim, transitions, text, music, effects",
+    "edit_again_storyboard": "Storyboard", "edit_again_storyboard_hint": "Change or reshoot the shots",
     "edit_video_features": "Trim clips · filters · text & fonts · sound", "duration_label": "Duration",
     "aspect_label": "Aspect", "size_label": "Size", "style_label": "Style", "music_label": "Music",
     "captions_label": "Captions", "render_label": "Render", "none": "None", "on": "On", "off": "Off",
