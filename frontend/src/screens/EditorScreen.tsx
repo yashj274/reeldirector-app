@@ -764,7 +764,8 @@ export default function EditorScreen() {
           title={project?.title || 'Edit your reel'} saveState={editor.saveState} onBack={goBack}
           onExport={() => { playback.pause(); select(null); openTool('export'); }} exporting={busy === 'export'}
           onFormat={() => { playback.pause(); select(null); openTool('format'); }}
-          exportLabel={busy === 'export' ? `${Math.round(exportProgress?.percent ?? 0)}%` : 'Export'}
+          exportLabel={busy === 'export' ? `${Math.round(exportProgress?.percent ?? 0)}%` : 'Next'}
+          resolution={doc?.resolution}
         />
       </SafeAreaView>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
