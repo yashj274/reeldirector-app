@@ -295,6 +295,13 @@ def plan_joints(durations: Sequence[float], transitions_in: Sequence[Optional[Di
     Overlaps are whole frames, so every cut and keyframe lands exactly on a frame.
     """
     joints: List[Optional[Dict[str, Any]]] = [None] * len(durations)
+    # The first clip can come in from black (an intro). It does not overlap anything,
+    # so the reel keeps its length: overlap 0, and `frames` of the clip are drawn over black.
+    intro = normalize(transitions_in[0]) if durations else None
+    if intro:
+        frames = int(round(joint_overlap(intro["duration"], durations[0], durations[0]) * fps))
+        if frames >= 2:
+            joints[0] = {"type": intro["type"], "frames": frames, "overlap": 0.0, "intro": True}
     for index in range(1, len(durations)):
         clean = normalize(transitions_in[index])
         if not clean:
@@ -348,9 +355,9 @@ def _frames(ffmpeg: str, source: Path, start: float, count: int, width: int, hei
         process.wait()
 
 
-def render_overlap(ffmpeg: str, clip_a: Path, a_duration: float, clip_b: Path, joint: Dict[str, Any],
+def render_overlap(ffmpeg: str, clip_a: Optional[Path], a_duration: float, clip_b: Path, joint: Dict[str, Any],
                    width: int, height: int, fps: int, output: Path, encode: Sequence[str]) -> None:
-    """Draw one transition into its own video piece (no sound)."""
+    """Draw one transition into its own video piece (no sound). clip_a None: from black (intro)."""
     count = joint["frames"]
     total_a = int(round(a_duration * fps))
     encoder = subprocess.Popen(
@@ -359,7 +366,12 @@ def render_overlap(ffmpeg: str, clip_a: Path, a_duration: float, clip_b: Path, j
         stdin=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     try:
-        tails = _frames(ffmpeg, clip_a, (total_a - count) / fps + 0.25 / fps, count, width, height)
+        if clip_a is None:
+            import numpy as np
+            black = np.zeros((height, width, 3), np.uint8)
+            tails = (black for _ in range(count))
+        else:
+            tails = _frames(ffmpeg, clip_a, (total_a - count) / fps + 0.25 / fps, count, width, height)
         heads = _frames(ffmpeg, clip_b, 0, count, width, height)
         for number, (frame_a, frame_b) in enumerate(zip(tails, heads)):
             # Frame k of n sits at progress (k + 0.5) / n: the overlap's own midpoints, as the preview samples it.
@@ -382,9 +394,10 @@ def join_clips(ffmpeg: str, clips: Sequence[Path], durations: Sequence[float], j
         total = int(round(durations[index] * fps))
         skip = joints[index]["frames"] if joints[index] else 0
         keep = total - skip - (joints[index + 1]["frames"] if index + 1 < len(joints) and joints[index + 1] else 0)
-        if skip and index:
+        if skip:
             piece = work / f"joint-{index}.ts"
-            render_overlap(ffmpeg, clips[index - 1], durations[index - 1], clip, joints[index], width, height, fps, piece, encode)
+            before = clips[index - 1] if index else None  # the first clip's intro comes in from black
+            render_overlap(ffmpeg, before, durations[index - 1] if index else 0.0, clip, joints[index], width, height, fps, piece, encode)
             pieces.append(piece)
         if keep > 0:
             piece = work / f"body-{index}.ts"
@@ -404,6 +417,10 @@ def join_clips(ffmpeg: str, clips: Sequence[Path], durations: Sequence[float], j
     for clip in clips:
         inputs.extend(["-i", str(clip)])
     graph, current = [], "[0:a]"
+    if joints and joints[0]:
+        # Intro from black: the sound fades in with the picture.
+        graph.append(f"[0:a]afade=t=in:st=0:d={joints[0]['frames'] / fps:.4f}[intro]")
+        current = "[intro]"
     for index in range(1, len(clips)):
         label = f"[mix{index}]"
         if joints[index]:

@@ -306,6 +306,21 @@ export function Timeline(props: TimelineProps) {
             label={`${index + 1}`} thumbnail={props.thumbnailFor(item)}
           />
         ))}
+        {main[0] && selectedId !== main[0].id ? (() => {
+          // The first clip's start: an intro transition from black.
+          const transition = normalizeTransition(main[0].transitionIn);
+          const active = props.activeJoint === main[0].id;
+          return (
+            <Pressable
+              key={`intro-${main[0].id}`} hitSlop={8}
+              style={[styles.joint, { left: secondsToPx(shownMain[0].start, pps) + 2, top: top.main + (MAIN - JOINT) / 2 }, (transition || active) && styles.jointOn]}
+              onPress={() => props.onJoint(main[0].id)} accessibilityRole="button"
+              accessibilityLabel={`Transition at the start of clip 1 (from black): ${transition ? transitionInfo(transition.type)?.label ?? 'transition' : 'none'}`}
+            >
+              <Ionicons name={transition ? 'git-compare' : 'add'} size={transition ? 12 : 14} color={transition || active ? theme.color.onBrand : theme.color.onSurfaceInverse} />
+            </Pressable>
+          );
+        })() : null}
         {main.slice(1).map((item, index) => {
           // Hidden beside the selected clip, where its trim handles sit.
           if (selectedId && (selectedId === item.id || selectedId === main[index].id)) return null;

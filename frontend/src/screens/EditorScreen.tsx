@@ -11,7 +11,7 @@ import { useFonts } from 'expo-font';
 
 import { api, sfxUrl } from '@/src/api';
 import {
-  addFreezeFrame, addItem, appendClip, copyStyle, extractAudio, toggleTrack, visibleDoc, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
+  addFreezeFrame, addItem, appendClip, copyStyle, extractAudio, toggleTrack, visibleDoc, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, introSeconds, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
@@ -168,7 +168,8 @@ export default function EditorScreen() {
     };
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
-    return { ...base, overlap: overlapBefore(main, index), transition: normalizeTransition(item.transitionIn)?.type ?? null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration), fades: effectFades(item.effect, item.duration), effect: item.effect, grade: gradeValues(item.adjust), hsl: hslValues(item.adjust?.hsl), wheels: wheelValues(item.adjust?.wheels), curves: curveValues(item.adjust?.curves), opacity: item.opacity ?? 1 };
+    const intro = index === 0 && introSeconds(main) > 0 ? { type: normalizeTransition(item.transitionIn)!.type, seconds: introSeconds(main) } : null;
+    return { ...base, intro, overlap: overlapBefore(main, index), transition: index ? normalizeTransition(item.transitionIn)?.type ?? null : null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration), fades: effectFades(item.effect, item.duration), effect: item.effect, grade: gradeValues(item.adjust), hsl: hslValues(item.adjust?.hsl), wheels: wheelValues(item.adjust?.wheels), curves: curveValues(item.adjust?.curves), opacity: item.opacity ?? 1 };
   }), [main, clipFor, doc, previewUri]);
 
   const refreshMedia = useCallback(() => {
@@ -207,6 +208,7 @@ export default function EditorScreen() {
     setPreviewJoint(null);
     const index = main.findIndex((item) => item.id === previewJoint);
     if (index > 0) playRange(main[index].start - 0.9, main[index].start + overlapBefore(main, index) + 0.9);
+    else if (index === 0) playRange(0, introSeconds(main) + 0.9); // the intro from black
   }, [previewJoint, main, playRange]);
 
   // Swatches show the frame under the playhead (the selected clip's first frame if the playhead is elsewhere).
@@ -364,7 +366,9 @@ export default function EditorScreen() {
       const result = splitItem(doc, selected.id, playback.getTime());
       if (!result) { setNotice(`Move the playhead inside the selected item, at least ${MIN_ITEM} s from either end, to split it.`); return; }
       edit(result.doc);
-      setSelectedId(result.id);
+      // Deselect, so the square at the new cut shows: tap it to add a transition there.
+      setSelectedId(null);
+      setNotice('Split. Tap the square at the cut to add a transition.');
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     } else if (action === 'duplicate') {
       const result = duplicateItem(doc, selected.id);
@@ -764,14 +768,15 @@ export default function EditorScreen() {
       );
       case 'transition': {
         const index = main.findIndex((item) => item.id === jointId);
-        if (index < 1) return <Hint>Tap the square between two clips on the timeline to choose how one leads into the next.</Hint>;
-        const before = main[index - 1];
+        if (index < 0) return <Hint>Tap the square between two clips (or at the start of the first clip) on the timeline to choose a transition.</Hint>;
+        const before = index ? main[index - 1] : null; // the first clip: an intro from black
         const after = main[index];
         const change = (value: Transition, history = true) => commit(setTransition(doc, after.id, value), history);
         return (
           <TransitionTool
-            value={after.transitionIn} maxDuration={Math.min(before.duration, after.duration) / 2} jointLabel={`Between clip ${index} and clip ${index + 1}`}
-            fromFrame={clipFor(before)?.frame_url} toFrame={clipFor(after)?.frame_url}
+            value={after.transitionIn} maxDuration={Math.min(before ? before.duration : after.duration, after.duration) / 2}
+            jointLabel={before ? `Between clip ${index} and clip ${index + 1}` : 'Start of the reel: clip 1 comes in from black'}
+            fromFrame={before ? clipFor(before)?.frame_url : undefined} toFrame={clipFor(after)?.frame_url}
             onStart={checkpoint} onChange={(value, history) => { playback.pause(); change(value, history); }}
             onApplyAll={() => { if (after.transitionIn) { edit(setAllTransitions(doc, after.transitionIn)); setNotice('The same transition now plays at every cut.'); } }}
             onPreview={() => setPreviewJoint(after.id)}

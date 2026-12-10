@@ -214,6 +214,8 @@ shaders + uImgA/uImgB/uSize). `tests/sksl.test.mjs` compiles all of them with Ca
 one clock like useWebReel, draw with `skslShader`), behind a switch, then build and test on the owner's phone.
 Note for step 2: Skia's `useVideo` (2.2.x, Expo SDK 54: skia 2.2.12, reanimated ~4.1.1, worklets 0.5.1) has no
 playback speed, so speed ≠ 1 clips need server speed copies (like the smooth slow-mo preview copies) or expo-video.
+Intro transition (first clip from black: `transitionIn` on clip 1, no overlap, `introSeconds`; export `plan_joints` joint 0
+`intro`, `render_overlap(clip_a=None)`, sound fades in) and split → deselect so the new cut's square shows: PR #101.
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup
