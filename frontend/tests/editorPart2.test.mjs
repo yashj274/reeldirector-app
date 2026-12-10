@@ -374,3 +374,21 @@ test('reverse: split, trim and freeze follow the backwards clip; exported as rev
   const payload = toExportPayload(doc, { clips: [] }, {});
   assert.equal(payload.segments[0].reverse, true);
 });
+
+test('extract audio: the clip goes silent and its sound becomes an audio item in the same place', async () => {
+  const { extractAudio } = await import('../src/editor/editDoc.ts');
+  const clip = { id: 'a', type: 'video', src: 'u/p/a.mp4', shotIndex: 0, inPoint: 0.5, outPoint: 3, speed: 1, volume: 0.8, sourceDuration: 4 };
+  const doc = { version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [
+    { id: 'main', kind: 'main', items: reflowMain([clip]) }, { id: 'audio', kind: 'audio', items: [] },
+  ] };
+  const { doc: next, id } = extractAudio(doc, 'a');
+  const sound = next.tracks.find((t) => t.kind === 'audio').items[0];
+  assert.equal(sound.id, id);
+  assert.deepEqual([sound.role, sound.shotIndex, sound.start, sound.duration, sound.inPoint, sound.volume], ['clip', 0, 0, 2.5, 0.5, 0.8]);
+  assert.equal(next.tracks[0].items[0].volume, 0);
+  assert.equal(extractAudio(next, 'a'), null, 'already silent');
+  assert.equal(extractAudio({ ...doc, tracks: [{ id: 'main', kind: 'main', items: reflowMain([{ ...clip, speed: 2 }]) }] }, 'a'), null, 'only at normal speed');
+  const payload = toExportPayload(next, { clips: [] }, {});
+  const item = payload.audio_items.find((entry) => entry.role === 'clip');
+  assert.deepEqual([item.shot_index, item.start, item.duration, item.in_point, item.volume], [0, 0, 2.5, 0.5, 0.8]);
+});

@@ -125,7 +125,9 @@ export interface AudioItem extends BaseItem {
   volume: number; // 0 – 1
   fadeIn?: number;
   fadeOut?: number;
-  role: 'music' | 'voiceover' | 'sfx';
+  // clip: a clip's own sound, extracted onto the audio track (src = the clip's storage path)
+  role: 'music' | 'voiceover' | 'sfx' | 'clip';
+  shotIndex?: number; // role clip: the recorded shot
   beats?: number[]; // beat times in the source file, from the beat analysis
   beatsSrc?: string; // the file `beats` were measured on
   auto?: boolean; // a sound effect added by "whoosh on every transition"

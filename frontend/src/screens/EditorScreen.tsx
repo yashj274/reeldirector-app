@@ -11,7 +11,7 @@ import { useFonts } from 'expo-font';
 
 import { api, sfxUrl } from '@/src/api';
 import {
-  addFreezeFrame, addItem, appendClip, copyStyle, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
+  addFreezeFrame, addItem, appendClip, copyStyle, extractAudio, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
   TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
@@ -191,9 +191,10 @@ export default function EditorScreen() {
   }, [usedFonts]);
   const audioTracks: TimelineAudio[] = useMemo(() => audioItems.flatMap((item) => {
     const url = item.role === 'music' ? project?.soundtrack?.signed_url : item.role === 'voiceover' ? project?.voiceover?.signed_url
-      : item.role === 'sfx' ? sfxUrl(item.src) : null;
+      : item.role === 'sfx' ? sfxUrl(item.src)
+      : item.role === 'clip' ? (project?.clips || []).find((clip: any) => clip.video_storage_path === item.src)?.video_url || null : null;
     return url ? [{ item, url }] : [];
-  }), [audioItems, project?.soundtrack?.signed_url, project?.voiceover?.signed_url]);
+  }), [audioItems, project?.soundtrack?.signed_url, project?.voiceover?.signed_url, project?.clips]);
   const timelineAudio = useTimelineAudio(audioTracks, duration, playback.playing && !playback.waiting, playback.jumps, playback.getTime);
   const togglePlay = useCallback(() => { timelineAudio.unlock(); playback.toggle(); }, [playback, timelineAudio]);
   const playRange = useCallback((from: number, to: number) => { timelineAudio.unlock(); playback.playRange(Math.max(0, from), Math.min(duration, to)); }, [duration, playback, timelineAudio]);
@@ -392,6 +393,17 @@ export default function EditorScreen() {
       setNotice(selected.type === 'audio' ? 'Track removed from the reel. Undo to bring it back.' : '');
     } else if (action === 'replace' && selected.type === 'image') {
       void chooseBroll(selected.id);
+    } else if (action === 'extractAudio') {
+      const result = extractAudio(doc, selected.id);
+      if (!result) {
+        setNotice(selected.type === 'video' && (selected.volume ?? 1) <= 0 ? 'This clip is already silent.' : 'Extract audio works on clips at normal speed, playing forwards.');
+        return;
+      }
+      edit(result.doc);
+      setSelectedId(result.id);
+      setNotice('The clip\'s sound is now on the audio track: move, trim or fade it on its own. The clip itself is silent.');
+    } else if (action === 'replace' && selected.type === 'audio' && selected.role === 'clip') {
+      setNotice('This is a clip\'s own sound. Delete it and turn the clip\'s volume back up to undo the extract.');
     } else if (action === 'replace' && selected.type === 'audio' && selected.role === 'sfx') {
       setAudioTab('sfx');
       openTool('audio');

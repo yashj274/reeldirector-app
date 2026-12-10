@@ -87,7 +87,7 @@ export function ToolBar({ onOpen }: { onOpen: (tool: ToolName) => void }) {
   );
 }
 
-export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'effects' | 'motion' | 'stabilize' | 'opacity' | 'duplicate' | 'replace' | 'delete' | 'editText' | 'copyStyle' | 'pasteStyle' | 'freeze' | 'crop' | 'reverse';
+export type ItemAction = 'split' | 'speed' | 'volume' | 'filter' | 'effects' | 'motion' | 'stabilize' | 'opacity' | 'duplicate' | 'replace' | 'delete' | 'editText' | 'copyStyle' | 'pasteStyle' | 'freeze' | 'crop' | 'reverse' | 'extractAudio';
 
 const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; label: string }[]> = {
   video: [
@@ -99,6 +99,7 @@ const ACTIONS: Record<TrackItem['type'], { action: ItemAction; icon: string; lab
     { action: 'motion', icon: 'move-outline', label: 'Motion' },
     { action: 'crop', icon: 'crop-outline', label: 'Crop' },
     { action: 'reverse', icon: 'play-back-outline', label: 'Reverse' },
+    { action: 'extractAudio', icon: 'musical-note-outline', label: 'Extract audio' },
     { action: 'freeze', icon: 'snow-outline', label: 'Freeze' },
     { action: 'stabilize', icon: 'hand-left-outline', label: 'Stabilize' },
     { action: 'opacity', icon: 'contrast-outline', label: 'Opacity' },

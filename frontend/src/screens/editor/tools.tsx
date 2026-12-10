@@ -133,7 +133,7 @@ export function VolumeTool({ item, onStart, onVolume, masterVolume, onMaster }: 
 }) {
   return (
     <>
-      <SectionLabel>{item.type === 'audio' ? (item.role === 'voiceover' ? 'Voiceover level' : 'Music level') : 'This clip'}</SectionLabel>
+      <SectionLabel>{item.type === 'audio' ? (item.role === 'voiceover' ? 'Voiceover level' : item.role === 'clip' ? 'Clip sound level' : item.role === 'sfx' ? 'Sound level' : 'Music level') : 'This clip'}</SectionLabel>
       <LevelSlider label="Volume" value={Math.round((item.volume ?? 1) * 100)} onStart={onStart} onChange={(value) => onVolume(value / 100)} />
       {item.type === 'video' && onMaster && masterVolume !== undefined ? (
         <>

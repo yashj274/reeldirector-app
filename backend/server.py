@@ -220,8 +220,9 @@ class TextItemIn(BaseModel):
 
 class AudioItemIn(BaseModel):
     """Placement of the project's soundtrack or voiceover on the reel timeline."""
-    role: str  # music | voiceover | sfx
+    role: str  # music | voiceover | sfx | clip
     sfx: Optional[str] = None  # sound effect name (role sfx)
+    shot_index: Optional[int] = None  # role clip: whose recorded sound (Extract audio)
     start: float = 0.0
     duration: Optional[float] = None  # None = until the reel ends
     in_point: float = 0.0  # offset into the audio file
@@ -792,10 +793,17 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
             audio_labels.append("[voiceover]")
             next_input += 1
         for number, sound in enumerate(sounds):
-            # Each sound effect starts at its place on the timeline.
+            # Each sound effect (or extracted clip sound) starts at its place on the timeline.
+            if sound.get("duration"):
+                command.extend(["-ss", f"{float(sound.get('in_point', 0)):.3f}", "-t", f"{float(sound['duration']):.3f}"])
             command.extend(["-i", str(sound["file"])])
             delay = max(0, round(float(sound["start"]) * 1000))
-            graph.append(f"[{next_input}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+            fades = ""
+            if sound.get("fade_in"):
+                fades += f"afade=t=in:st=0:d={float(sound['fade_in']):.3f},"
+            if sound.get("fade_out") and sound.get("duration"):
+                fades += f"afade=t=out:st={max(0.0, float(sound['duration']) - float(sound['fade_out'])):.3f}:d={float(sound['fade_out']):.3f},"
+            graph.append(f"[{next_input}:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,{fades}"
                          f"adelay={delay}|{delay},volume={float(sound.get('volume', 1)):.3f}[sfx{number}]")
             audio_labels.append(f"[sfx{number}]")
             next_input += 1
@@ -3448,6 +3456,23 @@ async def stabilize_clip(body: StabilizeIn, user=Depends(ai_rate_limit("stabiliz
     return {"stabilization": result}
 
 
+async def _sound_files(plan: List[Dict[str, Any]], source_clips: Dict[int, Path], clips: List[Dict[str, Any]], temp: Path):
+    """Give every extracted clip sound in the plan its file (the downloaded source clip)."""
+    out = []
+    for sound in plan:
+        if "shot_index" in sound and "file" not in sound:
+            shot = sound["shot_index"]
+            path = source_clips.get(shot)
+            if path is None:
+                clip = next(item for item in clips if int(item.get("shot_index", -1)) == shot)
+                path = temp / f"sound-{shot}{Path(str(clip['video_storage_path'])).suffix.lower() or '.mp4'}"
+                await download_media_file(clip["video_storage_path"], path)
+                source_clips[shot] = path
+            sound = {**sound, "file": path}
+        out.append(sound)
+    return out
+
+
 # ---------------- Export ----------------
 async def signed_media_url(storage_path: str, expires_seconds: int = 7200) -> str:
     signed = await get_supabase().storage.from_("project-media").create_signed_url(storage_path, expires_seconds)
@@ -4404,6 +4429,21 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     raise HTTPException(400, f"Sound effect {number} is outside the reel or too loud.")
                 sfx_plan.append({"file": SFX_DIR / f"{item.sfx}.m4a", "start": float(item.start), "volume": float(item.volume)})
                 continue
+            if item.role == "clip":
+                # A clip's own sound on the audio track (Extract audio).
+                numbers = [float(item.start), float(item.in_point), float(item.volume), float(item.fade_in), float(item.fade_out),
+                           float(item.duration if item.duration is not None else 0)]
+                if item.shot_index is None or not any(int(clip.get("shot_index", -1)) == item.shot_index and clip.get("video_storage_path") for clip in clips):
+                    raise HTTPException(400, f"Audio item {number} is the sound of a clip that is no longer in the project.")
+                if not all(math.isfinite(value) and value >= 0 for value in numbers) or not 0 <= item.volume <= 1 or item.start >= reel_duration:
+                    raise HTTPException(400, f"Audio item {number} has an invalid time or level.")
+                if item.duration is None or item.duration <= 0.1 or len(sfx_plan) >= 40:
+                    raise HTTPException(400, f"Audio item {number} must play for at least 0.1 seconds.")
+                span = min(float(item.duration), reel_duration - float(item.start))
+                sfx_plan.append({"shot_index": int(item.shot_index), "start": float(item.start), "volume": float(item.volume),
+                                 "in_point": float(item.in_point), "duration": span,
+                                 "fade_in": min(float(item.fade_in), span / 2), "fade_out": min(float(item.fade_out), span / 2)})
+                continue
             if item.role not in {"music", "voiceover"}:
                 raise HTTPException(400, f"Audio item {number} must be music, a voiceover or a sound effect.")
             if item.role in audio_timing:
@@ -4443,7 +4483,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                                and not voiceover_path and not broll_items(doc) and not sfx_plan and not body.clean_voice)
 
     validate_broll(doc, expected_prefix)
-    if body.render_provider == "creatomate" and not any(plan.get("freeze") or plan.get("reverse") for plan in segment_plan):  # freeze / reverse: FFmpeg only
+    if body.render_provider == "creatomate" and not any(plan.get("freeze") or plan.get("reverse") for plan in segment_plan) and not any("shot_index" in sound for sound in sfx_plan):  # freeze / reverse: FFmpeg only
         return await start_creatomate_render(
             pid, doc, clips, body, user["id"], expected_prefix, width, height,
             requested_style, soundtrack_path, soundtrack, normalized_edits,
@@ -4581,7 +4621,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
                     **({"text_items": text_plan} if text_plan else {}),
                     **({"music_timing": audio_timing.get("music"),
                         "voiceover_timing": audio_timing.get("voiceover")} if audio_timing else {}),
-                    **({"sfx_items": sfx_plan} if sfx_plan else {}),
+                    **({"sfx_items": await _sound_files(sfx_plan, source_clips, clips, temp)} if sfx_plan else {}),
                     **({"clean_voice": True} if body.clean_voice else {}),
                 )
             await progress(92, "Saving your finished video")

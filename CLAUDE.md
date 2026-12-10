@@ -203,7 +203,8 @@ Text opacity + Copy style / Paste style in PR #88 (`editDoc.copyStyle/pasteStyle
 Freeze frame in PR #89 (`VideoItem.freeze` seconds; `editDoc.addFreezeFrame`; segment `freeze` → `_normalize_video_clip(freeze=True)`; Creatomate falls back to FFmpeg).
 Crop in PR #90 (`VideoItem.crop`, `motion.withCrop` → motion keys; no backend change).
 Reverse in PR #91 (`VideoItem.reverse`; preview copy key `_r1`; `render_preview.reverse_range` chunked; split/trim/freeze are reverse-aware).
-**Resume point:** Extract audio; then track hide/mute icons.
+Extract audio in PR #92 (AudioItem role `clip` + `shotIndex`; export mixes it from the source clip via `sfx_items` with in_point/duration/fades).
+**Resume point:** track hide/mute icons; then remaining 🟡 items in docs/EDITS_PARITY.md.
 
 ## Owner's Mac setup
 

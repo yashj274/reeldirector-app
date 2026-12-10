@@ -172,6 +172,23 @@ export function addFreezeFrame(doc: EditProject, id: string, time: number): { do
   return { doc: setMain(split ? split.doc : doc, items), id: still.id };
 }
 
+/**
+ * Extract audio (like Edits): the clip's sound becomes its own item on the audio track, in
+ * the same place, and the clip goes silent. Only for clips at normal speed, forwards.
+ */
+export function extractAudio(doc: EditProject, id: string): { doc: EditProject; id: string } | null {
+  const found = findItem(doc, id);
+  if (!found || found.item.type !== 'video') return null;
+  const item = found.item;
+  if (item.freeze || item.reverse || item.speed !== 1 || item.shotIndex === undefined || (item.volume ?? 1) <= 0) return null;
+  const sound: AudioItem = {
+    id: newId('audio'), type: 'audio', role: 'clip', src: item.src, shotIndex: item.shotIndex, sourceDuration: item.sourceDuration,
+    start: item.start, duration: item.duration, inPoint: item.inPoint, volume: item.volume ?? 1,
+  };
+  const silent = updateItem(doc, id, { volume: 0 } as Partial<VideoItem>);
+  return { doc: withItems(silent, 'audio', [...getTrack(silent, 'audio').items, sound]), id: sound.id };
+}
+
 /** The look of a clip or text, for Copy style / Paste style (like Edits). */
 export type ItemStyle = { kind: 'video' | 'text'; patch: Record<string, unknown> };
 const STYLE_KEYS = {
@@ -461,7 +478,8 @@ export function reconcile(doc: EditProject, project: any): EditProject {
 
   const reel = docDuration(next);
   const knownAudio = new Set(meta.knownAudio || []);
-  const audio = (getTrack(next, 'audio').items as AudioItem[]).filter((item) => item.role === 'sfx' || !!audioSource(project, item.role));
+  const audio = (getTrack(next, 'audio').items as AudioItem[]).filter((item) => item.role === 'sfx'
+    || (item.role === 'clip' && clips.some((clip) => clip.src === item.src)) || !!audioSource(project, item.role));
   for (const role of ['music', 'voiceover'] as const) {
     const source = audioSource(project, role);
     if (!source) continue;
@@ -616,6 +634,12 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
   const audioTrack = getTrack(doc, 'audio').items as AudioItem[];
   const sound_effects = audioTrack.filter((item) => item.role === 'sfx' && item.start < duration)
     .map((item) => ({ role: 'sfx', sfx: item.src, start: round(item.start), volume: clamp(item.volume, 0, 1) }));
+  const clip_sounds = audioTrack.filter((item) => item.role === 'clip' && item.shotIndex !== undefined && item.start < duration)
+    .map((item) => ({
+      role: 'clip', shot_index: item.shotIndex, start: round(item.start), duration: round(Math.min(item.duration, duration - item.start)),
+      in_point: round(item.inPoint, 4), volume: clamp(item.volume, 0, 1),
+      fade_in: round(clamp(item.fadeIn || 0, 0, 5), 2), fade_out: round(clamp(item.fadeOut || 0, 0, 5), 2),
+    }));
   const audio_items = audioTrack
     .filter((item) => item.role === 'music' || item.role === 'voiceover')
     .filter((item) => item.start < duration)
@@ -626,7 +650,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     }));
   const look_intensity = round(clamp(doc.meta?.lookIntensity ?? 1, 0, 1), 2);
   return {
-    ...toLegacySettings(doc, project, palette), segments, text_items, audio_items: [...audio_items, ...sound_effects], look_intensity,
+    ...toLegacySettings(doc, project, palette), segments, text_items, audio_items: [...audio_items, ...sound_effects, ...clip_sounds], look_intensity,
     ...(doc.meta?.cleanVoice ? { clean_voice: true } : {}),
   };
 }
