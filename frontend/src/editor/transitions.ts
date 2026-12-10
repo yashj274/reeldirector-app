@@ -88,6 +88,8 @@ export const TRANSITION_LIBRARY: TransitionInfo[] = [
   { id: 'feather', label: 'Soft wipe', category: 'Shape', seconds: 0.7, icon: 'git-commit-outline', engine: 'gl' },
   { id: 'clock', label: 'Clock', category: 'Shape', seconds: 0.7, icon: 'time-outline', engine: 'gl' },
   { id: 'diamond', label: 'Diamond', category: 'Shape', seconds: 0.6, icon: 'diamond-outline', engine: 'gl' },
+  { id: 'datamosh', label: 'Datamosh', category: 'Glitch', seconds: 0.7, icon: 'grid-outline', engine: 'gl' },
+  { id: 'morph', label: 'Morph', category: 'Basic', seconds: 0.8, icon: 'color-wand-outline', engine: 'gl' },
 ];
 export const TRANSITION_CATEGORIES: TransitionCategory[] = ['Basic', 'Camera', 'Blur', 'Light', 'Glitch', 'Distort', '3D', 'Slide', 'Shape'];
 /** The first tab: the ones creators reach for most. */

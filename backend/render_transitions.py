@@ -30,7 +30,7 @@ LAYER_TYPES = (
 # Pro, drawn per pixel (render_fx.py)
 PRO_TYPES = (
     "zoom_blur", "whip_blur", "spin_blur", "cube", "flip", "light_leak", "film_burn", "flare",
-    "rgb_split", "glitch", "vhs", "ripple", "swirl", "wave", "fisheye", "split", "feather", "clock", "diamond",
+    "rgb_split", "glitch", "vhs", "ripple", "swirl", "wave", "fisheye", "split", "feather", "clock", "diamond", "datamosh", "morph",
 )
 TYPES = LAYER_TYPES + PRO_TYPES
 LEGACY = {"fade": "dissolve", "slide": "push_left", "zoom": "pull_in", "whip": "whip_left"}

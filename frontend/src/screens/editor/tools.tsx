@@ -625,10 +625,12 @@ export function LooksTool({ meta, frame, onLook, onIntensity, onStart, onPacing,
 }
 
 const PREVIEW_LOOP = 1.6; // seconds: hold A, transition, hold B
+/** Transition tiles in the 3-column gallery (like Edits). */
+const THUMB = { width: 78, height: 104 };
 
 /** One tile of the gallery: the transition played on the user's own two clips. */
 function TransitionThumb({ type: kind, progress, from, to }: { type: TransitionType; progress: number; from?: string | null; to?: string | null }) {
-  const size = { width: 54, height: 72 };
+  const size = THUMB;
   const effect = transitionFrame(kind, progress);
   const layer = (fx: LayerFx, uri: string | null | undefined, top: boolean) => {
     const style: any = {
@@ -678,8 +680,8 @@ function GlThumb({ type: kind, progress, from, to }: { type: TransitionType; pro
     const node = host.current as unknown as HTMLElement | null;
     if (!node || canvas.current) return;
     const element = document.createElement('canvas');
-    element.width = 108;
-    element.height = 144;
+    element.width = THUMB.width * 2;
+    element.height = THUMB.height * 2;
     Object.assign(element.style, { width: '100%', height: '100%', display: 'block' });
     node.appendChild(element);
     canvas.current = element;
@@ -688,13 +690,13 @@ function GlThumb({ type: kind, progress, from, to }: { type: TransitionType; pro
     const target = canvas.current;
     const compositor = sharedCompositor();
     if (!target || !compositor?.ready) { if (!compositor?.ready) setFailed(true); return; }
-    const ok = compositor.draw(kind, progress, thumbImage(from), thumbImage(to), 108, 144, 'cover');
+    const ok = compositor.draw(kind, progress, thumbImage(from), thumbImage(to), THUMB.width * 2, THUMB.height * 2, 'cover');
     if (!ok) return;
     const context = target.getContext('2d');
     context?.drawImage(compositor.canvas, 0, 0);
   }, [kind, progress, from, to]);
   if (failed) return <TransitionThumb type={kind} progress={progress} from={from} to={to} />;
-  return <View ref={host} style={[styles.transitionThumb, { width: 54, height: 72 }]} />;
+  return <View ref={host} style={[styles.transitionThumb, THUMB]} />;
 }
 
 /** Loops 0 → 1 with a pause on each clip, for the gallery's live tiles. */
@@ -793,10 +795,10 @@ export function TransitionTool({ value, maxDuration, onChange, onStart, onApplyA
           );
         })}
       </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.transitionRow}>
+      <View style={styles.transitionGrid}>
         <Pressable style={[styles.transitionTile, !current && styles.tileOn]} accessibilityRole="button" accessibilityLabel="No transition, a straight cut"
           accessibilityState={{ selected: !current }} onPress={() => onChange({ type: 'none' })}>
-          <View style={[styles.transitionThumb, styles.noneThumb]}><Ionicons name="cut-outline" size={22} color={theme.color.onSurface2} /></View>
+          <View style={[styles.transitionThumb, styles.noneThumb, THUMB]}><Ionicons name="cut-outline" size={22} color={theme.color.onSurface2} /></View>
           <Text style={[styles.fontName, !current && { color: theme.color.onBrandTint }]}>Cut</Text>
         </Pressable>
         {shown.map((item) => {
@@ -813,7 +815,7 @@ export function TransitionTool({ value, maxDuration, onChange, onStart, onApplyA
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
       {current ? (
         <>
           <SectionLabel>{`Duration · ${currentInfo?.label ?? ''}`}</SectionLabel>
@@ -910,8 +912,9 @@ const styles = StyleSheet.create({
   categoryText: { ...type.labelStrong },
   categoryTextOn: { color: theme.color.surface },
   transitionRow: { flexDirection: 'row', gap: theme.space.sm, paddingBottom: theme.space.sm },
+  transitionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.sm, rowGap: theme.space.md, paddingBottom: theme.space.sm },
   transitionTile: {
-    width: 70, borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent,
+    width: '31.5%', borderRadius: theme.radius.md, borderWidth: 2, borderColor: theme.color.transparent,
     alignItems: 'center', gap: 4, padding: 4,
   },
   soundGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.sm, marginBottom: theme.space.sm },
@@ -956,7 +959,7 @@ const styles = StyleSheet.create({
   lookBox: { backgroundColor: theme.color.scrimStrong, paddingHorizontal: 4, borderRadius: 4 },
   lookSoft: { backgroundColor: theme.color.white, paddingHorizontal: 4, borderRadius: 4 },
   styleBadge: { position: 'absolute', width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.scrim },
-  noneThumb: { width: 54, height: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface3 },
+  noneThumb: { alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surface3 },
 });
 
 /** The curve, drawn as dots over a diagonal guide (no SVG needed). */
