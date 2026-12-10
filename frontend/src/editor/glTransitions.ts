@@ -380,3 +380,18 @@ void main() { vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = 
 export function fragmentShader(type: GlTransitionType) {
   return `${COMMON}\nvoid main() {\n  vec3 col = vec3(0.0);\n${BODIES[type]}\n  col = grade(clamp(col, 0.0, 1.0), vUv);\n  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n}\n`;
 }
+
+/**
+ * The same shader as SkSL for the native app's Skia preview (@shopify/react-native-skia,
+ * RuntimeEffect): one source, so the phone draws exactly what the web preview and the export do.
+ * Uniforms as in WebGL, plus uImgA / uImgB (each clip frame's size in pixels) and uSize (the
+ * canvas size in pixels); uA / uB are image shaders of the two clips.
+ */
+export function skslShader(type: GlTransitionType) {
+  const common = COMMON
+    .replace('precision highp float;\nvarying vec2 vUv;\nuniform sampler2D uA;\nuniform sampler2D uB;\n',
+      'uniform shader uA;\nuniform shader uB;\nuniform vec2 uImgA;\nuniform vec2 uImgB;\nuniform vec2 uSize;\n')
+    .replace('texture2D(uA, clamp(f, 0.0, 1.0)).rgb', 'uA.eval(clamp(f, 0.0, 1.0) * uImgA).rgb')
+    .replace('texture2D(uB, clamp(f, 0.0, 1.0)).rgb', 'uB.eval(clamp(f, 0.0, 1.0) * uImgB).rgb');
+  return `${common}\nhalf4 main(float2 xy) {\n  vec2 vUv = xy / uSize;\n  vec3 col = vec3(0.0);\n${BODIES[type]}\n  col = grade(clamp(col, 0.0, 1.0), vUv);\n  return half4(clamp(col, 0.0, 1.0), 1.0);\n}\n`;
+}

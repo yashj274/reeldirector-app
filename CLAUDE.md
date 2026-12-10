@@ -207,7 +207,11 @@ Extract audio in PR #92 (AudioItem role `clip` + `shotIndex`; export mixes it fr
 Track mute/hide icons in PR #93 (`Track.muted` / `Track.hidden`, `editDoc.toggleTrack/visibleDoc`; server skips a hidden overlay track).
 Effects batch 3 in PR #94 (18 data-only effects → 57).
 10 more fonts in PR #95 (43 total); fixed 5 fonts that exported as Inter (`render_text.FONTS` family must be the file's name ID 1; `FontResolutionTests`).
-**Resume point:** docs/EDITS_PARITY.md has no ⬜ left. Next: native Skia preview (gap 1), native camera (gap 2), Android build (gap 3).
+Native Skia preview, step 1 in PR #97: `glTransitions.skslShader(type)` turns every WebGL shader into SkSL (uA/uB image
+shaders + uImgA/uImgB/uSize). `tests/sksl.test.mjs` compiles all of them with CanvasKit; `test_fx_parity`
+`test_native_skia_shaders_draw_what_the_export_draws` renders them with CanvasKit and matches the export (63/63).
+**Resume point:** step 2 = the native player (`@shopify/react-native-skia` + reanimated, `useVideo` for clips A/B,
+one clock like useWebReel, draw with `skslShader`), behind a switch, then build and test on the owner's phone.
 
 ## Owner's Mac setup
 
