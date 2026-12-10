@@ -205,7 +205,8 @@ Crop in PR #90 (`VideoItem.crop`, `motion.withCrop` → motion keys; no backend 
 Reverse in PR #91 (`VideoItem.reverse`; preview copy key `_r1`; `render_preview.reverse_range` chunked; split/trim/freeze are reverse-aware).
 Extract audio in PR #92 (AudioItem role `clip` + `shotIndex`; export mixes it from the source clip via `sfx_items` with in_point/duration/fades).
 Track mute/hide icons in PR #93 (`Track.muted` / `Track.hidden`, `editDoc.toggleTrack/visibleDoc`; server skips a hidden overlay track).
-**Resume point:** remaining 🟡 / ⬜ items in docs/EDITS_PARITY.md (more fonts), then native Skia preview (gap 1).
+Effects batch 3 in PR #94 (18 data-only effects → 57).
+**Resume point:** more fonts (last ⬜ in docs/EDITS_PARITY.md), then native Skia preview (gap 1).
 
 ## Owner's Mac setup
 
