@@ -347,7 +347,7 @@ export function Timeline(props: TimelineProps) {
           <ItemBlock key={item.id} item={item} pps={pps} top={top.audio + Math.max(0, audioRoles.indexOf(item.role)) * LANE} height={LANE - 2}
             selected={item.id === selectedId} held={held?.id === item.id ? held : null} onSelect={props.onSelect}
             onHold={() => startHold(item, 'move')} {...handlers}
-            label={item.role === 'voiceover' ? 'Voiceover' : item.role === 'sfx' ? soundEffect(item.src)?.label || 'Sound' : 'Music'} tone="audio" clipTo={duration}
+            label={item.role === 'voiceover' ? 'Voiceover' : item.role === 'sfx' ? soundEffect(item.src)?.label || 'Sound' : item.role === 'clip' ? 'Clip sound' : 'Music'} tone="audio" clipTo={duration}
             marks={item.role === 'music' ? beatMarks(item, duration).map((mark) => mark - item.start) : undefined} />
         ))}
       </Animated.View>

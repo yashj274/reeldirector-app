@@ -401,6 +401,41 @@ class SoundTests(unittest.TestCase):
             self.assertGreater(max(peaks), -6, 'the impact is in the mix')
 
 
+class ExtractAudioTests(unittest.TestCase):
+    def test_clip_sound_reaches_the_mix_with_its_source_file(self):
+        body = server.ExportIn(segments=[{'shot_index': 0, 'trim_start_seconds': 0, 'trim_end_seconds': 2, 'volume': 0}],
+                               audio_items=[{'role': 'clip', 'shot_index': 0, 'start': 0.5, 'duration': 1.2, 'in_point': 0.3,
+                                             'volume': 0.9, 'fade_out': 0.4}])
+        run = asyncio.run(run_mocked_export(body, project()))
+        sound = run.render.call_args.kwargs['sfx_items'][0]
+        self.assertEqual((sound['shot_index'], sound['start'], sound['in_point'], sound['duration'], sound['fade_out']), (0, 0.5, 0.3, 1.2, 0.4))
+        self.assertTrue(str(sound['file']))
+        bad = server.ExportIn(segments=[{'shot_index': 0, 'trim_start_seconds': 0, 'trim_end_seconds': 2}],
+                              audio_items=[{'role': 'clip', 'shot_index': 9, 'start': 0, 'duration': 1}])
+        with self.assertRaises(HTTPException):
+            asyncio.run(run_mocked_export(bad, project()))
+
+    def test_real_mix_places_the_clip_sound(self):
+        ffmpeg = server._ffmpeg_executable()
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            subprocess.run([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=gray:s=180x320:r=30:d=2',
+                            '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000', '-t', '2', '-c:v', 'libx264',
+                            '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(work / 'clip.mp4')], check=True)
+            subprocess.run([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3:sample_rate=48000',
+                            '-c:a', 'aac', str(work / 'take.m4a')], check=True)
+            (work / 'clips.txt').write_text("file 'clip.mp4'\n")
+            server._run_video_render(work / 'clips.txt', work / 'out.mp4', 180, 320, None, 30, 'original',
+                                     sfx_items=[{'file': work / 'take.m4a', 'start': 1.0, 'volume': 1.0, 'in_point': 0.5, 'duration': 0.6}])
+            def peak(start, length):
+                text = subprocess.run([ffmpeg, '-ss', str(start), '-t', str(length), '-i', str(work / 'out.mp4'), '-af', 'volumedetect',
+                                       '-f', 'null', '-'], capture_output=True, text=True).stderr
+                return float(re.search(r'max_volume: (-?[\d.]+)', text).group(1))
+            self.assertLess(peak(0.0, 0.9), -35, 'silent before the sound starts')
+            self.assertGreater(peak(1.1, 0.4), -28, 'the clip sound plays at 1 s')
+            self.assertLess(peak(1.75, 0.2), -35, 'and stops after 0.6 s')
+
+
 class PreviewCopyTests(unittest.TestCase):
     def test_keys_and_real_preview(self):
         import render_preview
