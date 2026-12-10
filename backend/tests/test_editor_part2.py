@@ -196,6 +196,26 @@ class RealTransitionRenderTests(unittest.TestCase):
         self.assertGreater(middle, 90)
         self.assertLess(middle, 170)
 
+    def test_intro_from_black_keeps_the_length_and_fades_in(self):
+        work = Path(self.folder.name) / 'intro'
+        work.mkdir()
+        joints = render_transitions.plan_joints([2.0, 2.0], [{'type': 'dissolve', 'duration': 0.6}, None], 30)
+        self.assertEqual((joints[0]['frames'], joints[0]['overlap']), (18, 0.0))
+        self.assertEqual(render_transitions.reel_length([2.0, 2.0], joints), 4.0)
+        clips = []
+        for index, source in enumerate((self.light, self.dark)):
+            clip = work / f'clip-{index}.mp4'
+            server._normalize_video_clip(source, clip, 360, 640, 30, 0, 2,
+                                         keyframes=render_transitions.keyframe_times(index, 2.0, joints, 30))
+            clips.append(clip)
+        video = render_transitions.join_clips(self.ffmpeg, clips, [2.0, 2.0], joints, 360, 640, 30, work, server.INTERMEDIATE_ENCODE)
+        self.assertEqual(frame_count(self.ffmpeg, video), 120, 'the reel keeps its 4 s')
+        self.assertLess(mean_luma(self.ffmpeg, video, 0.0), 40, 'starts from black')
+        middle = mean_luma(self.ffmpeg, video, 0.3)
+        self.assertGreater(middle, 90)
+        self.assertLess(middle, 170)
+        self.assertGreater(mean_luma(self.ffmpeg, video, 1.0), 230, 'then the (white) clip')
+
     def test_push_moves_both_clips_as_the_preview_does(self):
         video = self.join('push_left', 'push')
         # Half way, A has moved half a frame left and B fills the right half.

@@ -3559,7 +3559,8 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
         # Creatomate overlaps the clips the same way; every style arrives as a crossfade there.
         joint = plan.get("joint")
         if joint:
-            video["animations"] = [{"time": 0, "duration": round(joint["overlap"], 3), "type": "fade", "transition": True}]
+            length = joint["frames"] / body.fps if joint.get("intro") else joint["overlap"]
+            video["animations"] = [{"time": 0, "duration": round(length, 3), "type": "fade", "transition": not joint.get("intro")}]
         elements.append(video)
         shot_text = str(storyboard[shot].get("on_screen_text") or "").strip() if 0 <= shot < len(storyboard) else ""
         caption = plan.get("caption")
@@ -4266,7 +4267,7 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
             if not math.isfinite(intensity) or not 0 <= intensity <= 1:
                 raise HTTPException(400, f"{label} has an invalid filter strength.")
             transition_in = None
-            if segment.transition_in and number > 1:
+            if segment.transition_in:  # on the first clip: an intro from black
                 transition_in = render_transitions.normalize(segment.transition_in)
                 if not transition_in:
                     raise HTTPException(400, f"{label} has an unsupported transition.")

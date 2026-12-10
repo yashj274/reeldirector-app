@@ -23,6 +23,8 @@ export type WebPlayItem = PlayItem & {
   /** Seconds this clip overlaps the clip before it (its incoming transition). */
   overlap: number;
   transition: TransitionType | null;
+  /** First clip only: comes in from black with this transition over `seconds`. */
+  intro?: { type: TransitionType; seconds: number } | null;
   /** CSS filter for the clip's look (colour), applied under the transition. */
   look: string;
   /** Measured shake to remove (stabilized clips): per-frame offsets, fractions of the frame. */
@@ -115,6 +117,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
   const stage = useRef<HTMLElement | null>(null);
   const wash = useRef<HTMLDivElement | null>(null);
   const gpu = useRef<GlCompositor | null>(null);
+  const blackFrame = useRef<HTMLCanvasElement | null>(null); // the intro's "clip before"
   const size = useRef({ width: 1, height: 1 });
 
   const total = () => {
@@ -275,9 +278,12 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
 
     // Transition between the two visible clips, if any.
     const [aIndex, bIndex] = visible.length > 1 ? [visible[0], visible[visible.length - 1]] : [visible[0], -1];
+    // The first clip's intro: a transition from black (the clip plays the "B" part).
+    const intro = bIndex < 0 && aIndex === 0 && list[0]?.intro && t < list[0].start + list[0].intro.seconds ? list[0].intro : null;
     const bItem = bIndex >= 0 ? list[bIndex] : null;
-    const progress = bItem && bItem.overlap > 0 ? clamp((t - bItem.start) / bItem.overlap, 0, 1) : 1;
-    const effect = bItem && bItem.transition ? transitionFrame(bItem.transition, progress) : null;
+    const progress = intro ? clamp((t - list[0].start) / intro.seconds, 0, 1)
+      : bItem && bItem.overlap > 0 ? clamp((t - bItem.start) / bItem.overlap, 0, 1) : 1;
+    const effect = intro ? transitionFrame(intro.type, progress) : bItem && bItem.transition ? transitionFrame(bItem.transition, progress) : null;
     // Pro (per-pixel) transitions: draw both clips through the shader; fall back to a cross-fade.
     let drewGpu = false;
     if (bItem?.transition && transitionInfo(bItem.transition)?.engine === 'gl' && gpu.current?.ready) {
@@ -290,12 +296,22 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
         drewGpu = gpu.current.draw(bItem.transition, progress, aSlot.el, bSlot.el, stageWidth * scale, stageHeight * scale, fitRef.current, moves);
       }
       if (drewGpu) gpu.current.canvas.style.filter = (progress < 0.5 ? list[aIndex].look : bItem.look) || 'none';
+    } else if (intro && transitionInfo(intro.type)?.engine === 'gl' && gpu.current?.ready) {
+      const slot = slots.current.find((entry) => entry.index === 0);
+      const scale = Math.min(2, window.devicePixelRatio || 1);
+      const { width: stageWidth, height: stageHeight } = size.current;
+      if (slot && slot.el.readyState >= 2) {
+        if (!blackFrame.current) { blackFrame.current = document.createElement('canvas'); blackFrame.current.width = 2; blackFrame.current.height = 2; }
+        const move = motionAt(list[0].motion, (t - list[0].start) / Math.max(0.01, list[0].duration));
+        drewGpu = gpu.current.draw(intro.type, progress, blackFrame.current, slot.el, stageWidth * scale, stageHeight * scale, fitRef.current, [move, move]);
+        if (drewGpu) gpu.current.canvas.style.filter = list[0].look || 'none';
+      }
     }
     // A clip style (Effects → Styles): draw the clip on screen through its shader.
     const styleItem = !drewGpu ? list[aIndex] : null;
     const style = styleItem ? effectInfo(styleItem.effect?.id)?.style : undefined;
     const graded = !!styleItem?.grade?.some((value) => value !== 0) || !!styleItem?.hsl || !!styleItem?.wheels || !!styleItem?.curves;
-    if (styleItem && (style || graded) && gpu.current?.ready && bIndex < 0) {
+    if (styleItem && (style || graded) && gpu.current?.ready && bIndex < 0 && !intro) {
       const slot = slots.current.find((entry) => entry.index === aIndex);
       const scale = Math.min(2, window.devicePixelRatio || 1);
       const { width: stageWidth, height: stageHeight } = size.current;
@@ -326,7 +342,7 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
 
     slots.current.forEach((slot) => {
       const el = slot.el;
-      const role = slot.index === aIndex ? 'a' : slot.index === bIndex ? 'b' : null;
+      const role = intro && slot.index === 0 ? 'b' : slot.index === aIndex ? 'a' : slot.index === bIndex ? 'b' : null;
       const item = slot.index >= 0 ? list[slot.index] : null;
       if (!role || !item) {
         // Hidden: either preloading (paused on its first frame) or spare.
@@ -355,12 +371,12 @@ export function useWebReel(items: WebPlayItem[], masterVolume: number, onLoadErr
 
       // Sound: the clip's level, crossfading through a transition.
       const base = clamp((item.volume ?? 1) * volumeRef.current, 0, 1);
-      const share = bIndex >= 0 ? (role === 'a' ? 1 - progress : progress) : 1;
+      const share = bIndex >= 0 || intro ? (role === 'a' ? 1 - progress : progress) : 1; // the intro fades the sound in
       if (settable) {
         el.volume = clamp(base * share, 0, 1);
         el.muted = !slot.unlocked || base <= 0;
       } else {
-        const loud = bIndex >= 0 ? (role === 'a' ? progress < 0.5 : progress >= 0.5) : true;
+        const loud = bIndex >= 0 || intro ? (role === 'a' ? progress < 0.5 : progress >= 0.5) : true;
         el.muted = !slot.unlocked || base <= 0 || !loud;
       }
 

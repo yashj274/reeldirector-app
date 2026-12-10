@@ -95,7 +95,7 @@ test('setting transitions and the export payload', () => {
     { id: 'b', type: 'video', src: 'u/p/b.mp4', shotIndex: 1, inPoint: 0, outPoint: 2, speed: 1, volume: 1, sourceDuration: 2 },
     { id: 'c', type: 'video', src: 'u/p/a.mp4', shotIndex: 0, inPoint: 0, outPoint: 1, speed: 1, volume: 1, sourceDuration: 2 },
   ]) }] };
-  assert.equal(setTransition(doc, 'a', { type: 'dissolve', duration: 0.5 }), doc, 'the first clip has no joint before it');
+  assert.equal(docDuration(setTransition(doc, 'a', { type: 'dissolve', duration: 0.5 })), docDuration(doc), 'an intro from black adds no overlap');
   doc = setTransition(doc, 'b', { type: 'whip', duration: 0.3 });
   const payload = toExportPayload(doc, { clips: [] }, {});
   assert.deepEqual(payload.segments.map((segment) => segment.transition_in), [null, { type: 'whip_left', duration: 0.3 }, null]);
@@ -408,4 +408,22 @@ test('track icons: muted clip sound / audio and hidden text leave the export; hi
   assert.equal(visibleDoc(doc).tracks.find((track) => track.kind === 'text').items.length, 0);
   doc = toggleTrack(doc, 'text');
   assert.equal(doc.tracks.find((track) => track.kind === 'text').hidden, undefined, 'tap again to show');
+});
+
+test('intro transition: the first clip can come in from black without changing the reel length', async () => {
+  const { setTransition, introSeconds, splitItem } = await import('../src/editor/editDoc.ts');
+  const clip = (id) => ({ id, type: 'video', src: id, shotIndex: 0, inPoint: 0, outPoint: 3, speed: 1, volume: 1, sourceDuration: 3 });
+  let doc = { version: 2, id: 'd', aspect: '9:16', fps: 30, resolution: '1080p', tracks: [{ id: 'main', kind: 'main', items: reflowMain([clip('a'), clip('b')]) }] };
+  doc = setTransition(doc, 'a', { type: 'dissolve', duration: 0.8 });
+  const main = doc.tracks[0].items;
+  assert.equal(main[0].transitionIn.type, 'dissolve');
+  assert.deepEqual([main[0].start, main[1].start, docDuration(doc)], [0, 3, 6], 'no overlap: same length');
+  assert.equal(introSeconds(main), 0.8);
+  assert.equal(toExportPayload(doc, { clips: [] }, {}).segments[0].transition_in.type, 'dissolve');
+  // A split makes a new cut that takes a transition like any other.
+  const split = splitItem(doc, 'b', 4.5);
+  const withCut = setTransition(split.doc, split.id, { type: 'dissolve', duration: 0.4 });
+  const pieces = withCut.tracks[0].items;
+  assert.equal(pieces.length, 3);
+  assert.equal(pieces[2].transitionIn.type, 'dissolve');
 });

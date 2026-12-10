@@ -99,8 +99,9 @@ export function reflowMain(items: VideoItem[]): VideoItem[] {
   let cursor = 0;
   return items.map((item, index) => {
     const speed = SPEEDS.includes(item.speed as any) ? item.speed : 1;
-    const transition = index ? normalizeTransition(item.transitionIn) : null;
-    const overlap = transition ? jointOverlap(transition.duration, durations[index - 1], durations[index]) : 0;
+    // On the first clip the transition is an intro from black: it overlaps nothing.
+    const transition = normalizeTransition(item.transitionIn);
+    const overlap = transition && index ? jointOverlap(transition.duration, durations[index - 1], durations[index]) : 0;
     const start = round(Math.max(0, cursor - overlap));
     const next: VideoItem = { ...item, speed, start, duration: durations[index], transitionIn: transition ?? undefined };
     if (!transition) delete (next as any).transitionIn;
@@ -110,6 +111,12 @@ export function reflowMain(items: VideoItem[]): VideoItem[] {
 }
 
 /** The overlap (seconds) between clip `index` and the clip before it; 0 for a plain cut. */
+/** Seconds of the first clip's intro from black (0 = none); half the clip at most, like a joint. */
+export function introSeconds(items: VideoItem[]) {
+  const transition = items[0] ? normalizeTransition(items[0].transitionIn) : null;
+  return transition ? jointOverlap(transition.duration, items[0].duration, items[0].duration) : 0;
+}
+
 export function overlapBefore(items: VideoItem[], index: number) {
   if (index < 1 || !items[index] || !items[index - 1]) return 0;
   return round(Math.max(0, items[index - 1].start + items[index - 1].duration - items[index].start));
@@ -361,7 +368,7 @@ export function addItem(doc: EditProject, kind: Exclude<TrackKind, 'main'>, item
 export function setTransition(doc: EditProject, id: string, transition: Transition): EditProject {
   const items = mainItems(doc);
   const index = items.findIndex((item) => item.id === id);
-  if (index < 1) return doc;
+  if (index < 0) return doc;
   const next = normalizeTransition(transition) ?? undefined;
   return setMain(doc, items.map((item) => (item.id === id ? { ...item, transitionIn: next } : item)));
 }
@@ -369,7 +376,7 @@ export function setTransition(doc: EditProject, id: string, transition: Transiti
 /** Use one transition at every joint. */
 export function setAllTransitions(doc: EditProject, transition: Transition): EditProject {
   const items = mainItems(doc).map((item, index) => ({
-    ...item, transitionIn: index ? normalizeTransition(transition) ?? undefined : undefined,
+    ...item, transitionIn: index ? normalizeTransition(transition) ?? undefined : item.transitionIn, // the intro keeps its own
   }));
   return setMain(doc, items);
 }
@@ -619,7 +626,7 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
     playback_rate: item.speed, volume: getTrack(doc, 'main').muted ? 0 : clamp(item.volume ?? 1, 0, 1),
     filter_preset: item.filter?.presetId || 'original', brightness: clamp(item.brightness || 0, -0.5, 0.5),
     filter_intensity: round(clamp(item.filter?.intensity ?? 1, 0, 1), 2),
-    transition_in: index ? transitionPayload(item.transitionIn) : null,
+    transition_in: transitionPayload(item.transitionIn), // on the first clip: an intro from black
     // The clip's keyframes with its effect's zoom on top; the preview uses the same keys.
     ...(cleanMotion(effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration)) ? { motion: cleanMotion(effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration)) } : {}),
     ...(effectFades(item.effect, item.duration).fadeIn ? { fade_in: effectFades(item.effect, item.duration).fadeIn } : {}),
