@@ -234,7 +234,7 @@ Upload flow: New reel → "I already have clips" → /project/[id]/upload (expo-
 editor/clipFramesCache.ts) → editor with auto=1. Editing rules adapted from the owner's video-edit skill (best take, cut dead
 time, text off faces and inside the Reels safe area: autoStyles SAFE_TOP/SAFE_BOTTOM). Word-based cuts and spoken captions from
 that skill need speech-to-text (not set up; owner said no auto captions yet).
-Edit for me reads the clips (PR #108, ideas from browser-use/video-use): `backend/clip_analysis.py` downloads each clip
+Edit for me reads the clips (PR #109, ideas from browser-use/video-use): `backend/clip_analysis.py` downloads each clip
 (≤120 MB, 2 at a time, 35 s budget), makes one 6-keyframe filmstrip (960x284, ~360 tokens, replaces separate frames) and a
 sound profile (level every 0.1 s: loud moments, quiet cut points). The AI prompt gets both plus story shapes; the plan returns
 `cut_points` and autoStyles snaps trims to a quiet moment within 0.35 s. Export: 30 ms audio fade at both ends of every clip
