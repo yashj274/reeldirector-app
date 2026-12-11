@@ -591,6 +591,10 @@ export default function EditorScreen() {
     setToolError('');
     setTool('editForMe');
     if (efRef.current && !fresh) return; // the styles are ready: just show them again
+    if (!mainItems(doc).length) {
+      setEfState({ phase: 'error', message: 'Add or record some clips first, then AI can edit them for you.' });
+      return;
+    }
     setEfSelected(null);
     setEfState({ phase: 'working', step: 'Watching your clips…' });
     track('edit_for_me_started');
