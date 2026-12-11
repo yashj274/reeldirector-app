@@ -157,6 +157,9 @@ Gaps / next steps, in order:
    `analytics.record("payment", props={"amount", "currency", "plan"}, user_id=...)` and
    set `PAYMENTS_PROVIDER` on Render.
 
+10. **At release (owner, 11 Dec):** add a daily "Edit for me" limit for free users (e.g. 3 a day; today only the
+   shared AI limits apply: 10 per 10 min, AI_LIMIT_DAILY_PER_USER) and decide PREMIUM_EDITS_FOR_ALL vs Pro-only.
+
 ## Added 9 Dec 2026 (PRs #57–#61)
 
 - Full-screen take review: rating is one slim line, tap for details (`camera/ClipReview.tsx`).
