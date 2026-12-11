@@ -599,33 +599,41 @@ export default function EditorScreen() {
     setEfState({ phase: 'working', step: 'Watching your clips…' });
     track('edit_for_me_started');
     try {
-      const [answer, premium] = await Promise.all([
+      const hadMusic = (getTrack(doc, 'audio').items as AudioItem[]).some((item) => item.role === 'music') || !!project?.soundtrack?.storage_path;
+      // Everything that does not need the AI's answer runs while the AI works.
+      // Built-in library tracks are composed on a known beat grid starting at 0.
+      const libraryBpm = project?.soundtrack?.library?.source === 'builtin' ? Number(project.soundtrack.library.bpm) || 0 : 0;
+      const [answer, premium, library, ownBeats] = await Promise.all([
         api.editForMe(id, framesFor(id)).catch((error: any) => { console.warn('Edit for me plan failed:', error); return null; }),
         api.premiumEdits(),
+        hadMusic ? Promise.resolve(null) : api.musicLibrary().catch(() => null),
+        hadMusic && !libraryBpm ? api.analyzeMusicBeats(id).then((value: any) => value?.beat_times || []).catch(() => []) : Promise.resolve(null),
       ]);
       setPremiumEdits(premium || !!answer?.premium_allowed);
       const plan: AutoPlan = answer && Array.isArray(answer.order) ? answer : fallbackPlan(doc, project?.title || '');
       let base = doc;
+      let bpm = libraryBpm;
       // Music: the user's own if there is one, otherwise a library track in the reel's mood.
-      const hasMusic = (getTrack(doc, 'audio').items as AudioItem[]).some((item) => item.role === 'music');
-      if (!hasMusic && !project?.soundtrack?.storage_path) {
-        setEfState({ phase: 'working', step: 'Choosing music…' });
+      if (!hadMusic && library?.tracks?.length) {
+        setEfState({ phase: 'working', step: 'Adding music…' });
         try {
-          const library = await api.musicLibrary();
-          const tracks = library.tracks || [];
+          const tracks = library.tracks;
           const pick = tracks.find((entry) => entry.mood === plan.music_mood) || tracks.find((entry) => entry.mood === 'Upbeat') || tracks[0];
-          if (pick) {
-            await api.useLibraryTrack(id, pick);
-            const loaded = await editor.refreshProject();
-            if (loaded) base = reconcile(doc, loaded);
-          }
+          await api.useLibraryTrack(id, pick);
+          const loaded = await editor.refreshProject();
+          if (loaded) base = reconcile(doc, loaded);
+          bpm = pick.source === 'builtin' ? Number(pick.bpm) || 0 : 0;
         } catch (error) {
           console.warn('Edit for me: no music added', error);
         }
       }
-      let beats: number[] = [];
-      if ((getTrack(base, 'audio').items as AudioItem[]).some((item) => item.role === 'music')) {
-        setEfState({ phase: 'working', step: 'Finding the beat…' });
+      // Library tracks keep a steady tempo, so their beats are known without measuring them.
+      let beats: number[] = (ownBeats || []).filter((beat: number) => Number.isFinite(beat));
+      const music = (getTrack(base, 'audio').items as AudioItem[]).find((item) => item.role === 'music');
+      if (music && bpm >= 30 && bpm <= 240) {
+        const length = music.sourceDuration || 120;
+        beats = Array.from({ length: Math.floor(length * bpm / 60) + 1 }, (_value, index) => Math.round(index * 60000 / bpm) / 1000);
+      } else if (music && !beats.length && !hadMusic) {
         try {
           const analysis = await api.analyzeMusicBeats(id);
           beats = (analysis.beat_times || []).filter((beat: number) => Number.isFinite(beat));

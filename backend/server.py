@@ -2312,8 +2312,8 @@ UI_TRANSLATION_SOURCE = {
     "soundtrack": "Soundtrack", "resolution": "Resolution",
     "rendering_video": "Rendering your video…", "saving": "Saving…",
     "reel_name_example": "Example: Sunset rooftop", "audience_example": "Example: families, students, food lovers",
-    "move_static": "Hold still", "move_pan_left": "Pan left", "move_pan_right": "Pan right",
-    "move_tilt_up": "Tilt up", "move_tilt_down": "Tilt down", "move_dolly_in": "Move closer",
+    "move_static": "Hold still", "move_pan_left": "Turn slowly left", "move_pan_right": "Turn slowly right",
+    "move_tilt_up": "Point the phone up slowly", "move_tilt_down": "Point the phone down slowly", "move_dolly_in": "Move closer",
     "move_dolly_out": "Step back", "move_tracking": "Follow the subject", "move_orbit": "Circle the subject",
     "move_reveal": "Slide aside to reveal", "move_handheld": "Move gently",
     "custom": "Custom",
@@ -2567,7 +2567,7 @@ async def translate_ui(language_code: str):
 STORYBOARD_SYSTEM = """You are a culturally informed film director and short-form video scriptwriter.
 Return ONLY one JSON object with `title`, `concept`, `style`, `goal`, `totalDuration`, `hook`, `cta`, and `shots`. Choose a natural number of distinct shots for this story: usually 3 to 12, with fewer for a simple idea and more only when the description has meaningful story beats. Do not force every reel into the same shot count or timing. Each shot includes `shotNumber` (1-based), `purpose` (hook/detail/action/hero/cta), `shotType`, `duration`, `cameraMovement`, `animationTemplate`, `subjectPosition`, `cameraStart`, `cameraEnd`, `instruction`, `voiceover`, `onScreenText`, and `difficulty` (easy/medium/advanced), plus `title` and `description`.
 Use these movements: static, pan_left, pan_right, tilt_up, tilt_down, dolly_in, dolly_out, tracking, orbit, reveal, handheld. Use these shot types: extreme_wide, wide, medium, close_up, extreme_close_up. Each duration must be 1.5 to 12 seconds; when there is no requested total, choose a natural total for the story.
-Keep each on-camera `instruction` to one simple sentence of 12 words or fewer, in the requested language. It must tell the creator what to frame, what single move to make, and where to finish; beginner wording uses everyday words and no camera jargon. Make `cameraStart`, `cameraEnd`, and `subjectPosition` agree with the instruction and movement animation. Keep descriptions to one useful sentence. Voiceover and on-screen text are optional; use empty strings when they do not help the story.
+Keep each on-camera `instruction` to one short sentence of 8 words or fewer, in the requested language, in everyday words a 12-year-old understands and with no camera jargon (no pan, tilt, dolly, orbit, frame, angle, close-up): what to point the phone at and the one move to make, e.g. "Start on the cake, then walk slowly closer". Make `cameraStart`, `cameraEnd`, and `subjectPosition` agree with the instruction and movement animation. Keep descriptions to one useful sentence. Voiceover and on-screen text are optional; use empty strings when they do not help the story.
 Write `concept` as a warm, natural mini-script of 2–4 flowing sentences that could be spoken by a real person. Tell this creator's specific story and emotional progression; do not summarize the production plan or write a list of commands. Give each shot description a human reason to care about the moment, while keeping camera instructions separate and brief. Use natural phrasing and varied rhythm; avoid stock openings, clichés, generic praise, filler, stiff AI-sounding language, and repeated wording. Add concise, speakable voiceover only when it strengthens this story; otherwise leave it empty. Keep on-screen text short and purposeful.
 Build a beginning, middle, and ending that tells this user's story. Make the opening a visual hook or reveal, not an automatic generic wide shot. Each later shot must add a new story beat, subject, scale, or angle; finish with a memorable payoff or a goal-specific invitation. For an office, showroom, shop, or interior showcase, reveal the entrance or strongest real view first, then show the space, distinctive features, real activity if present, and a final hero view. Use opening doors only when the scan or creator confirms doors. For a ceremony, build from anticipation and meaningful details toward authentic people or rituals only when present, then a personal closing memory. For travel, reveal the place, guide the viewer through a safe path, show a distinctive landmark or texture, and finish on the strongest view. For other ideas, derive a fresh arc from the creator's explanation rather than reusing a category template.
 No prose outside JSON. Be specific to the user's purpose and audience. Infer cultural meaning from clear event names (for example, a mehndi is commonly a South Asian pre-wedding celebration centered on henna art, close family moments, music, and ritual); use that understanding respectfully, adapt details to the supplied scene scan, and never invent people or rituals that the user did not describe or the image does not support. Use the scan to select real visible subjects, positions, backgrounds, and feasible moves; name the chosen subject in each relevant shot. Without a reliable scan, use only objects and actions the creator described, and give a shootable framing plan that can be adapted to the real location. Never write a direction that could fit any reel unchanged: replace vague lines like “show the scene,” “film a detail,” or “move closer” with a named target, clear starting frame, one controlled move, and a clear ending frame. Vary shot size and movement without repeating the same subject unnecessarily. Before returning JSON, silently review every shot for story progression, filmability, scan truth, and a movement that matches its animation; rewrite any weak or generic shot."""
@@ -3216,9 +3216,11 @@ Keep event and cultural context in mind, but describe only visual evidence in th
 
 # ---------------- AI: Director Instruction ----------------
 DIRECTOR_SYSTEM = """You are a live film director standing next to a non-professional who is filming one planned shot on a phone.
-Your job is to get them from what the camera sees NOW to the planned shot, with one clear instruction (up to 10 words).
+Your job is to get them from what the camera sees NOW to the planned shot, with ONE simple instruction.
+Talk like a friend helping, not a film crew: short everyday words a 12-year-old understands.
 Return ONLY a compact JSON object:
-- instruction (up to 10 words, an imperative the person can do right away)
+- instruction (2 to 6 words, starting with a verb, one action only, e.g. "Step closer", "Move the phone left",
+  "Point the phone down a bit", "Hold still, then record", "Walk slowly toward the cake")
 - arrow_direction (one of: none, up, down, left, right, forward, back, rotate_cw, rotate_ccw)
 - ready (boolean: true only if the frame already matches the planned subject, shot size and angle)
 - confidence (0-100)
@@ -3228,7 +3230,11 @@ Rules:
 3. If the planned subject is NOT in frame, tell them how to find it or set it up (e.g. "Turn left to the table with the turmeric", "Hold the turmeric bowl up to the lens"). Use the scan positions when helpful.
 4. If the frame cannot become the planned shot here, say the smallest useful step toward it (e.g. "Bring the flowers into view").
 5. Refer to people neutrally ("the person", "your subject", "them"); never describe gender, age, body or appearance.
-6. When ready is true, say a short go-ahead such as "Perfect, hold steady and record".
+6. When ready is true, say a short go-ahead such as "Perfect! Hold still and record".
+7. Never use camera words: no pan, tilt, dolly, track, orbit, frame, shot, angle, composition, rule of thirds,
+   headroom, close-up, wide, medium, focus, exposure. Say what to do with the body or the phone instead
+   ("Turn slowly left", "Get closer to the plate", "Make the cup bigger on screen").
+8. One step at a time: never join two actions with "and" (except "Hold still, then record").
 No prose. No markdown. Do not narrate the scan or repeat the shot description."""
 
 
@@ -3250,7 +3256,7 @@ Shot size: {shot['shot_size']}
 Camera movement: {shot['camera_movement']}
 Planned direction: {shot.get('instruction') or shot['direction']}
 Reel: {doc.get('title') or ''} ({doc.get('shoot_type') or ''}, {doc.get('style') or ''}). Purpose: {doc.get('purpose') or ''}
-Environment scan (objects and positions in this place): {json.dumps(doc.get('scene_map') or {}, ensure_ascii=False)[:2500]}
+Environment scan (objects and positions in this place): {json.dumps(doc.get('scene_map') or {}, ensure_ascii=False)[:1200]}
 {("How professional reels film this kind of shot (use it to choose the framing, angle and how slowly to move; never mention it):" + chr(10) + technique) if technique else ""}
 Reply in {language}.
 
@@ -3258,7 +3264,7 @@ Look at the current camera frame. Is the planned subject in it, at the planned s
     try:
         images = [body.image_base64] if body.image_base64 else []
         raw = await chat_once(
-            DIRECTOR_SYSTEM, prompt, images, task="director", model=GEMINI_SCAN_MODEL, max_output_tokens=256,
+            DIRECTOR_SYSTEM, prompt, images, task="director", model=GEMINI_SCAN_MODEL, max_output_tokens=120,
             thinking_level="minimal", max_attempts=1, timeout=DIRECTOR_AI_TIMEOUT,
         )
         data = extract_json(raw)
@@ -4133,14 +4139,14 @@ def _small_jpeg(data: bytes, side: int = 512) -> Optional[str]:
         return None
 
 
-EDIT_FOR_ME_READ_SECONDS = 35.0  # reading the clips (filmstrip + sound) must not hold the user up longer
+EDIT_FOR_ME_READ_SECONDS = 25.0  # reading the clips (filmstrip + sound) must not hold the user up longer
 EDIT_FOR_ME_MAX_CLIP_BYTES = 120 * 1024 ** 2
 
 
 async def _read_clips(records: List[Dict[str, Any]], media_prefix: str) -> Dict[int, Dict[str, Any]]:
     """Filmstrip and sound profile per clip (clip_analysis.py). Clips that are too big or too slow are skipped."""
     found: Dict[int, Dict[str, Any]] = {}
-    gate = asyncio.Semaphore(2)
+    gate = asyncio.Semaphore(3)
     ffmpeg = _ffmpeg_executable()
 
     async def one(record: Dict[str, Any], folder: Path) -> None:
@@ -4157,13 +4163,17 @@ async def _read_clips(records: List[Dict[str, Any]], media_prefix: str) -> Dict[
             finally:
                 target.unlink(missing_ok=True)
 
-    with tempfile.TemporaryDirectory() as folder:
-        try:
-            await asyncio.wait_for(asyncio.gather(*(one(record, Path(folder)) for record in records)),
-                                   timeout=EDIT_FOR_ME_READ_SECONDS)
-        except asyncio.TimeoutError:
-            log.info("Edit for me: reading clips took too long; using what was read")
-    return found
+    # A clip still downloading when time runs out keeps writing here for a moment, so the folder
+    # is removed without failing on that.
+    folder = tempfile.mkdtemp(prefix="edit-for-me-")
+    try:
+        await asyncio.wait_for(asyncio.gather(*(one(record, Path(folder)) for record in records)),
+                               timeout=EDIT_FOR_ME_READ_SECONDS)
+    except asyncio.TimeoutError:
+        log.info("Edit for me: reading clips took too long; using what was read")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return dict(found)
 
 
 @api.post("/projects/{pid}/edit-for-me")
@@ -4192,7 +4202,9 @@ async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_lim
     for clip in records:
         shot = clip["shot_index"]
         strip = (read.get(shot) or {}).get("strip")
-        if strip:  # one filmstrip image beats several separate frames: more moments, fewer tokens
+        # One filmstrip beats several separate frames (more moments, fewer tokens), unless the clip has
+        # too few keyframes for a useful strip and the app sent its own frames.
+        if strip and (len(strip.get("times") or []) >= 3 or not sent.get(shot)):
             strips[shot] = strip
             continue
         if sent.get(shot):
