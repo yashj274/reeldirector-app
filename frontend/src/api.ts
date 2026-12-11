@@ -1,4 +1,5 @@
 import { isAdultConfirmed } from './ageGate';
+import { mediaContentType } from './mediaTypes';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
@@ -792,11 +793,11 @@ async function saveAudioTrack(
   const bytes = file.file ? await file.file.arrayBuffer() : await new File(file.uri).arrayBuffer();
   logBeta('upload', 'started');
   const { error } = await getSupabase().storage.from('project-media').upload(storagePath, bytes, {
-    contentType: file.mimeType || 'audio/mpeg', upsert: false,
+    contentType: mediaContentType('audio', file.mimeType, file.name), upsert: false,
   });
   if (error) { logBeta('upload', 'failed'); throw error; }
   const oldPath = project[track]?.storage_path;
-  const audioTrack = { storage_path: storagePath, title: file.name, content_type: file.mimeType || 'audio/mpeg', ...extra };
+  const audioTrack = { storage_path: storagePath, title: file.name, content_type: mediaContentType('audio', file.mimeType, file.name), ...extra };
   try {
     await updateProjectData({ ...project, [track]: audioTrack, updated_at: new Date().toISOString() });
   } catch (updateError) {
@@ -862,7 +863,7 @@ export const api = {
     const { File } = await import('expo-file-system');
     const bytes = file.file ? await file.file.arrayBuffer() : await new File(file.uri).arrayBuffer();
     const { error } = await getSupabase().storage.from('project-media').upload(storagePath, bytes, {
-      contentType: file.mimeType || 'audio/mpeg', upsert: false,
+      contentType: mediaContentType('audio', file.mimeType, file.name), upsert: false,
     });
     if (error) throw error;
     return request('/admin/music', { method: 'POST', body: JSON.stringify({ storage_path: storagePath, ...details }) });
@@ -1028,8 +1029,9 @@ export const api = {
   uploadBrollImage: async (project_id: string, file: { uri: string; name: string; mimeType?: string; file?: Blob; size?: number }) => {
     if (file.size && file.size > 20 * 1024 * 1024) throw new Error('Choose a B-roll image smaller than 20 MB.');
     const user = await currentUser();
-    const mimeType = file.mimeType || 'image/jpeg';
-    if (!mimeType.startsWith('image/')) throw new Error('Choose an image for the B-roll overlay.');
+    const picked = (file.mimeType || '').toLowerCase();
+    if (picked && !picked.startsWith('image/') && picked !== 'application/octet-stream') throw new Error('Choose an image for the B-roll overlay.');
+    const mimeType = mediaContentType('image', file.mimeType, file.name);
     const extension = (file.name.match(/\.([a-zA-Z0-9]{1,8})$/)?.[1] || (mimeType === 'image/png' ? 'png' : 'jpg')).toLowerCase();
     const path = `${user.id}/${project_id}/broll/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
     const { File } = await import('expo-file-system');
@@ -1160,7 +1162,7 @@ export const api = {
     const frame_storage_path = poster_base64 ? `${prefix}/${stamp}.jpg` : null;
     if (!video.uri && !video.blob) throw new Error('The recorded video is missing. Record the shot again.');
     const inferredMimeType = video.uri?.toLowerCase().endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
-    const mimeType = (video.mimeType || video.blob?.type || inferredMimeType).split(';')[0].trim();
+    const mimeType = mediaContentType('video', video.mimeType || video.blob?.type || inferredMimeType, video.uri);
     const extension = mimeType === 'video/webm' ? 'webm' : mimeType === 'video/quicktime' ? 'mov' : 'mp4';
     const video_storage_path = `${prefix}/${stamp}.${extension}`;
     const uploaded: string[] = [];
@@ -1312,8 +1314,9 @@ export const api = {
     if (file.size && file.size > 20 * 1024 * 1024) throw new Error('Choose a B-roll image smaller than 20 MB.');
     const user = await currentUser();
     const project = await readProject(project_id);
-    const mimeType = file.mimeType || 'image/jpeg';
-    if (!mimeType.startsWith('image/')) throw new Error('Choose an image for the B-roll overlay.');
+    const picked = (file.mimeType || '').toLowerCase();
+    if (picked && !picked.startsWith('image/') && picked !== 'application/octet-stream') throw new Error('Choose an image for the B-roll overlay.');
+    const mimeType = mediaContentType('image', file.mimeType, file.name);
     const extension = (file.name.match(/\.([a-zA-Z0-9]{1,8})$/)?.[1] || (mimeType === 'image/png' ? 'png' : 'jpg')).toLowerCase();
     const path = `${user.id}/${project_id}/broll/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
     const { File } = await import('expo-file-system');
