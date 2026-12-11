@@ -1,3 +1,4 @@
+import { isAdultConfirmed } from './ageGate';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
@@ -877,6 +878,18 @@ export const api = {
   adminUsers: async (page = 1) => request(`/admin/users?page=${page}&per_page=20`),
   adminProjects: async (page = 1) => request(`/admin/projects?page=${page}&per_page=20`),
   deleteAccount: async () => request('/account', { method: 'DELETE' }),
+  /** True when the signed-in account has not yet confirmed it is 18+ (e.g. Google/Apple sign-in). */
+  needsAgeCheck: async (): Promise<boolean> => {
+    const { data } = await getSupabase().auth.getSession();
+    const user = data.session?.user;
+    return !!user && !isAdultConfirmed(user.user_metadata);
+  },
+  /** Record that the user confirmed they are 18 or older (the birth date itself is not stored). */
+  confirmAdult: async () => {
+    const { error } = await getSupabase().auth.updateUser({ data: { adult_confirmed_at: new Date().toISOString() } });
+    if (error) throw error;
+    await getSupabase().auth.refreshSession().catch(() => null);
+  },
   studioOverview: async () => request('/admin/studio/overview'),
   studioReferences: async (category = '', q = '') =>
     request(`/admin/references?category=${encodeURIComponent(category)}&q=${encodeURIComponent(q)}`),
@@ -891,7 +904,7 @@ export const api = {
     request('/admin/references/import/instagram', { method: 'POST', body: JSON.stringify({ username, category, count }) }),
   studioChat: async (message: string, history: { role: 'user' | 'assistant'; content: string }[]) =>
     request('/admin/studio/chat', { method: 'POST', body: JSON.stringify({ message, history }) }),
-  signup: async (email: string, password: string, name: string) => {
+  signup: async (email: string, password: string, name: string, adultConfirmedAt?: string) => {
     const creatorSkillLevel = await AsyncStorage.getItem(CREATOR_SKILL_KEY);
     const emailRedirectTo = Platform.OS === 'web' && typeof window !== 'undefined'
       ? `${window.location.origin}/auth/callback`
@@ -900,7 +913,10 @@ export const api = {
       email,
       password,
       options: {
-        data: { name, full_name: name, creator_skill_level: isCreatorSkillLevel(creatorSkillLevel) ? creatorSkillLevel : 'beginner' },
+        data: {
+          name, full_name: name, creator_skill_level: isCreatorSkillLevel(creatorSkillLevel) ? creatorSkillLevel : 'beginner',
+          ...(adultConfirmedAt ? { adult_confirmed_at: adultConfirmedAt } : {}),
+        },
         emailRedirectTo,
       },
     });

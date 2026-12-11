@@ -372,6 +372,8 @@ async def current_user(authorization: Optional[str] = Header(None)) -> Dict[str,
         "creator_skill_level": skill_level if skill_level in {"beginner", "creator", "pro"} else "beginner",
         "creator_style_profile": sanitize_creator_style_profile(metadata.get("creator_style_profile")),
         "is_admin": is_admin_email(account.email),
+        # Self-declared 18+ (DPDP: under-18 data needs a parent's consent, so the app is adults-only).
+        "adult_confirmed": bool(metadata.get("adult_confirmed_at")),
     }
 
 
@@ -2044,6 +2046,8 @@ def project_out(doc: Dict[str, Any]) -> Dict[str, Any]:
 
 @api.post("/projects")
 async def create_project(body: QuestionnaireIn, user=Depends(current_user)):
+    if not user.get("adult_confirmed", True):
+        raise HTTPException(403, "Please confirm your age first: ReelDirector is for people 18 and older.")
     pid = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
     doc = {
@@ -2365,6 +2369,7 @@ UI_TRANSLATION_SOURCE = {
     "delete_project_action": "Delete",
     "delete_project_failed": "Could not delete this project. Please try again.",
     "reel_ready": "Your reel is ready", "edit_this_video": "Edit this video", "music_library": "Music library",
+    "age_title": "One quick check", "age_birth_label": "Date of birth", "age_birth_placeholder": "Date of birth (DD/MM/YYYY)", "age_birth_hint": "ReelDirector is for people 18 and older. We only keep that you confirmed this, not your birth date.", "age_enter_birth_date": "Enter your date of birth as DD/MM/YYYY.", "age_under_18_title": "Sorry, you need to be 18", "age_under_18": "ReelDirector is only for people 18 and older for now, so we can’t create an account for you.", "ok_word": "OK",
     "voice_permission_needed": "Allow the microphone and speech recognition in your phone’s Settings to speak your idea.",
     "start_mode_shoot": "Film it with the AI director", "start_mode_shoot_hint": "AI plans the shots and guides your camera", "start_mode_upload": "I already have clips", "start_mode_upload_hint": "Describe it, upload your videos, AI edits the reel", "upload_next": "Next: choose your clips", "upload_title": "Your clips", "upload_add": "Choose videos", "upload_add_more": "Add more", "upload_hint": "Pick up to 20 videos. AI finds the best moments and edits them into a reel.", "upload_start": "Upload and edit for me", "upload_progress": "Uploading {done} of {total}…", "upload_too_many": "Pick up to 20 clips.", "upload_failed": "Some clips could not be uploaded. Try again.", "upload_remove": "Remove", "upload_too_big": "This video is too big (over 500 MB). Trim it first.",
     "edit_again_editor": "Reel editor", "edit_again_editor_hint": "Trim, transitions, text, music, effects",
