@@ -260,7 +260,7 @@ older accounts) go to `/(auth)/age` from the tabs guard; under 18 → account de
 without `adult_confirmed`. Privacy/Terms updated (18+, usage events, no screen/keystroke recording). Checked: no session replay
 or third-party trackers; only the Supabase publishable key is in the app bundle. Paid plans: follow docs/PAYMENTS_RULES.md
 (in-app 2-tap cancel, price/renewal shown, RBI pre-debit notice via Razorpay Subscriptions + our own reminder).
-Free iPhone install (PR #116): docs/IPHONE_FREE_INSTALL.md. `npm run iphone` = IOS_PERSONAL_TEAM=1 expo run:ios --device
+Free iPhone install (PR #117): docs/IPHONE_FREE_INSTALL.md. `npm run iphone` = IOS_PERSONAL_TEAM=1 expo run:ios --device
 --configuration Release on the owner's Mac with a free Apple ID (7-day expiry). app.config.js drops `usesAppleSignIn` and uses
 IOS_BUNDLE_ID (from frontend/.env.local) for personal-team builds. xtool does not fit (Swift-only; this is React Native).
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
