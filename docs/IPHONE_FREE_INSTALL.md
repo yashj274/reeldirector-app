@@ -10,6 +10,11 @@ which needs Xcode on a Mac to build. Xcode is free, so the result is the same: n
 
 ## One-time setup (about 1 hour, mostly downloads)
 
+0. **Check your macOS first.** Xcode needs a recent macOS (the newest Xcode asks for macOS 26.6 or
+   later). Apple menu → System Settings → General → **Software Update**: install any update and
+   restart. If the App Store still says your macOS is too old (or your Mac can't update), download an
+   older Xcode that fits your macOS from developer.apple.com/download/all (free Apple ID; the list
+   shows the macOS each version needs; ReelDirector needs Xcode 16 or newer).
 1. **Xcode**: install it from the Mac App Store (free, large). Open it once and accept the terms.
    In Xcode → Settings → Accounts, press **+** → Apple ID and sign in with your normal Apple ID.
 2. **Tools** (in Terminal):
