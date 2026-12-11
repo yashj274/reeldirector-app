@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter, useSegments } from 'expo-router';
 
-import { getSupabase, hasSupabaseConfig } from '@/src/supabase';
+import { getSupabase, hasSupabaseConfig, IS_PREVIEW_BUILD } from '@/src/supabase';
 import { BrandLoader } from '@/src/BrandLoader';
 
 import { isPublicRoute } from '@/src/authRoutes';
@@ -16,7 +16,8 @@ type AuthState = 'checking' | 'signed-in' | 'signed-out';
 export function useAuthGate() {
   const router = useRouter();
   const segments = useSegments() as string[];
-  const [state, setState] = useState<AuthState>(hasSupabaseConfig() ? 'checking' : 'signed-in');
+  // A preview build without its own preview database is never treated as signed in.
+  const [state, setState] = useState<AuthState>(hasSupabaseConfig() ? 'checking' : IS_PREVIEW_BUILD ? 'signed-out' : 'signed-in');
 
   useEffect(() => {
     if (!hasSupabaseConfig()) return;
