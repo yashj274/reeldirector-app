@@ -3,7 +3,7 @@ import { Tabs, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { getToken } from '@/src/api';
+import { api, getToken } from '@/src/api';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 import { BrandLoader } from '@/src/BrandLoader';
@@ -17,8 +17,13 @@ export default function TabsLayout() {
     let mounted = true;
     getToken().then((token) => {
       if (!mounted) return;
-      if (token) setAuthChecked(true);
-      else router.replace('/(auth)/login');
+      if (!token) { router.replace('/(auth)/login'); return; }
+      // Accounts that have not confirmed they are 18+ (Google/Apple sign-in, older accounts) confirm first.
+      api.needsAgeCheck().then((needed) => {
+        if (!mounted) return;
+        if (needed) router.replace('/(auth)/age' as any);
+        else setAuthChecked(true);
+      }).catch(() => { if (mounted) setAuthChecked(true); });
     }).catch(() => {
       if (mounted) router.replace('/(auth)/login');
     });

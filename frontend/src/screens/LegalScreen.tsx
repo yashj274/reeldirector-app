@@ -7,7 +7,7 @@ import { useRouter } from 'expo-router';
 import { theme } from '@/src/theme';
 import { APP_NAME } from '@/src/brand';
 
-export const LEGAL_UPDATED = '8 December 2026';
+export const LEGAL_UPDATED = '11 December 2026';
 
 type Section = { heading: string; body: string[] };
 
@@ -27,6 +27,8 @@ const PRIVACY: Section[] = [
       'Your media: video clips you record or upload, still frames taken from them, environment-scan photos, audio you add, and the reels you export.',
       'Camera and microphone: used only while the camera screen is open and you allow access. Recording happens only when you press record.',
       'Basic technical data: request logs (such as time, error messages and the type of request) kept by our hosting providers to run and secure the service.',
+      'Usage events: which screens you open, which features you use and how long things take, so we can fix problems and improve the app. We do not record your screen, your taps or what you type.',
+      'Your age confirmation: at sign-up you give your date of birth to confirm you are 18 or older. We keep only the time you confirmed this, not your birth date.',
       'We do not sell your data, show ads, or use your videos to build advertising profiles.',
     ],
   },
@@ -70,7 +72,7 @@ const PRIVACY: Section[] = [
   },
   {
     heading: 'Children',
-    body: [`${APP_NAME} is not intended for children under 13, and we do not knowingly collect their data. Users under 18 should use the app with a parent or guardian's permission.`],
+    body: [`${APP_NAME} is only for people 18 and older. Sign-up asks for your date of birth, and we do not create accounts for anyone younger. If we learn that an account belongs to someone under 18, we delete it and its data.`],
   },
   {
     heading: 'Security',
@@ -87,7 +89,7 @@ const TERMS: Section[] = [
     heading: `Using ${APP_NAME}`,
     body: [
       `By creating an account or using ${APP_NAME} you agree to these terms. ${APP_NAME} is currently in beta: features may change, and the service may sometimes be unavailable.`,
-      'You must be at least 13 years old, and you are responsible for keeping your login details safe.',
+      'You must be at least 18 years old, and you are responsible for keeping your login details safe.',
     ],
   },
   {

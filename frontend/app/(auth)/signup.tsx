@@ -13,6 +13,7 @@ import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 import { APP_NAME } from '@/src/brand';
 import { SocialSignIn } from '@/src/SocialSignIn';
+import { checkBirthDate, formatBirthInput } from '@/src/ageGate';
 
 export default function Signup() {
   const t = useT();
@@ -20,6 +21,7 @@ export default function Signup() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [birth, setBirth] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -27,9 +29,12 @@ export default function Signup() {
   const submit = async () => {
     if (!name || !email || !password) { setErr('Fill all fields'); return; }
     if (password.length < 6) { setErr('Password must be 6+ characters'); return; }
+    const age = checkBirthDate(birth);
+    if (age === 'invalid' || age === 'future') { setErr(t('age_enter_birth_date')); return; }
+    if (age === 'child') { setErr(t('age_under_18')); return; }
     setBusy(true); setErr(null); setInfo(null);
     try {
-      const r = await api.signup(email.trim().toLowerCase(), password, name);
+      const r = await api.signup(email.trim().toLowerCase(), password, name, new Date().toISOString());
       if (r.requiresEmailConfirmation) {
         setInfo('Account created. Check your email to confirm it, then sign in.');
         return;
@@ -72,6 +77,14 @@ export default function Signup() {
                 placeholderTextColor={theme.color.onSurface3} secureTextEntry style={styles.text}
                 testID="signup-password-input" />
             </View>
+
+            <View style={styles.input}>
+              <TextInput value={birth} onChangeText={(text) => setBirth(formatBirthInput(text))}
+                placeholder={t('age_birth_placeholder')} placeholderTextColor={theme.color.onSurface3}
+                keyboardType="number-pad" maxLength={10} style={styles.text} testID="signup-birth-input"
+                accessibilityLabel={t('age_birth_label')} />
+            </View>
+            <Text style={styles.hint}>{t('age_birth_hint')}</Text>
 
             {err && <Text style={styles.err} testID="signup-error">{err}</Text>}
             {info && <Text style={styles.info} testID="signup-info">{info}</Text>}
@@ -117,5 +130,6 @@ const styles = StyleSheet.create({
   primaryText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },
   link: { fontFamily: theme.font.text, color: theme.color.onSurface2, textAlign: 'center', marginTop: 20 },
   err: { fontFamily: theme.font.text, color: theme.color.error, marginBottom: 8 },
+  hint: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, marginTop: -6, marginBottom: 12 },
   info: { fontFamily: theme.font.text, color: theme.color.brand, marginBottom: 8 },
 });

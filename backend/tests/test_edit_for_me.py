@@ -237,3 +237,10 @@ class HinglishTests(unittest.TestCase):
 
     def test_storyboard_understands_hinglish_descriptions(self):
         self.assertIn("Hinglish", server.STORYBOARD_SYSTEM)
+
+
+class AgeCheckTests(unittest.TestCase):
+    def test_projects_need_an_adult_account(self):
+        response = call("POST", "/api/projects", {**USER, "adult_confirmed": False}, json={"title": "Cafe", "shoot_type": "food", "purpose": "Cafe reel"})
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("18", response.json()["detail"])

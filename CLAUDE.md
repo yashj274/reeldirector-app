@@ -157,6 +157,7 @@ Gaps / next steps, in order:
    `analytics.record("payment", props={"amount", "currency", "plan"}, user_id=...)` and
    set `PAYMENTS_PROVIDER` on Render.
 
+11. **Before Razorpay goes live:** docs/PAYMENTS_RULES.md (easy cancel, renewal notice). Have a lawyer review Privacy/Terms.
 10. **At release (owner, 11 Dec):** add a daily "Edit for me" limit for free users (e.g. 3 a day; today only the
    shared AI limits apply: 10 per 10 min, AI_LIMIT_DAILY_PER_USER) and decide PREMIUM_EDITS_FOR_ALL vs Pro-only.
 
@@ -253,6 +254,12 @@ Voice typing in the phone app (PR #114): `src/voiceInput.ts` uses the browser's 
 expo-speech-recognition 3.1.3 (sdk-54 tag; Apple/Google recognizers via its ExpoWebSpeechRecognition wrapper) on iOS/Android,
 with permission request; config plugin in app.json (mic + speech permission texts). Needs a development/store build
 (not Expo Go); the mic button hides when recognition is unavailable.
+Launch compliance (PR #116, owner's checklist 11 Dec): 18+ only (DPDP: under-18 data needs verifiable parent consent).
+Sign-up asks date of birth (`src/ageGate.ts`), stores only `user_metadata.adult_confirmed_at`; accounts without it (Google/Apple,
+older accounts) go to `/(auth)/age` from the tabs guard; under 18 → account deleted + signed out. Server: POST /projects → 403
+without `adult_confirmed`. Privacy/Terms updated (18+, usage events, no screen/keystroke recording). Checked: no session replay
+or third-party trackers; only the Supabase publishable key is in the app bundle. Paid plans: follow docs/PAYMENTS_RULES.md
+(in-app 2-tap cancel, price/renewal shown, RBI pre-debit notice via Razorpay Subscriptions + our own reminder).
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup
