@@ -78,6 +78,16 @@ class PaymentTests(unittest.TestCase):
         self.assertFalse(server.premium_edits_allowed({"plan": "free", "is_admin": False}))
 
 
+def api_routes():
+    """Every route, whether FastAPI lists the included /api router flat or nested."""
+    seen, found = set(), []
+    for route in list(server.app.routes) + list(server.api.routes):
+        if isinstance(route, APIRoute) and (route.path, tuple(sorted(route.methods))) not in seen:
+            seen.add((route.path, tuple(sorted(route.methods))))
+            found.append(route)
+    return found
+
+
 def dependency_names(dependant) -> set:
     found = set()
     for item in dependant.dependencies:
@@ -95,13 +105,17 @@ PUBLIC_ROUTES = {"/", "/api/", "/api/events", "/api/telegram/webhook", "/api/ui/
 
 class AccessTests(unittest.TestCase):
     def test_every_other_route_needs_a_signed_in_user(self):
-        open_routes = {route.path for route in server.app.routes if isinstance(route, APIRoute)
-                       and not ({"current_user", "require_admin"} & dependency_names(route.dependant))}
+        routes = api_routes()
+        self.assertGreater(len(routes), 40, "the check must see the real routes")
+        open_routes = {route.path for route in routes
+                       if not ({"current_user", "require_admin"} & dependency_names(route.dependant))}
         self.assertEqual(open_routes - PUBLIC_ROUTES, set(), "new routes must require sign-in")
 
     def test_every_admin_route_needs_an_admin(self):
-        for route in server.app.routes:
-            if isinstance(route, APIRoute) and route.path.startswith("/api/admin"):
+        admin_routes = [route for route in api_routes() if route.path.startswith("/api/admin")]
+        self.assertGreater(len(admin_routes), 5)
+        for route in admin_routes:
+            if route.path.startswith("/api/admin"):
                 self.assertIn("require_admin", dependency_names(route.dependant), route.path)
 
     def test_projects_are_always_looked_up_with_the_owner(self):
@@ -134,6 +148,105 @@ class AccessTests(unittest.TestCase):
         self.assertLessEqual(chat.await_count, chunks, "one attempt, not one per request")
         self.assertGreater(chunks, 1)
         server._TRANSLATION_FAILED_AT.pop("ta", None)
+
+
+def call(method, url, user, **kwargs):
+    async def run():
+        server.app.dependency_overrides[server.current_user] = lambda: user
+        try:
+            transport = httpx.ASGITransport(app=server.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                return await client.request(method, url, **kwargs)
+        finally:
+            server.app.dependency_overrides.pop(server.current_user, None)
+    return asyncio.run(run())
+
+
+def token_with(claims: dict) -> str:
+    import base64
+    part = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"header.{part}.signature"
+
+
+class AdminTwoStepTests(unittest.TestCase):
+    ADMIN = {"id": "a1", "email": "owner@example.com", "is_admin": True}
+
+    def test_admin_pages_need_the_authenticator_code(self):
+        with patch.object(server, "build_admin_report", AsyncMock(return_value={})):
+            refused = call("GET", "/api/admin/analytics", {**self.ADMIN, "aal": "aal1"})
+            self.assertEqual(refused.status_code, 403)
+            self.assertIn("admin_two_step_required", refused.json()["detail"])
+            self.assertEqual(call("GET", "/api/admin/analytics", {**self.ADMIN, "aal": "aal2"}).status_code, 200)
+            self.assertEqual(call("GET", "/api/admin/analytics", {"id": "u", "email": "x@example.com", "is_admin": False,
+                                                                  "aal": "aal2"}).status_code, 403)
+        me = call("GET", "/api/auth/me", {**self.ADMIN, "aal": "aal1", "plan": "free"}).json()
+        self.assertTrue(me["admin_two_step_needed"])
+
+    def test_escape_hatch_and_token_reading(self):
+        with patch.dict("os.environ", {"ADMIN_REQUIRE_MFA": "0"}):
+            self.assertFalse(server.admin_mfa_required())
+        self.assertTrue(server.admin_mfa_required())
+        self.assertEqual(server.token_assurance(token_with({"aal": "aal2"})), "aal2")
+        self.assertEqual(server.token_assurance(token_with({"aal": "aal1"})), "aal1")
+        self.assertEqual(server.token_assurance("not-a-token"), "aal1")
+
+    def test_an_unconfirmed_email_is_never_admin(self):
+        class Account:
+            id = "a1"
+            email = "owner@example.com"
+            email_confirmed_at = None
+            user_metadata = {}
+            app_metadata = {}
+
+        class Answer:
+            user = Account()
+
+        class Auth:
+            async def get_user(self, token):
+                return Answer()
+
+        class Client:
+            auth = Auth()
+
+        with patch.object(server, "ADMIN_EMAILS", {"owner@example.com"}), patch.object(server, "get_supabase", lambda: Client()):
+            user = asyncio.run(server.current_user(f"Bearer {token_with({'aal': 'aal2'})}"))
+            self.assertFalse(user["is_admin"])
+            Account.email_confirmed_at = "2026-12-01T00:00:00Z"
+            self.assertTrue(asyncio.run(server.current_user(f"Bearer {token_with({'aal': 'aal2'})}"))["is_admin"])
+
+
+class FfmpegLockTests(unittest.TestCase):
+    def test_every_ffmpeg_input_gets_the_allow_lists(self):
+        import ffmpeg_safety
+        command = ffmpeg_safety.harden(["/usr/bin/ffmpeg", "-y", "-i", "a.mp4", "-f", "lavfi", "-i", "anullsrc", "out.mp4"])
+        self.assertEqual(command.count("-protocol_whitelist"), 2)
+        self.assertEqual(command[command.index("-i") - 4:command.index("-i")],
+                         ["-protocol_whitelist", "file,pipe,fd", "-format_whitelist", ffmpeg_safety.ALLOWED_FORMATS])
+        self.assertEqual(ffmpeg_safety.harden(["python3", "-i", "x"]), ["python3", "-i", "x"])
+        for name in ("hls", "dash", "http", "tcp"):
+            self.assertNotIn(name, ffmpeg_safety.ALLOWED_FORMATS.split(",") + ffmpeg_safety.ALLOWED_PROTOCOLS.split(","))
+
+    def test_a_disguised_playlist_upload_is_refused(self):
+        import tempfile
+        import ffmpeg_safety
+        with tempfile.TemporaryDirectory() as folder:
+            secret = Path(folder) / "secret.txt"
+            secret.write_text("SECRET")
+            playlist = Path(folder) / "upload.m3u8"
+            playlist.write_text(f"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1.0,\nfile://{secret}\n#EXT-X-ENDLIST\n")
+            result = ffmpeg_safety.run([server._ffmpeg_executable(), "-hide_banner", "-i", str(playlist), "-f", "null", "-"],
+                                       capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Format not on whitelist", result.stderr, "refused before the playlist is read")
+        self.assertNotIn("segment", result.stderr.lower(), "no segment (the planted file) is ever opened")
+
+    def test_no_ffmpeg_runs_without_the_lock(self):
+        backend = Path(server.__file__).parent
+        for path in backend.glob("*.py"):
+            if path.name.startswith(("make_", "ffmpeg_safety")):
+                continue  # offline tools that build our own sound files; the lock itself
+            source = path.read_text()
+            self.assertNotRegex(source, r"subprocess\.(run|Popen|check_output|call)\(", f"{path.name}: use ffmpeg_safety.run/popen")
 
 
 class PromptInjectionTests(unittest.TestCase):

@@ -14,6 +14,7 @@ the shake, is removed. A slight fixed zoom hides the moving edges, as phone came
 import math
 import re
 import subprocess
+import ffmpeg_safety
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -25,7 +26,7 @@ MAX_SECONDS = 90
 
 
 def probe(ffmpeg: str, source: Path) -> Dict[str, Any]:
-    info = subprocess.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
+    info = ffmpeg_safety.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
                           stderr=subprocess.PIPE, timeout=30).stderr.decode(errors="replace")
     duration = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
     size = re.search(r"Video: .*?, (\d{2,5})x(\d{2,5})", info)
@@ -63,7 +64,7 @@ def analyze(ffmpeg: str, source: Path) -> Dict[str, Any]:
         raise ValueError("Only clips up to 90 seconds can be stabilized")
     width = ANALYSIS_WIDTH
     height = max(16, int(round(width * info["height"] / info["width"] / 2)) * 2)
-    raw = subprocess.run(
+    raw = ffmpeg_safety.run(
         [ffmpeg, "-v", "error", "-threads", "1", "-skip_loop_filter", "all", "-flags2", "fast", "-i", str(source),
          "-vf", f"fps={ANALYSIS_FPS},scale={width}:{height}:flags=area,format=gray", "-f", "rawvideo", "-"],
         check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180,

@@ -10,6 +10,7 @@ import { api } from '@/src/api';
 import { getSupabase } from '@/src/supabase';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
+import { passwordProblem } from '@/src/passwordRules';
 
 export default function ResetPassword() {
   const router = useRouter();
@@ -43,6 +44,8 @@ export default function ResetPassword() {
       return;
     }
     if (updating && password.length < 8) { setError(t('password_min_error')); return; }
+    const weak = updating ? passwordProblem(password) : null;
+    if (weak) { setError(weak); return; }
     if (updating && password !== confirm) { setError(t('password_mismatch')); return; }
     if (!updating && !email.includes('@')) { setError(t('reset_email_required')); return; }
     setBusy(true);

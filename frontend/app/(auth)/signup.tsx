@@ -14,6 +14,7 @@ import { useT } from '@/src/i18n';
 import { APP_NAME } from '@/src/brand';
 import { SocialSignIn } from '@/src/SocialSignIn';
 import { checkBirthDate, formatBirthInput } from '@/src/ageGate';
+import { passwordProblem } from '@/src/passwordRules';
 
 export default function Signup() {
   const t = useT();
@@ -28,7 +29,8 @@ export default function Signup() {
 
   const submit = async () => {
     if (!name || !email || !password) { setErr('Fill all fields'); return; }
-    if (password.length < 6) { setErr('Password must be 6+ characters'); return; }
+    const weak = passwordProblem(password, email);
+    if (weak) { setErr(weak); return; }
     const age = checkBirthDate(birth);
     if (age === 'invalid' || age === 'future') { setErr(t('age_enter_birth_date')); return; }
     if (age === 'child') { setErr(t('age_under_18')); return; }
@@ -73,7 +75,7 @@ export default function Signup() {
                 testID="signup-email-input" />
             </View>
             <View style={styles.input}>
-              <TextInput value={password} onChangeText={setPassword} placeholder={`${t('password')} (6+)`}
+              <TextInput value={password} onChangeText={setPassword} placeholder={`${t('password')} (8+)`}
                 placeholderTextColor={theme.color.onSurface3} secureTextEntry style={styles.text}
                 testID="signup-password-input" />
             </View>

@@ -173,8 +173,8 @@ class AiRateLimitTests(unittest.TestCase):
             "/api/projects/{pid}/storyboard/regenerate",
         }
         found = set()
-        for route in server.app.routes:
-            if getattr(route, "path", None) in limited and "POST" in route.methods:
+        for route in list(server.app.routes) + list(server.api.routes):
+            if getattr(route, "path", None) in limited and "POST" in getattr(route, "methods", ()):
                 names = {dep.call.__qualname__ for dep in route.dependant.dependencies}
                 if any(name.startswith("ai_rate_limit") for name in names):
                     found.add(route.path)

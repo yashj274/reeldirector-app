@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AdminTwoStep } from './admin/AdminTwoStep';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,6 +30,7 @@ export default function AdminScreen() {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
   const [allowed, setAllowed] = useState(false);
+  const [twoStep, setTwoStep] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
   const [overview, setOverview] = useState<any>(null);
   const [page, setPage] = useState(1);
@@ -44,6 +46,13 @@ export default function AdminScreen() {
       return;
     }
     setAllowed(true);
+    // Admin pages need two-step sign-in (an authenticator code); the server enforces it too.
+    if (access.admin_two_step_needed) {
+      setTwoStep(true);
+      setChecking(false);
+      return;
+    }
+    setTwoStep(false);
     setOverview(await api.adminOverview());
   }, []);
 
@@ -115,7 +124,9 @@ export default function AdminScreen() {
           </Pressable>
         </View>
 
-        {checking ? <View style={styles.center}><ActivityIndicator color={theme.color.brand} /><Text style={styles.muted}>Checking admin access…</Text></View> : !allowed ? (
+        {checking ? <View style={styles.center}><ActivityIndicator color={theme.color.brand} /><Text style={styles.muted}>Checking admin access…</Text></View> : allowed && twoStep ? (
+          <AdminTwoStep onDone={() => { setChecking(true); void loadOverview().finally(() => setChecking(false)); }} />
+        ) : !allowed ? (
           <View style={styles.center} testID="admin-denied">
             <View style={styles.deniedIcon}><Ionicons name="lock-closed-outline" size={24} color={theme.color.onSurface2} /></View>
             <Text style={styles.cardTitle}>Admin access required</Text>
