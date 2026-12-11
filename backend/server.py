@@ -37,6 +37,7 @@ import analytics
 import alerts
 import telegram_bot
 import render_effects
+import edit_for_me
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -240,6 +241,7 @@ class ExportIn(BaseModel):
     fps: int = 30
     editing_style: Optional[str] = None  # cinematic, luxury, minimal, action, editorial, warm, fast_pace
     render_provider: str = "ffmpeg"  # ffmpeg or creatomate
+    auto_style: Optional[str] = None  # the 'Edit for me' style the edit started from
     async_export: bool = False  # Older installed clients expect the finished export in this response.
     show_shot_titles: bool = False
     fit_mode: str = "fill"
@@ -1302,9 +1304,17 @@ async def provider_json(method: str, url: str, headers: Dict[str, str], payload:
     return await asyncio.to_thread(_provider_json_sync, method, url, headers, payload)
 
 
+def premium_edits_allowed(user: Dict[str, Any]) -> bool:
+    """Premium 'Edit for me' styles: Pro/Business plans and admins, or everyone while
+    PREMIUM_EDITS_FOR_ALL=1 (a launch/beta switch on Render)."""
+    if os.environ.get("PREMIUM_EDITS_FOR_ALL", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    return user.get("plan") in {"pro", "business"} or bool(user.get("is_admin"))
+
+
 @api.get("/auth/me")
 async def me(user=Depends(current_user)):
-    return user
+    return {**user, "premium_edits": premium_edits_allowed(user)}
 
 
 def _admin_project_summary(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -2340,6 +2350,7 @@ UI_TRANSLATION_SOURCE = {
     "delete_project_action": "Delete",
     "delete_project_failed": "Could not delete this project. Please try again.",
     "reel_ready": "Your reel is ready", "edit_this_video": "Edit this video", "music_library": "Music library",
+    "start_mode_shoot": "Film it with the AI director", "start_mode_shoot_hint": "AI plans the shots and guides your camera", "start_mode_upload": "I already have clips", "start_mode_upload_hint": "Describe it, upload your videos, AI edits the reel", "upload_next": "Next: choose your clips", "upload_title": "Your clips", "upload_add": "Choose videos", "upload_add_more": "Add more", "upload_hint": "Pick up to 20 videos. AI finds the best moments and edits them into a reel.", "upload_start": "Upload and edit for me", "upload_progress": "Uploading {done} of {total}…", "upload_too_many": "Pick up to 20 clips.", "upload_failed": "Some clips could not be uploaded. Try again.", "upload_remove": "Remove", "upload_too_big": "This video is too big (over 500 MB). Trim it first.",
     "edit_again_editor": "Reel editor", "edit_again_editor_hint": "Trim, transitions, text, music, effects",
     "edit_again_storyboard": "Storyboard", "edit_again_storyboard_hint": "Change or reshoot the shots",
     "edit_video_features": "Trim clips · filters · text & fonts · sound", "duration_label": "Duration",
@@ -4080,6 +4091,119 @@ async def suggest_auto_edit(pid: str, body: AutoEditIn, user=Depends(ai_rate_lim
         raise HTTPException(503, "AI could not prepare a first cut just now. Your clips and current edits are safe.")
 
 
+class EditForMeFrame(BaseModel):
+    time: float = 0.0
+    image: str
+
+
+class EditForMeClip(BaseModel):
+    shot_index: int
+    frames: List[EditForMeFrame] = []
+
+
+class EditForMeIn(BaseModel):
+    clips: List[EditForMeClip] = []  # frames the app already has (uploaded clips); others use the poster
+    language: Optional[str] = None
+
+
+def _small_jpeg(data: bytes, side: int = 512) -> Optional[str]:
+    """A poster frame scaled to at most `side` px, as base64 JPEG (keeps image tokens low)."""
+    import base64
+    try:
+        out = subprocess.run(
+            [_ffmpeg_executable(), "-v", "error", "-i", "pipe:0", "-frames:v", "1",
+             "-vf", f"scale='if(gt(iw,ih),min({side},iw),-2)':'if(gt(iw,ih),-2,min({side},ih))'",
+             "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+            input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15,
+        )
+        return base64.b64encode(out.stdout).decode("ascii") if out.returncode == 0 and out.stdout else None
+    except Exception:
+        return None
+
+
+@api.post("/projects/{pid}/edit-for-me")
+async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_limit("auto_edit"))):
+    """One AI pass over the clips; the app builds six styles of finished reel from the plan."""
+    doc = await fetch_project(pid, user["id"])
+    if not doc:
+        raise HTTPException(404, "Project not found")
+    records = [clip for clip in (doc.get("clips") or [])
+               if clip.get("video_storage_path") and isinstance(clip.get("shot_index"), int)]
+    if not records:
+        raise HTTPException(400, "Add at least one clip first.")
+    records = sorted(records, key=lambda clip: clip["shot_index"])[:edit_for_me.MAX_CLIPS]
+    clips = [{"shot_index": clip["shot_index"],
+              "duration": max(0.5, min(600.0, float(clip.get("duration_seconds") or 5)))} for clip in records]
+    title = str(doc.get("title") or "")
+    premium = premium_edits_allowed(user)
+    if not ai_configured():
+        return {**edit_for_me.fallback_plan(clips, title), "premium_allowed": premium}
+
+    sent = {clip.shot_index: [frame.model_dump() for frame in clip.frames] for clip in body.clips}
+    frames_by_shot: Dict[int, List[Dict[str, Any]]] = {}
+    media_prefix = f"{user['id']}/{pid}/"
+    for clip in records:
+        shot = clip["shot_index"]
+        if sent.get(shot):
+            frames_by_shot[shot] = sent[shot]
+            continue
+        poster = clip.get("frame_storage_path")
+        if poster and is_project_media_path(poster, media_prefix):
+            try:
+                small = await asyncio.to_thread(_small_jpeg, await download_media(poster))
+            except Exception:
+                small = None
+            if small:
+                frames_by_shot[shot] = [{"time": round(float(clip.get("duration_seconds") or 1) / 2, 2), "image": small}]
+    picked = edit_for_me.pick_frames(frames_by_shot)
+
+    images: List[str] = []
+    labels: List[str] = []
+    storyboard = doc.get("storyboard") or []
+    clip_lines = []
+    for clip, record in zip(clips, records):
+        shot = clip["shot_index"]
+        for frame in picked.get(shot, []):
+            images.append(frame["image"])
+            labels.append(f"image {len(images)}: clip {shot} at {_number_or(frame.get('time'), 0):.1f}s")
+        planned = storyboard[shot] if 0 <= shot < len(storyboard) and isinstance(storyboard[shot], dict) else {}
+        review = record.get("quality") if isinstance(record.get("quality"), dict) else {}
+        clip_lines.append({
+            "shot_index": shot, "duration_seconds": round(clip["duration"], 2),
+            "frames": len(picked.get(shot, [])),
+            "planned_shot": str(planned.get("title") or planned.get("description") or "")[:160],
+            "review": str(review.get("reason") or "")[:160],
+        })
+    language = LANGUAGE_NAMES.get(str(body.language or doc.get("language") or "en").lower(), "English")
+    prompt = json.dumps({
+        "reel_title": title[:160],
+        "creator_description": str(doc.get("purpose") or "")[:1200],
+        "clips": clip_lines,
+        "images_in_order": labels,
+    }, ensure_ascii=False)
+    try:
+        raw = await chat_once(
+            edit_for_me.system_prompt(language), prompt, images, task="auto_edit",
+            max_output_tokens=2500, max_attempts=2, timeout=(10, 60),
+        )
+        plan = edit_for_me.normalize_plan(extract_json(raw), clips, title)
+    except HTTPException:
+        raise
+    except Exception as error:
+        log.warning("Edit for me: AI plan unavailable for %s: %s", pid, error)
+        plan = edit_for_me.fallback_plan(clips, title)
+    analytics.record("edit_for_me", user_id=user["id"], props={"clips": len(clips), "images": len(images), "ai": plan["ai"]})
+    return {**plan, "premium_allowed": premium}
+
+
+def _number_or(value: Any, fallback: float) -> float:
+    try:
+        number = float(value)
+        return number if math.isfinite(number) else fallback
+    except (TypeError, ValueError):
+        return fallback
+
+
 def _music_beat_grid(audio_path: Path) -> Dict[str, Any]:
     """Estimate a beat grid from a small mono audio envelope using FFmpeg and stdlib."""
     ffmpeg = _ffmpeg_executable()
@@ -4161,6 +4285,9 @@ async def analyze_project_music_beats(pid: str, user=Depends(current_user)):
 
 @api.post("/projects/{pid}/export", status_code=202)
 async def export_project(pid: str, body: ExportIn, user=Depends(current_user)):
+    if body.auto_style in edit_for_me.PREMIUM_STYLES and not premium_edits_allowed(user):
+        raise HTTPException(402, "This reel uses a premium 'Edit for me' style. Upgrade to Pro to export it, "
+                                 "or choose one of the free styles.")
     result = await _export_project(pid, body, user)
     if body.async_export or result.get("provider") != "ffmpeg":
         return result

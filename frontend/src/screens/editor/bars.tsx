@@ -65,11 +65,12 @@ export function TransportBar({ playing, time, duration, onToggle, zoom, onZoom, 
 }
 
 
-export type ToolName = 'audio' | 'text' | 'voice' | 'captions' | 'broll' | 'looks' | 'format' | 'addClip'
+export type ToolName = 'editForMe' | 'audio' | 'text' | 'voice' | 'captions' | 'broll' | 'looks' | 'format' | 'addClip'
   | 'speed' | 'volume' | 'filter' | 'replace' | 'editText' | 'transition' | 'stabilize' | 'motion' | 'opacity' | 'effects' | 'crop' | 'export';
 
 // Like Instagram Edits: one row that scrolls sideways when it does not fit.
-const TOOLS: { name: ToolName; icon: string; label: string }[] = [
+const TOOLS: { name: ToolName; icon: string; label: string; accent?: boolean }[] = [
+  { name: 'editForMe', icon: 'sparkles', label: 'Edit for me', accent: true },
   { name: 'audio', icon: 'musical-notes-outline', label: 'Audio' },
   { name: 'text', icon: 'text-outline', label: 'Text' },
   { name: 'voice', icon: 'mic-outline', label: 'Voice' },
@@ -82,7 +83,7 @@ const TOOLS: { name: ToolName; icon: string; label: string }[] = [
 export function ToolBar({ onOpen }: { onOpen: (tool: ToolName) => void }) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow} style={styles.toolScroll}>
-      {TOOLS.map((tool) => <BarButton key={tool.name} icon={tool.icon} label={tool.label} onPress={() => onOpen(tool.name)} />)}
+      {TOOLS.map((tool) => <BarButton key={tool.name} icon={tool.icon} label={tool.label} accent={tool.accent} onPress={() => onOpen(tool.name)} />)}
     </ScrollView>
   );
 }
@@ -149,11 +150,12 @@ export function ActionBar({ item, onAction, onClose, hint }: { item: TrackItem; 
   );
 }
 
-function BarButton({ icon, label, onPress, danger = false }: { icon: string; label: string; onPress: () => void; danger?: boolean }) {
+function BarButton({ icon, label, onPress, danger = false, accent = false }: { icon: string; label: string; onPress: () => void; danger?: boolean; accent?: boolean }) {
+  const color = danger ? theme.color.error : accent ? theme.color.brand : theme.color.onSurface;
   return (
-    <Pressable style={styles.barButton} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
-      <Ionicons name={icon as any} size={22} color={danger ? theme.color.error : theme.color.onSurface} />
-      <Text style={[styles.barLabel, danger && { color: theme.color.error }]}>{label}</Text>
+    <Pressable style={styles.barButton} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={accent ? 'edit-for-me-button' : undefined}>
+      <Ionicons name={icon as any} size={22} color={color} />
+      <Text style={[styles.barLabel, (danger || accent) && { color }]}>{label}</Text>
     </Pressable>
   );
 }

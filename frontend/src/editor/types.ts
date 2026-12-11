@@ -28,6 +28,7 @@ export interface EditMeta {
   knownShots: number[]; // shots already placed once, so a deleted clip is not re-added on load
   knownAudio?: string[]; // music/voiceover files already placed once, likewise
   lookIntensity?: number; // strength of the whole-reel look, 0 – 1 (default 1)
+  autoStyle?: string; // the 'Edit for me' style this edit started from (editor/autoStyles.ts)
 }
 
 export interface Track {
