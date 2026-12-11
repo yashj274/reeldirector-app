@@ -162,6 +162,8 @@ Gaps / next steps, in order:
    shared AI limits apply: 10 per 10 min, AI_LIMIT_DAILY_PER_USER) and decide PREMIUM_EDITS_FOR_ALL vs Pro-only.
 12. **At release:** turn admin two-step back on: remove `ADMIN_REQUIRE_MFA=0` on Render (set 11 Dec at the owner's request,
    so Admin opens with a normal sign-in until launch), then the owner scans the QR in Admin with an authenticator app.
+13. **At release (owner, 11 Dec):** optional security extras: AI spending alert (Telegram, daily cost limit), Cloudflare
+   Turnstile on sign-up (owner makes a free Cloudflare account), Supabase leaked-password check (may need Pro).
 
 ## Added 9 Dec 2026 (PRs #57–#61)
 
