@@ -38,6 +38,7 @@ import alerts
 import telegram_bot
 import render_effects
 import edit_for_me
+import clip_analysis
 from supabase import AsyncClient, create_async_client
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -642,6 +643,17 @@ async def download_media_file(storage_path: str, destination: Path, max_bytes: i
     await asyncio.to_thread(download)
 
 
+# A very short fade at both ends of every clip's sound, so a plain cut never clicks or pops.
+CUT_FADE_SECONDS = 0.03
+
+
+def _edge_fades(clip_seconds: Optional[float]) -> str:
+    fades = f"afade=t=in:st=0:d={CUT_FADE_SECONDS},"
+    if clip_seconds and clip_seconds > CUT_FADE_SECONDS * 3:
+        fades += f"afade=t=out:st={clip_seconds - CUT_FADE_SECONDS:.3f}:d={CUT_FADE_SECONDS},"
+    return fades
+
+
 def _title_font_path(font_name: str) -> Path:
     path = render_text.FONT_DIR / render_text.font_info(font_name)[1]
     if not path.is_file():
@@ -989,7 +1001,7 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         video_filter = video_filter.replace(",format=yuv420p", f",{caption_filter},format=yuv420p")
     command.extend([
         "-map", "0:v:0", "-map", audio_map, "-vf", video_filter,
-        "-af", f"asetpts=PTS-STARTPTS,atempo={rate:.3f},apad,volume={max(0.0, min(1.0, audio_volume)):.3f}", *INTERMEDIATE_ENCODE, "-r", str(fps),
+        "-af", f"asetpts=PTS-STARTPTS,atempo={rate:.3f},{_edge_fades(clip_seconds)}apad,volume={max(0.0, min(1.0, audio_volume)):.3f}", *INTERMEDIATE_ENCODE, "-r", str(fps),
         # Keyframes where transitions begin and end, so the plain part can be cut out exactly.
         *(["-force_key_frames", ",".join(f"{max(0.0, value - 0.25 / fps):.4f}" for value in [0.0, *keyframes])] if keyframes else []),
         "-c:a", "aac", "-ar", "48000",
@@ -4121,6 +4133,39 @@ def _small_jpeg(data: bytes, side: int = 512) -> Optional[str]:
         return None
 
 
+EDIT_FOR_ME_READ_SECONDS = 35.0  # reading the clips (filmstrip + sound) must not hold the user up longer
+EDIT_FOR_ME_MAX_CLIP_BYTES = 120 * 1024 ** 2
+
+
+async def _read_clips(records: List[Dict[str, Any]], media_prefix: str) -> Dict[int, Dict[str, Any]]:
+    """Filmstrip and sound profile per clip (clip_analysis.py). Clips that are too big or too slow are skipped."""
+    found: Dict[int, Dict[str, Any]] = {}
+    gate = asyncio.Semaphore(2)
+    ffmpeg = _ffmpeg_executable()
+
+    async def one(record: Dict[str, Any], folder: Path) -> None:
+        path = record.get("video_storage_path")
+        if not is_project_media_path(path, media_prefix):
+            return
+        async with gate:
+            target = folder / f"clip-{record['shot_index']}{Path(path).suffix or '.mp4'}"
+            try:
+                await download_media_file(path, target, max_bytes=EDIT_FOR_ME_MAX_CLIP_BYTES)
+                found[record["shot_index"]] = await asyncio.to_thread(clip_analysis.analyze, ffmpeg, target)
+            except Exception as error:
+                log.info("Edit for me: could not read clip %s: %s", record.get("shot_index"), error)
+            finally:
+                target.unlink(missing_ok=True)
+
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            await asyncio.wait_for(asyncio.gather(*(one(record, Path(folder)) for record in records)),
+                                   timeout=EDIT_FOR_ME_READ_SECONDS)
+        except asyncio.TimeoutError:
+            log.info("Edit for me: reading clips took too long; using what was read")
+    return found
+
+
 @api.post("/projects/{pid}/edit-for-me")
 async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_limit("auto_edit"))):
     """One AI pass over the clips; the app builds six styles of finished reel from the plan."""
@@ -4142,8 +4187,14 @@ async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_lim
     sent = {clip.shot_index: [frame.model_dump() for frame in clip.frames] for clip in body.clips}
     frames_by_shot: Dict[int, List[Dict[str, Any]]] = {}
     media_prefix = f"{user['id']}/{pid}/"
+    read = await _read_clips(records, media_prefix)
+    strips: Dict[int, Dict[str, Any]] = {}
     for clip in records:
         shot = clip["shot_index"]
+        strip = (read.get(shot) or {}).get("strip")
+        if strip:  # one filmstrip image beats several separate frames: more moments, fewer tokens
+            strips[shot] = strip
+            continue
         if sent.get(shot):
             frames_by_shot[shot] = sent[shot]
             continue
@@ -4156,6 +4207,8 @@ async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_lim
             if small:
                 frames_by_shot[shot] = [{"time": round(float(clip.get("duration_seconds") or 1) / 2, 2), "image": small}]
     picked = edit_for_me.pick_frames(frames_by_shot)
+    for shot, strip in strips.items():
+        picked[shot] = [{"time": strip["times"][0] if strip["times"] else 0, "image": strip["image"], "strip": strip["times"]}]
 
     images: List[str] = []
     labels: List[str] = []
@@ -4165,7 +4218,11 @@ async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_lim
         shot = clip["shot_index"]
         for frame in picked.get(shot, []):
             images.append(frame["image"])
-            labels.append(f"image {len(images)}: clip {shot} at {_number_or(frame.get('time'), 0):.1f}s")
+            if frame.get("strip"):
+                moments = ", ".join(f"{_number_or(t, 0):.1f}s" for t in frame["strip"])
+                labels.append(f"image {len(images)}: clip {shot} filmstrip, left to right at {moments}")
+            else:
+                labels.append(f"image {len(images)}: clip {shot} at {_number_or(frame.get('time'), 0):.1f}s")
         planned = storyboard[shot] if 0 <= shot < len(storyboard) and isinstance(storyboard[shot], dict) else {}
         review = record.get("quality") if isinstance(record.get("quality"), dict) else {}
         clip_lines.append({
@@ -4173,6 +4230,7 @@ async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_lim
             "frames": len(picked.get(shot, [])),
             "planned_shot": str(planned.get("title") or planned.get("description") or "")[:160],
             "review": str(review.get("reason") or "")[:160],
+            "sound": clip_analysis.describe((read.get(shot) or {}).get("audio")) if (read.get(shot) or {}).get("audio") else "not measured",
         })
     language = LANGUAGE_NAMES.get(str(body.language or doc.get("language") or "en").lower(), "English")
     prompt = json.dumps({
@@ -4187,11 +4245,12 @@ async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_lim
             max_output_tokens=2500, max_attempts=2, timeout=(10, 60),
         )
         plan = edit_for_me.normalize_plan(extract_json(raw), clips, title)
+        plan = edit_for_me.with_cut_points(plan, read)
     except HTTPException:
         raise
     except Exception as error:
         log.warning("Edit for me: AI plan unavailable for %s: %s", pid, error)
-        plan = edit_for_me.fallback_plan(clips, title)
+        plan = edit_for_me.with_cut_points(edit_for_me.fallback_plan(clips, title), read)
     analytics.record("edit_for_me", user_id=user["id"], props={"clips": len(clips), "images": len(images), "ai": plan["ai"]})
     return {**plan, "premium_allowed": premium}
 

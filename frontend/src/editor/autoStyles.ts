@@ -15,6 +15,8 @@ export type AutoPlanClip = {
   text_zone?: 'top' | 'bottom';
   /** A weaker repeat of another clip, or unusable: left out of the edit. */
   drop?: boolean;
+  /** Quiet moments (seconds) measured in the clip's sound: safe places to cut, not mid-word. */
+  cut_points?: number[];
 };
 export type AutoPlan = {
   category: string; music_mood: string; ai: boolean; order: number[]; clips: AutoPlanClip[];
@@ -121,6 +123,11 @@ export const isPremiumStyle = (id: string | undefined | null) => !!autoStyle(id)
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+const SNAP_WITHIN = 0.35;
+function snapTo(time: number, points: number[]) {
+  const best = points.reduce((nearest, point) => (Math.abs(point - time) < Math.abs(nearest - time) ? point : nearest), points[0]);
+  return Math.abs(best - time) <= SNAP_WITHIN ? best : time;
+}
 const nearestSpeed = (value: number) => SPEEDS.reduce((best, speed) => (Math.abs(speed - value) < Math.abs(best - value) ? speed : best), 1 as number);
 
 /** A plan without AI: the clips in order, whole, no captions (used when the AI is unreachable). */
@@ -191,7 +198,14 @@ export function buildAutoEdit(base: EditProject, plan: AutoPlan, style: AutoStyl
     // The peak sits a little before the middle, so the clip builds up to it.
     let inPoint = clamp(peak - length * 0.4, bestStart, Math.max(bestStart, bestEnd - length));
     if (inPoint + length > limit) inPoint = Math.max(0, limit - length);
-    const outPoint = Math.min(limit, inPoint + length);
+    let outPoint = Math.min(limit, inPoint + length);
+    // Cut in a quiet moment when one is close, so a cut does not land mid-word or mid-cheer.
+    const quiet = (part?.cut_points || []).filter((point) => Number.isFinite(point) && point >= 0 && point <= limit);
+    if (quiet.length) {
+      const snapIn = snapTo(inPoint, quiet);
+      const snapOut = snapTo(outPoint, quiet);
+      if (snapOut - snapIn >= Math.min(length, Math.max(0.8, length * 0.75))) { inPoint = snapIn; outPoint = snapOut; }
+    }
     const role = index === 0 ? 'hook' : energy;
     const effectId = style.effects[role as keyof AutoStyle['effects']];
     const transitionType = index === 0 ? style.intro : style.transitions[(index - 1) % style.transitions.length];
