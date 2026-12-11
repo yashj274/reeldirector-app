@@ -10,7 +10,7 @@ import { BlurView } from 'expo-blur';
 
 import { api, CreatorStyleProfile, getCreatorStyleProfile } from '@/src/api';
 import { getLanguage, useT } from '@/src/i18n';
-import { theme } from '@/src/theme';
+import { theme, type } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
 
 const DEFAULT_TYPES = [
@@ -109,7 +109,9 @@ export default function NewProject() {
   const router = useRouter();
   const goBack = useGoBack('/(tabs)/dashboard');
   const t = useT();
-  const params = useLocalSearchParams<{ template?: string; mood?: string; style?: string; duration?: string }>();
+  const params = useLocalSearchParams<{ template?: string; mood?: string; style?: string; duration?: string; mode?: string }>();
+  // Film with the AI director, or upload clips already filmed and let AI edit them.
+  const [mode, setMode] = useState<'shoot' | 'upload'>(params.mode === 'upload' ? 'upload' : 'shoot');
 
   const [title, setTitle] = useState('');
   const [types, setTypes] = useState<string[]>(DEFAULT_TYPES);
@@ -288,8 +290,10 @@ export default function NewProject() {
       const p = await api.createProject({
         title: finalTitle, shoot_type: shootType, purpose, mood, duration_seconds: duration, duration_mode: durationMode,
         style, platform, audience, language: await getLanguage(), use_creator_style: useMyStyle,
+        ...(mode === 'upload' ? { source: 'upload' } : {}),
       });
-      router.replace({ pathname: '/project/[id]/scan', params: { id: p.id, flow: 'new' } });
+      if (mode === 'upload') router.replace({ pathname: '/project/[id]/upload', params: { id: p.id } });
+      else router.replace({ pathname: '/project/[id]/scan', params: { id: p.id, flow: 'new' } });
     } catch (e: any) {
       console.warn('Project creation failed:', e);
       const message = typeof e?.message === 'string' ? e.message : '';
@@ -318,6 +322,18 @@ export default function NewProject() {
         </View>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+            <View style={styles.modeRow}>
+              {([['shoot', 'videocam-outline', 'start_mode_shoot', 'Film it with the AI director', 'start_mode_shoot_hint', 'AI plans the shots and guides your camera'],
+                ['upload', 'cloud-upload-outline', 'start_mode_upload', 'I already have clips', 'start_mode_upload_hint', 'Describe it, upload your videos, AI edits the reel']] as const)
+                .map(([value, icon, key, fallback, hintKey, hintFallback]) => (
+                  <Pressable key={value} onPress={() => setMode(value)} style={[styles.modeCard, mode === value && styles.modeCardOn]}
+                    accessibilityRole="radio" accessibilityState={{ selected: mode === value }} testID={`new-project-mode-${value}`}>
+                    <Ionicons name={icon} size={20} color={mode === value ? theme.color.brand : theme.color.onSurface2} />
+                    <Text style={styles.modeTitle}>{tOr(key, fallback)}</Text>
+                    <Text style={styles.modeHint}>{tOr(hintKey, hintFallback)}</Text>
+                  </Pressable>
+                ))}
+            </View>
             <Text style={styles.heroTitle}>{t('new_reel_question')}</Text>
             <Text style={styles.heroSub}>{t('new_reel_question_sub')}</Text>
 
@@ -442,7 +458,7 @@ export default function NewProject() {
             >
               {busy ? <ActivityIndicator color={theme.color.white} /> : (
                 <>
-                <Text style={styles.primaryText}>{t('create_reel_plan')}</Text>
+                <Text style={styles.primaryText}>{mode === 'upload' ? tOr('upload_next', 'Next: choose your clips') : t('create_reel_plan')}</Text>
                   <Ionicons name="arrow-forward" size={18} color={theme.color.white} />
                 </>
               )}
@@ -505,6 +521,14 @@ const styles = StyleSheet.create({
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   exampleChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: theme.radius.pill, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   exampleText: { fontFamily: theme.font.textBold, color: theme.color.onSurface2, fontSize: theme.size.sm },
+  modeRow: { flexDirection: 'row', gap: 10, marginBottom: 18 },
+  modeCard: {
+    flex: 1, padding: 12, gap: 4, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2,
+    borderWidth: 1.5, borderColor: theme.color.border,
+  },
+  modeCardOn: { borderColor: theme.color.brand, backgroundColor: theme.color.brandTint },
+  modeTitle: { ...type.labelStrong },
+  modeHint: { ...type.label, color: theme.color.onSurface3 },
   pickedCard: { marginTop: 22, padding: 16, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   pickedHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pickedTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.base },

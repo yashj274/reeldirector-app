@@ -1027,6 +1027,15 @@ export const api = {
   autoEdit: async (id: string, style: string, pacing = 'balanced') => request(`/projects/${id}/auto-edit`, {
     method: 'POST', body: JSON.stringify({ style, pacing }),
   }),
+  /** "Edit for me": one AI plan of the clips (frames: what the app already sampled, e.g. uploads). */
+  editForMe: async (id: string, clips: { shot_index: number; frames: { time: number; image: string }[] }[] = []) =>
+    request(`/projects/${id}/edit-for-me`, {
+      method: 'POST', body: JSON.stringify({ clips, language: await getLanguage() }),
+    }),
+  /** Whether this account may export the premium "Edit for me" styles. */
+  premiumEdits: async (): Promise<boolean> => {
+    try { return !!(await request('/auth/me'))?.premium_edits; } catch { return false; }
+  },
   analyzeMusicBeats: async (id: string) => request(`/projects/${id}/beat-sync`, { method: 'POST' }),
   deleteProject: async (id: string) => {
     const user = await currentUser();

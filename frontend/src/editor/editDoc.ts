@@ -686,5 +686,6 @@ export function toExportPayload(doc: EditProject, project: any, palette: Record<
   return {
     ...toLegacySettings(doc, project, palette), segments, text_items, audio_items: [...audio_items, ...sound_effects, ...clip_sounds], look_intensity,
     ...(doc.meta?.cleanVoice ? { clean_voice: true } : {}),
+    ...(doc.meta?.autoStyle ? { auto_style: doc.meta.autoStyle } : {}),
   };
 }

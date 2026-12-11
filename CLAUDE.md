@@ -222,6 +222,15 @@ tracks (Admin → Music: uploaded to the admin's folder, moved to `project-media
 `music-library/catalog.json`, each with licence + credit). API: GET /api/music/library, GET /api/music/file/{id},
 POST/DELETE /api/admin/music. "Use" copies the track into the project as its soundtrack (`api.useLibraryTrack`), so export,
 beats and the editor are unchanged. Shown in editor Audio → Music and on the Soundtrack screen (`editor/MusicLibrary.tsx`).
+"Edit for me" + "Upload my clips" (PR #106): one AI call (`POST /api/projects/{pid}/edit-for-me`, backend/edit_for_me.py,
+Sonnet via task auto_edit, up to 36 small frames) returns a plan (hook-first order, best part + peak + energy per clip, captions,
+text_zone, drop for repeats, music mood, a title per style). The app builds 6 styles from it (frontend/src/editor/autoStyles.ts:
+clean, quick, story free; cinematic, hype, luxury premium), so switching styles costs no AI. Premium export needs Pro
+(`premium_edits_allowed`: plan pro/business, admin, or env PREMIUM_EDITS_FOR_ALL=1; export 402 on `auto_style`).
+Upload flow: New reel → "I already have clips" → /project/[id]/upload (expo-image-picker, up to 20 clips, frames cached in
+editor/clipFramesCache.ts) → editor with auto=1. Editing rules adapted from the owner's video-edit skill (best take, cut dead
+time, text off faces and inside the Reels safe area: autoStyles SAFE_TOP/SAFE_BOTTOM). Word-based cuts and spoken captions from
+that skill need speech-to-text (not set up; owner said no auto captions yet).
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup

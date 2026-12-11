@@ -11,10 +11,12 @@ import { useFonts } from 'expo-font';
 
 import { api, sfxUrl, type LibraryTrack } from '@/src/api';
 import {
-  addFreezeFrame, addItem, applyToAllClips, appendClip, copyStyle, extractAudio, toggleTrack, visibleDoc, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainFromShotEdits, mainItems, MIN_ITEM, moveMainItem, introSeconds, overlapBefore,
+  addFreezeFrame, addItem, applyToAllClips, appendClip, copyStyle, extractAudio, toggleTrack, visibleDoc, docDuration, duplicateItem, pasteStyle, type ItemStyle, findItem, getTrack, locate, mainItems, MIN_ITEM, moveMainItem, introSeconds, overlapBefore,
   moveTimedItem, newId, removeEmptyText, removeItem, replaceSource, setAllTransitions, setMeta, setSpeed, setTransition, setVolume, splitItem,
-  TEXT_SIZES, toExportPayload, trimPatch, updateItem,
+  reconcile, TEXT_SIZES, toExportPayload, trimPatch, updateItem,
 } from '@/src/editor/editDoc';
+import { AUTO_STYLES, buildAutoEdit, fallbackPlan, isPremiumStyle, type AutoPlan, type AutoStyle } from '@/src/editor/autoStyles';
+import { framesFor } from '@/src/editor/clipFramesCache';
 import { beatMarks } from '@/src/editor/audioMix';
 import { initialEstimate } from '@/src/editor/exportEstimate';
 import { EDITOR_FONT_ASSETS, loadLazyFonts } from '@/src/editor/fontAssets';
@@ -33,6 +35,7 @@ import { useGoBack } from '@/src/useGoBack';
 import { ActionBar, EditorHeader, ToolBar, TransportBar, type ItemAction, type ToolName } from './editor/bars';
 import { ChoiceRow, ErrorText, Hint, SectionLabel } from './editor/controls';
 import { Drawer } from './editor/Drawer';
+import { EditForMeTool, type EditForMeState } from './editor/EditForMe';
 import { ExportSheet, type ExportProgress } from './editor/ExportSheet';
 import { clipCss, PreviewStage } from './editor/PreviewStage';
 import { Timeline } from './editor/Timeline';
@@ -66,7 +69,7 @@ function cutAtOverlaps(items: WebPlayItem[]): PlayItem[] {
 }
 
 const TOOL_TITLES: Record<ToolName, string> = {
-  audio: 'Audio', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'Overlay', looks: 'Looks & AI cut',
+  editForMe: 'Edit for me', audio: 'Audio', text: 'Text', voice: 'Voiceover', captions: 'Captions', broll: 'Overlay', looks: 'Looks & AI cut',
   format: 'Format', addClip: 'Add a clip', speed: 'Speed', volume: 'Volume', filter: 'Filter & adjust', replace: 'Replace', editText: 'Edit text',
   transition: 'Transitions', stabilize: 'Stabilize', motion: 'Motion', opacity: 'Opacity', effects: 'Effects', crop: 'Crop', export: 'Export',
 };
@@ -84,7 +87,7 @@ function shotOf(clip: any, fallback: number) {
 
 export default function EditorScreen() {
   useEffect(() => { track('editor_opened'); }, []);
-  const { id, clip: clipParam } = useLocalSearchParams<{ id: string; clip?: string }>();
+  const { id, clip: clipParam, auto: autoParam } = useLocalSearchParams<{ id: string; clip?: string; auto?: string }>();
   const router = useRouter();
   const goBack = useGoBack({ pathname: '/project/[id]', params: { id: id || '' } });
   const [fontsLoaded] = useFonts(EDITOR_FONT_ASSETS);
@@ -564,14 +567,84 @@ export default function EditorScreen() {
     edit(captions.reduce((next, item) => removeItem(next, item.id), doc));
   };
 
-  const autoEdit = () => run('auto', async () => {
+
+  // ------------------------------------------------------------ Edit for me
+  // One AI plan of the clips; six styles are built from it on the phone (editor/autoStyles.ts).
+  const [efState, setEfState] = useState<EditForMeState>({ phase: 'working', step: '' });
+  const [efSelected, setEfSelected] = useState<string | null>(null);
+  const [premiumEdits, setPremiumEdits] = useState(false);
+  const efRef = useRef<{ base: EditProject; plan: AutoPlan; beats: number[] } | null>(null);
+
+  const pickAutoStyle = (style: AutoStyle) => {
+    const ready = efRef.current;
+    if (!ready) return;
+    edit(buildAutoEdit(ready.base, ready.plan, style, ready.beats));
+    setEfSelected(style.id);
+    playback.seek(0);
+    track('edit_for_me_style', { style: style.id, premium: style.premium });
+  };
+
+  const startEditForMe = async (fresh = false) => {
     if (!id || !doc) return;
-    const meta = doc.meta!;
-    const suggestion = await api.autoEdit(id, meta.look, meta.pacing);
-    edit(setMeta(mainFromShotEdits(doc, suggestion.clip_order || [], suggestion.clip_edits || []), { look: suggestion.editing_style || meta.look }));
-    setNotice(suggestion.summary || 'AI first cut is ready. Undo to go back to yours.');
-    closeTool();
-  });
+    playback.pause();
+    select(null);
+    setToolError('');
+    setTool('editForMe');
+    if (efRef.current && !fresh) return; // the styles are ready: just show them again
+    setEfSelected(null);
+    setEfState({ phase: 'working', step: 'Watching your clips…' });
+    track('edit_for_me_started');
+    try {
+      const [answer, premium] = await Promise.all([
+        api.editForMe(id, framesFor(id)).catch((error: any) => { console.warn('Edit for me plan failed:', error); return null; }),
+        api.premiumEdits(),
+      ]);
+      setPremiumEdits(premium || !!answer?.premium_allowed);
+      const plan: AutoPlan = answer && Array.isArray(answer.order) ? answer : fallbackPlan(doc, project?.title || '');
+      let base = doc;
+      // Music: the user's own if there is one, otherwise a library track in the reel's mood.
+      const hasMusic = (getTrack(doc, 'audio').items as AudioItem[]).some((item) => item.role === 'music');
+      if (!hasMusic && !project?.soundtrack?.storage_path) {
+        setEfState({ phase: 'working', step: 'Choosing music…' });
+        try {
+          const library = await api.musicLibrary();
+          const tracks = library.tracks || [];
+          const pick = tracks.find((entry) => entry.mood === plan.music_mood) || tracks.find((entry) => entry.mood === 'Upbeat') || tracks[0];
+          if (pick) {
+            await api.useLibraryTrack(id, pick);
+            const loaded = await editor.refreshProject();
+            if (loaded) base = reconcile(doc, loaded);
+          }
+        } catch (error) {
+          console.warn('Edit for me: no music added', error);
+        }
+      }
+      let beats: number[] = [];
+      if ((getTrack(base, 'audio').items as AudioItem[]).some((item) => item.role === 'music')) {
+        setEfState({ phase: 'working', step: 'Finding the beat…' });
+        try {
+          const analysis = await api.analyzeMusicBeats(id);
+          beats = (analysis.beat_times || []).filter((beat: number) => Number.isFinite(beat));
+        } catch { /* styles cut without the beat */ }
+      }
+      efRef.current = { base, plan, beats };
+      setEfState({ phase: 'ready', summary: plan.summary, ai: plan.ai !== false });
+      // Start with the free style that suits this kind of reel.
+      const lively = ['party', 'event', 'fitness', 'sports', 'fashion', 'food', 'cafe'].includes(plan.category);
+      const gentle = ['wedding', 'travel', 'nature', 'lifestyle', 'daily_vlog'].includes(plan.category);
+      pickAutoStyle(AUTO_STYLES.find((style) => style.id === (lively ? 'quick' : gentle ? 'story' : 'clean'))!);
+    } catch (error: any) {
+      setEfState({ phase: 'error', message: error?.message || 'Could not make the edits. Your clips are safe.' });
+    }
+  };
+
+  // Arriving from "Upload my clips": start straight away, once.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoParam !== '1' || autoStarted.current || !doc || !project) return;
+    autoStarted.current = true;
+    void startEditForMe();
+  }, [autoParam, doc, project]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const beatSync = () => run('beats', async () => {
     if (!id || !doc) return;
@@ -636,6 +709,9 @@ export default function EditorScreen() {
   const exportReel = () => run('export', async () => {
     if (!id || !doc || !project) return;
     if (!main.length) throw new Error('Add at least one clip before exporting.');
+    if (isPremiumStyle(doc.meta?.autoStyle) && !(await api.premiumEdits())) {
+      throw new Error('This reel uses a premium "Edit for me" style. Exporting it needs Pro. Open Edit for me to pick a free style.');
+    }
     playback.pause();
     const startedAt = Date.now();
     const estimate = initialEstimate(duration, main.length, doc.resolution);
@@ -778,8 +854,19 @@ export default function EditorScreen() {
         <VoiceTool voice={voice} recording={recording} busy={busy === 'voice' && !recording} onRecord={() => void toggleRecording()}
           onImport={() => void chooseVoiceover()} onSelectVoice={() => { if (voice) { setSelectedId(voice.id); setTool('volume'); } }} />
       );
+      case 'editForMe': return (
+        <EditForMeTool state={efState} selected={efSelected} premiumAllowed={premiumEdits}
+          onPick={pickAutoStyle} onRetry={() => void startEditForMe(true)}
+          onKeep={() => {
+            const chosen = AUTO_STYLES.find((style) => style.id === efSelected);
+            closeTool();
+            setNotice(chosen?.premium && !premiumEdits
+              ? `${chosen.label} edit kept. Exporting a premium edit needs Pro.`
+              : `${chosen?.label ?? 'AI'} edit kept. Change anything you like, or Undo to go back.`);
+          }} />
+      );
       case 'looks': return (
-        <LooksTool meta={meta} frame={swatchFrame} autoEditing={busy === 'auto'} error={toolError} onAutoEdit={() => void autoEdit()}
+        <LooksTool meta={meta} frame={swatchFrame} autoEditing={busy === 'auto'} error={toolError} onAutoEdit={() => void startEditForMe()}
           onStart={checkpoint} onIntensity={(lookIntensity) => commit(setMeta(doc, { lookIntensity }), false)}
           onLook={(look) => edit(setMeta(doc, { look }))} onPacing={(pacing) => edit(setMeta(doc, { pacing }))} />
       );
@@ -891,7 +978,7 @@ export default function EditorScreen() {
               {selected ? (
                 <ActionBar item={selected} hint={selectionHint} onAction={onAction} onClose={() => select(null)} />
               ) : (
-                <ToolBar onOpen={(name) => (name === 'transition' ? openTransitions() : name === 'filter' ? openFilters() : openTool(name))} />
+                <ToolBar onOpen={(name) => (name === 'editForMe' ? void startEditForMe() : name === 'transition' ? openTransitions() : name === 'filter' ? openFilters() : openTool(name))} />
               )}
             </>
           )}
