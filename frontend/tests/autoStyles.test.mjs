@@ -105,6 +105,16 @@ test('repeats are left out and text keeps off the subject and the app buttons', 
   assert.equal(mainItems(buildAutoEdit(doc, allDropped, AUTO_STYLES[0])).length, 4, 'never an empty reel');
 });
 
+test('cuts move to a nearby quiet moment in the sound', () => {
+  const doc = base();
+  const quiet = { ...plan, clips: plan.clips.map((clip) => (clip.shot_index === 0 ? { ...clip, cut_points: [1.6, 4.3] } : clip)) };
+  const plain = mainItems(buildAutoEdit(doc, plan, AUTO_STYLES[0])).find((item) => item.shotIndex === 0);
+  const snapped = mainItems(buildAutoEdit(doc, quiet, AUTO_STYLES[0])).find((item) => item.shotIndex === 0);
+  assert.ok(Math.abs(plain.inPoint - 1.72) < 0.01 && Math.abs(plain.outPoint - 4.92) < 0.01, `${plain.inPoint}-${plain.outPoint}`);
+  assert.equal(snapped.inPoint, 1.6);
+  assert.equal(snapped.outPoint, 4.92, 'no quiet moment near the end: unchanged');
+});
+
 test('works without AI and without music', () => {
   const noMusic = { ...project, soundtrack: null };
   const doc = reconcile(migrateV1(toEditProject(noMusic, {}), {}), noMusic);

@@ -103,7 +103,8 @@ class EndpointTests(unittest.TestCase):
         reply = json.dumps({"order": [1, 0], "clips": [], "titles": {}, "summary": "ok"})
         chat = AsyncMock(return_value=reply)
         with patch.object(server, "fetch_project", AsyncMock(return_value=PROJECT)), \
-                patch.object(server, "ai_configured", return_value=True), patch.object(server, "chat_once", chat):
+                patch.object(server, "ai_configured", return_value=True), patch.object(server, "chat_once", chat), \
+                patch.object(server, "_read_clips", AsyncMock(return_value={})):
             response = call("POST", "/api/projects/p1/edit-for-me", USER, json={"clips": [
                 {"shot_index": 0, "frames": [{"time": 1, "image": "B" * 400}, {"time": 3, "image": "C" * 400}]},
                 {"shot_index": 1, "frames": [{"time": 1, "image": "D" * 400}]},
@@ -119,7 +120,8 @@ class EndpointTests(unittest.TestCase):
     def test_ai_failure_still_gives_a_plan(self):
         with patch.object(server, "fetch_project", AsyncMock(return_value=PROJECT)), \
                 patch.object(server, "ai_configured", return_value=True), \
-                patch.object(server, "chat_once", AsyncMock(side_effect=RuntimeError("busy"))):
+                patch.object(server, "chat_once", AsyncMock(side_effect=RuntimeError("busy"))), \
+                patch.object(server, "_read_clips", AsyncMock(return_value={})):
             response = call("POST", "/api/projects/p1/edit-for-me", PRO, json={})
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.json()["ai"])
@@ -140,3 +142,77 @@ class EndpointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import base64
+import subprocess
+import tempfile
+
+import numpy as np
+
+import clip_analysis
+
+
+class ClipReadingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.ffmpeg = server._ffmpeg_executable()
+        cls.clip = Path(cls.folder.name) / "clip.mp4"
+        # 6 s, keyframe every second; sound: quiet hum, a loud burst at 2-3 s, silence at 4-4.6 s.
+        sound = ("aevalsrc='if(between(t,2,3),0.8*sin(2*PI*600*t),if(between(t,4,4.6),0,0.05*sin(2*PI*200*t)))'"
+                 ":s=48000:d=6")
+        subprocess.run([cls.ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=6",
+                        "-f", "lavfi", "-i", sound, "-c:v", "libx264", "-g", "30", "-preset", "ultrafast",
+                        "-c:a", "aac", "-shortest", str(cls.clip)], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def test_filmstrip_is_one_small_image_of_six_moments(self):
+        strip = clip_analysis.filmstrip(self.ffmpeg, self.clip)
+        self.assertEqual(len(strip["times"]), 6)
+        self.assertEqual(strip["times"][0], 0.0)
+        self.assertGreater(strip["times"][-1], 4.5)
+        probe = subprocess.run([self.ffmpeg, "-i", "pipe:0", "-f", "null", "-"], input=base64.b64decode(strip["image"]),
+                               capture_output=True).stderr.decode()
+        self.assertIn("960x284", probe)
+
+    def test_sound_profile_finds_the_loud_moment_and_quiet_cut_points(self):
+        profile = clip_analysis.sound_profile(clip_analysis.levels(self.ffmpeg, self.clip))
+        self.assertTrue(profile["loud"])
+        start, end = profile["loud"][0]
+        self.assertAlmostEqual(start, 2.0, delta=0.25)
+        self.assertAlmostEqual(end, 3.0, delta=0.25)
+        self.assertTrue(any(4.0 <= t <= 4.6 for t in profile["quiet"]), profile["quiet"])
+        self.assertIn("loud at 2", clip_analysis.describe(profile))
+        self.assertEqual(clip_analysis.sound_profile(np.full(50, -90.0))["sound"], "silent")
+
+    def test_plan_gets_cut_points(self):
+        plan = edit_for_me.with_cut_points(edit_for_me.fallback_plan(CLIPS), {0: {"audio": {"quiet": [1.5, 4.2]}}})
+        self.assertEqual(plan["clips"][0]["cut_points"], [1.5, 4.2])
+        self.assertEqual(plan["clips"][1]["cut_points"], [])
+
+    def test_export_clip_sound_fades_at_both_edges(self):
+        self.assertEqual(server._edge_fades(None), "afade=t=in:st=0:d=0.03,")
+        self.assertIn("afade=t=out:st=1.970", server._edge_fades(2.0))
+
+
+class EndpointReadsClips(unittest.TestCase):
+    def test_strip_and_sound_go_to_the_ai(self):
+        read = {0: {"strip": {"image": "S" * 400, "times": [0, 1, 2]}, "audio": {"sound": "varied sound", "loud": [[1.0, 2.0]], "quiet": [3.1]}}}
+        chat = AsyncMock(return_value=json.dumps({"order": [0, 1], "clips": []}))
+        with patch.object(server, "fetch_project", AsyncMock(return_value=PROJECT)), \
+                patch.object(server, "ai_configured", return_value=True), patch.object(server, "chat_once", chat), \
+                patch.object(server, "_read_clips", AsyncMock(return_value=read)):
+            response = call("POST", "/api/projects/p1/edit-for-me", USER, json={"clips": [
+                {"shot_index": 0, "frames": [{"time": 1, "image": "B" * 400}]},
+                {"shot_index": 1, "frames": [{"time": 1, "image": "D" * 400}]}]})
+        self.assertEqual(response.status_code, 200, response.text)
+        images = chat.await_args.args[2]
+        self.assertEqual(images, ["S" * 400, "D" * 400], "the filmstrip replaces the clip's separate frames")
+        prompt = json.loads(chat.await_args.args[1])
+        self.assertIn("filmstrip", prompt["images_in_order"][0])
+        self.assertIn("loud at 1.0-2.0s", prompt["clips"][0]["sound"])
+        self.assertEqual(response.json()["clips"][0]["cut_points"], [3.1])
