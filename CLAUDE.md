@@ -296,3 +296,23 @@ CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChi
 - The owner applies Supabase SQL changes by pasting them into the SQL Editor; ship migrations as new files under `supabase/`.
 - The owner tests on an iPhone and reports back with screenshots or recordings.
 - Run `npx tsc --noEmit`, `npx eslint .`, `npm run test:flow` (frontend) and `python -m pytest backend/tests` before proposing changes.
+
+## Product direction (Dec 2026)
+
+- The native app (iOS + Android) is the main product; the web app is secondary. Both must have the same features and behave the same. Build every feature for the app first, then check it on the web.
+- Testing: the owner connects an Android phone to a Mac; work on the Mac through the Claude desktop app (folder: Documents/reeldirector claude). Build with `npx expo run:android` (dev build) and test on the phone.
+
+## Editor state (Dec 2026)
+
+Shipped (PRs #40–#50):
+- Transitions: 39 in tabs (Trending, Basic, Camera, Blur, Light, Glitch, Distort, 3D, Slide, Shape). Overlap model like CapCut/Edits (next clip starts while the previous ends; reel gets shorter). Layer transitions: `src/editor/transitions.ts` (CSS preview) ↔ `backend/render_transitions.py`. Pro per-pixel transitions: `src/editor/glTransitions.ts` (WebGL shaders, `glRenderer.ts`) ↔ `backend/render_fx.py` (NumPy/OpenCV). `tests/test_fx_parity.py` renders the shaders in headless Chrome and compares pixels.
+- Export joins clips with keyframes at overlaps, composites overlap frames, crossfades audio (`render_transitions.join_clips`). Final encode veryfast + bitrate cap.
+- Web preview engine `src/screens/editor/useWebReel.ts`: pooled <video> elements, one clock, preloading, transitions, motion, stabilization. Native still uses `useReelPlayback` (expo-video, hard cuts) — TO DO.
+- Motion keyframes (`motion.ts` ↔ `render_motion.py`), stabilization (server measures shake path, `render_stabilize.py`; preview CSS + export crop), beat snapping (`snap.ts`), sound effects (`backend/sfx`, `make_sfx.py`, `/api/sfx/<name>.m4a`), voice clean-up, smooth slow motion; preview copies for export-only processing (`/api/clips/preview`, `render_preview.py`).
+- Editor toolbar: Transitions · Audio (Music / Sound FX / Voice) · Text (+ Captions) · Overlay · Looks; Format in the header. Keep it minimal.
+
+Next steps:
+1. Native editor preview on the GPU with `@shopify/react-native-skia` (video + runtime shaders; port the GLSL transitions to SkSL) so the app matches the web: seamless cuts, transitions, motion, stabilization, filters.
+2. Camera: `react-native-vision-camera` with native stabilization (cinematic), higher bitrate, 4K/60, HDR.
+3. Test everything on the Android phone side by side with the web app.
+4. Study Instagram Edits screen recordings from the owner and close gaps.
