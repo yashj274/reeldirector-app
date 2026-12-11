@@ -19,7 +19,8 @@ import { useGoBack } from '@/src/useGoBack';
 const MAX_CLIPS = 20;
 const MAX_MB = 500;
 
-type Picked = { key: string; uri: string; file?: Blob; mimeType?: string; seconds: number; sizeMb: number; thumb?: string };
+type Frame = { time: number; image: string };
+type Picked = { key: string; uri: string; file?: Blob; mimeType?: string; seconds: number; sizeMb: number; thumb?: string; frames?: Frame[] };
 
 export default function UploadScreen() {
   const t = useT();
@@ -56,9 +57,10 @@ export default function UploadScreen() {
     for (const clip of picked) {
       sampleClip({ uri: clip.uri, blob: clip.file }, clip.seconds || 5)
         .then((sampled) => {
-          const thumb = sampled.reviewFrames[Math.floor(sampled.reviewFrames.length / 2)];
+          const frames = sampled.reviewFrames.map((image, at) => ({ time: sampled.frames[at]?.time ?? 0, image }));
+          const thumb = frames[Math.floor(frames.length / 2)]?.image;
           setClips((current) => current.map((item) => (item.key === clip.key
-            ? { ...item, thumb: thumb ? `data:image/jpeg;base64,${thumb}` : undefined, seconds: item.seconds || sampled.durationSeconds } : item)));
+            ? { ...item, frames, thumb: thumb ? `data:image/jpeg;base64,${thumb}` : undefined, seconds: item.seconds || sampled.durationSeconds } : item)));
         })
         .catch(() => {});
     }
@@ -78,9 +80,15 @@ export default function UploadScreen() {
       for (const [index, clip] of clips.entries()) {
         setProgress({ done: index + 1, total: clips.length });
         try {
-          const sampled = await sampleClip({ uri: clip.uri, blob: clip.file }, clip.seconds || 5).catch(() => null);
-          const seconds = Math.max(0.5, clip.seconds || sampled?.durationSeconds || 5);
-          const frames = sampled ? sampled.reviewFrames.map((image, at) => ({ time: sampled.frames[at]?.time ?? 0, image })) : [];
+          // The frames read for the thumbnail are reused; a clip is only read again if that has not finished.
+          let frames = clip.frames || [];
+          let seconds = clip.seconds;
+          if (!frames.length) {
+            const sampled = await sampleClip({ uri: clip.uri, blob: clip.file }, clip.seconds || 5).catch(() => null);
+            frames = sampled ? sampled.reviewFrames.map((image, at) => ({ time: sampled.frames[at]?.time ?? 0, image })) : [];
+            seconds = seconds || sampled?.durationSeconds || 0;
+          }
+          seconds = Math.max(0.5, seconds || 5);
           const poster = frames[Math.floor(frames.length / 2)]?.image || '';
           await api.saveClip(id, index, poster, seconds, { uri: clip.uri, blob: clip.file, mimeType: clip.mimeType });
           rememberFrames(id, index, frames);

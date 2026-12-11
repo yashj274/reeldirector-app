@@ -240,6 +240,11 @@ sound profile (level every 0.1 s: loud moments, quiet cut points). The AI prompt
 `cut_points` and autoStyles snaps trims to a quiet moment within 0.35 s. Export: 30 ms audio fade at both ends of every clip
 (`_edge_fades`), so plain cuts never click. Still open from video-use: word-level transcript (paid STT) for word cuts/captions,
 an AI critic pass on the rendered reel.
+Simpler shooting directions + faster Edit for me (PR #111): live director says 2–6 everyday words, one action, no camera
+words (DIRECTOR_SYSTEM rules 7–8; max 120 output tokens, scan context 1,200 chars); storyboard instructions ≤8 everyday words;
+movement labels say "Turn slowly left" / "Point the phone up slowly". Edit for me: clip reading 3 at a time within 25 s
+(mkdtemp + rmtree ignore_errors), music library / premium / beats fetched while the AI works, built-in tracks' beats from bpm
+(no download), upload screen reuses the frames it read for thumbnails, app sends at most 3 frames per clip.
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup

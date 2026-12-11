@@ -8,7 +8,10 @@ const cache = new Map<string, Map<number, CachedFrame[]>>();
 export function rememberFrames(projectId: string, shotIndex: number, frames: CachedFrame[]) {
   if (!frames.length) return;
   const project = cache.get(projectId) ?? new Map<number, CachedFrame[]>();
-  project.set(shotIndex, frames.slice(0, 6));
+  // First, middle and last: enough for the AI when the server cannot read the clip itself,
+  // and a small request from a phone.
+  const picked = frames.length > 3 ? [frames[0], frames[Math.floor(frames.length / 2)], frames[frames.length - 1]] : frames;
+  project.set(shotIndex, picked);
   cache.set(projectId, project);
 }
 
