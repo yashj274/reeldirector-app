@@ -281,6 +281,9 @@ FastAPI 0.110 → 0.167 (Starlette 1.10; 14 known Starlette vulnerabilities gone
 list routes from `server.app.routes + server.api.routes`. Weekly `.github/workflows/security-audit.yml` (pip-audit, npm audit
 critical). Remaining npm "high" findings are inside Expo SDK 54 packages (expo-router/query-string, postcss, tar): fixed by the
 next Expo SDK upgrade; `npm audit fix` broke the Android bundle, so do not run it.
+Google sign-in live (11 Dec): Google Cloud project `reeldirector`, OAuth client "ReelDirector web sign-in (Supabase)", redirect https://nvpualqjvlymvunodrtn.supabase.co/auth/v1/callback, consent screen In production (basic scopes, no verification); Supabase Google provider on. Secrets are shown once by Google: add a new secret if lost. Apple waits for the $99 account.
+Welcome screen (PR #124): `app/(auth)/welcome.tsx` after language and whenever signed out; Google/Apple pills only when on in Supabase (`src/oauth.ts enabledProviders`), email → login (back arrow), Last used tag.
+Upload types (PR #123): supabase/storage_limits.sql applied (bucket takes video/audio/image/json only); every app upload sets its type with `src/mediaTypes.ts mediaContentType` (pickers that say octet-stream get the type from the file name).
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup
