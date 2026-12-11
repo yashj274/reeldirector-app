@@ -20,7 +20,7 @@ for (const type of job.types) {
   results[type] = {};
   for (const p of job.ps) {
     const g = job.glitch[String(p)];
-    const named = { uImgA: [W, H], uImgB: [W, H], uSize: [W, H], uFitA: [1, 1], uFitB: [1, 1], uMotA: [0, 0, 0], uMotB: [0, 0, 0],
+    const named = { uImgA: [W, H], uImgB: [W, H], uSize: [W, H], uRotA: [0], uRotB: [0], uFitA: [1, 1], uFitB: [1, 1], uMotA: [0, 0, 0], uMotB: [0, 0, 0],
       p: [p], asp: [W / H], H: [H], uOff: g.offsets, uShow: g.showB, uGrade: [0, 0, 0, 0], uSharp: [0],
       uHsl: new Array(24).fill(0), uWheels: new Array(6).fill(0), uCurves: new Array(12).fill(0) };
     const uniforms = [];

@@ -387,11 +387,24 @@ export function fragmentShader(type: GlTransitionType) {
  * Uniforms as in WebGL, plus uImgA / uImgB (each clip frame's size in pixels) and uSize (the
  * canvas size in pixels); uA / uB are image shaders of the two clips.
  */
+/**
+ * Phone videos are often stored sideways with a "rotate" flag; Skia hands over the stored (raw) frame.
+ * orient() maps a point of the upright picture (0 – 1) to the raw frame. r = quarter turns clockwise
+ * the raw frame must turn to stand upright (0, 1, 2, 3 for 0°, 90°, 180°, 270°).
+ */
+export const ORIENT_SKSL = `vec2 orient(vec2 f, float r) {
+  if (r > 2.5) return vec2(1.0 - f.y, f.x);
+  if (r > 1.5) return vec2(1.0 - f.x, 1.0 - f.y);
+  if (r > 0.5) return vec2(f.y, 1.0 - f.x);
+  return f;
+}
+`;
+
 export function skslShader(type: GlTransitionType) {
   const common = COMMON
     .replace('precision highp float;\nvarying vec2 vUv;\nuniform sampler2D uA;\nuniform sampler2D uB;\n',
-      'uniform shader uA;\nuniform shader uB;\nuniform vec2 uImgA;\nuniform vec2 uImgB;\nuniform vec2 uSize;\n')
-    .replace('texture2D(uA, clamp(f, 0.0, 1.0)).rgb', 'uA.eval(clamp(f, 0.0, 1.0) * uImgA).rgb')
-    .replace('texture2D(uB, clamp(f, 0.0, 1.0)).rgb', 'uB.eval(clamp(f, 0.0, 1.0) * uImgB).rgb');
+      `uniform shader uA;\nuniform shader uB;\nuniform vec2 uImgA;\nuniform vec2 uImgB;\nuniform vec2 uSize;\nuniform float uRotA;\nuniform float uRotB;\n${ORIENT_SKSL}`)
+    .replace('texture2D(uA, clamp(f, 0.0, 1.0)).rgb', 'uA.eval(orient(clamp(f, 0.0, 1.0), uRotA) * uImgA).rgb')
+    .replace('texture2D(uB, clamp(f, 0.0, 1.0)).rgb', 'uB.eval(orient(clamp(f, 0.0, 1.0), uRotB) * uImgB).rgb');
   return `${common}\nhalf4 main(float2 xy) {\n  vec2 vUv = xy / uSize;\n  vec3 col = vec3(0.0);\n${BODIES[type]}\n  col = grade(clamp(col, 0.0, 1.0), vUv);\n  return half4(clamp(col, 0.0, 1.0), 1.0);\n}\n`;
 }

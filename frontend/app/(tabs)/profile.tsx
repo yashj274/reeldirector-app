@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -14,6 +14,7 @@ import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 import { confirmAction, showAlert } from '@/src/dialog';
 import { APP_NAME } from '@/src/brand';
+import { setSkiaPreview, skiaPreviewOn } from '@/src/previewEngine';
 
 export default function Profile() {
   const t = useT();
@@ -21,6 +22,7 @@ export default function Profile() {
   const scrollRef = useRef<ScrollView>(null);
   const [user, setUser] = useState<any>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [smoothPreview, setSmoothPreview] = useState(skiaPreviewOn);
   const [skill, setSkill] = useState<CreatorSkillLevel>('beginner');
   const [skillSaving, setSkillSaving] = useState(false);
   const [skillError, setSkillError] = useState('');
@@ -223,6 +225,11 @@ export default function Profile() {
             {row('card-outline', t('subscription'), 'profile-subscription', () => setInfoTopic('subscription'))}
             {row('cloud-download-outline', t('downloads'), 'profile-downloads', () => setInfoTopic('downloads'))}
             {row('notifications-outline', t('notifications'), 'profile-notifications', () => setInfoTopic('notifications'))}
+            {Platform.OS !== 'web' ? row('sparkles-outline', `Smooth preview (beta): ${smoothPreview ? 'On' : 'Off'}`, 'profile-smooth-preview', () => {
+              const next = !smoothPreview;
+              setSmoothPreview(next);
+              void setSkiaPreview(next);
+            }) : null}
           </View>
 
           <Text style={styles.section}>{t('support')}</Text>

@@ -9,6 +9,7 @@ import { ServerWakeBanner } from '@/src/ServerWakeBanner';
 import { AuthGateCover, useAuthGate } from '@/src/AuthGate';
 import { prefetchScreens, recoverFromStaleBuild } from '@/src/lazyScreen';
 import { theme } from '@/src/theme';
+import { loadPreviewEngine } from '@/src/previewEngine';
 import { installErrorTracking, trackAppOpen, trackScreen } from '@/src/analytics';
 
 installErrorTracking();
@@ -25,6 +26,7 @@ export default function RootLayout() {
   // Start waking the backend in the background. Nothing on the first screens
   // waits for it: projects and auth come straight from Supabase.
   useEffect(() => { void api.warmBackend(); }, []);
+  useEffect(() => { void loadPreviewEngine(); }, []);
   // Native text does not restyle itself when a font arrives later, so hold the
   // first paint briefly (bounded by a timeout) until the UI fonts are ready.
   const fontsReady = useAppFonts();

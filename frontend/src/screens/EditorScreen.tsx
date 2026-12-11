@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { track } from '@/src/analytics';
 import { effectFades, effectMotion } from '@/src/editor/effects';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
@@ -47,16 +47,24 @@ import { useEditDoc } from './editor/useEditDoc';
 import { useFrameGrab } from './editor/useFrameGrab';
 import { useReelPlayback, type PlayItem } from './editor/useReelPlayback';
 import { useWebReel, type WebPlayItem } from './editor/useWebReel';
+import { useSkiaReel } from './editor/useSkiaReel';
+import { skiaPreviewOn } from '@/src/previewEngine';
 import { useTimelineAudio, type TimelineAudio } from './editor/useTimelineAudio';
 
 const DRAWER_HEIGHT = 300;
 
-// The web preview plays clips back to back with transitions on layered <video> elements;
-// native keeps expo-video. Chosen once per platform, so the hook order never changes.
-const usePreviewPlayback: (items: WebPlayItem[], volume: number, onError: () => void, fit: 'cover' | 'contain') => Omit<ReturnType<typeof useWebReel>, 'player' | 'attachStage'> & { player: import('expo-video').VideoPlayer | null; attachStage?: (node: any) => void } =
-  Platform.OS === 'web'
-    ? useWebReel
-    : (items, volume, onError) => useReelPlayback(useMemo(() => cutAtOverlaps(items), [items]), volume, onError);
+// The web preview plays clips back to back with transitions on layered <video> elements. The phone
+// app uses the GPU (Skia) preview when its switch is on (Profile → Smooth preview), otherwise
+// expo-video with plain cuts. Chosen once per editor visit, so the hook order never changes.
+type Playback = Omit<ReturnType<typeof useWebReel>, 'player' | 'attachStage'> & {
+  player: import('expo-video').VideoPlayer | null; attachStage?: (node: any) => void; stage?: ReactNode;
+};
+type PlaybackHook = (items: WebPlayItem[], volume: number, onError: () => void, fit: 'cover' | 'contain') => Playback;
+const useExpoPlayback: PlaybackHook = (items, volume, onError) => useReelPlayback(useMemo(() => cutAtOverlaps(items), [items]), volume, onError);
+function pickPlayback(): PlaybackHook {
+  if (Platform.OS === 'web') return useWebReel;
+  return skiaPreviewOn() ? useSkiaReel : useExpoPlayback;
+}
 
 /** Native preview has no layered transitions yet: each clip simply cuts where the next one starts. */
 function cutAtOverlaps(items: WebPlayItem[]): PlayItem[] {
@@ -180,6 +188,7 @@ export default function EditorScreen() {
     lastRefresh.current = Date.now();
     void editor.refreshProject().catch(() => setToolError('This clip could not load. Check your connection and try again.'));
   }, [editor]);
+  const [usePreviewPlayback] = useState(pickPlayback);
   const playback = usePreviewPlayback(playItems, doc?.meta?.clipVolume ?? 0.8, refreshMedia, doc?.meta?.fitMode === 'fit' ? 'contain' : 'cover');
   const activeItem = main[playback.activeIndex] || null;
   const selected = doc ? findItem(doc, selectedId)?.item || null : null;
@@ -939,7 +948,7 @@ export default function EditorScreen() {
         }}>
           {doc && stageSize.height > 0 ? (
             <PreviewStage
-              doc={visibleDoc(doc)} width={stageSize.width} height={stageSize.height} player={playback.player} attachStage={playback.attachStage} activeItem={activeItem}
+              doc={visibleDoc(doc)} width={stageSize.width} height={stageSize.height} player={playback.player} attachStage={playback.attachStage} stage={playback.stage} activeItem={activeItem}
               clipFor={clipFor} time={playback.time} position={playback.position} playing={playback.playing} waiting={playback.waiting}
               fontsLoaded={fontsLoaded} selectedId={selectedId}
               onSelect={(itemId) => { select(itemId); setTool('editText'); }}
