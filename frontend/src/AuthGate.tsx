@@ -34,7 +34,7 @@ export function useAuthGate() {
 
   const protectedRoute = !isPublicRoute(segments);
   useEffect(() => {
-    if (state === 'signed-out' && protectedRoute) router.replace('/(auth)/login');
+    if (state === 'signed-out' && protectedRoute) router.replace('/(auth)/welcome' as any);
   }, [state, protectedRoute, router]);
 
   // Hide protected screens until the session is confirmed, so nothing flashes.

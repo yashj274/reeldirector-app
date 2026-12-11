@@ -17,7 +17,7 @@ export default function TabsLayout() {
     let mounted = true;
     getToken().then((token) => {
       if (!mounted) return;
-      if (!token) { router.replace('/(auth)/login'); return; }
+      if (!token) { router.replace('/(auth)/welcome' as any); return; }
       // Accounts that have not confirmed they are 18+ (Google/Apple sign-in, older accounts) confirm first.
       api.needsAgeCheck().then((needed) => {
         if (!mounted) return;
@@ -25,7 +25,7 @@ export default function TabsLayout() {
         else setAuthChecked(true);
       }).catch(() => { if (mounted) setAuthChecked(true); });
     }).catch(() => {
-      if (mounted) router.replace('/(auth)/login');
+      if (mounted) router.replace('/(auth)/welcome' as any);
     });
     return () => { mounted = false; };
   }, [router]);
