@@ -14,10 +14,10 @@ export default function AppEntry() {
       .then(([token, onboarded]) => {
         if (!active) return;
         if (!onboarded) router.replace('/(auth)/language');
-        else router.replace(token ? '/(tabs)/dashboard' : '/(auth)/login');
+        else router.replace(token ? '/(tabs)/dashboard' : ('/(auth)/welcome' as any));
       })
       .catch(() => {
-        if (active) router.replace('/(auth)/login');
+        if (active) router.replace('/(auth)/welcome' as any);
       });
     return () => { active = false; };
   }, [router]);

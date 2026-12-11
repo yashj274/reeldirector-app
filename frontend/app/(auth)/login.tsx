@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api, friendlyAuthError } from '@/src/api';
 import { hasSupabaseConfig, IS_PREVIEW_BUILD } from '@/src/supabase';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 import { APP_NAME } from '@/src/brand';
@@ -42,6 +43,10 @@ export default function Login() {
       />
       <LinearGradient colors={[theme.color.scrim, theme.color.glass, theme.color.surface]} style={StyleSheet.absoluteFill} />
       <SafeAreaView style={{ flex: 1 }}>
+        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/welcome' as any))}
+          style={styles.back} accessibilityRole="button" accessibilityLabel="Go back" hitSlop={10} testID="login-back">
+          <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
+        </Pressable>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={{ flex: 1, justifyContent: 'flex-end', padding: 24 }}
@@ -120,4 +125,5 @@ const styles = StyleSheet.create({
   forgot: { alignSelf: 'flex-end', paddingVertical: 3 },
   forgotText: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.base },
   err: { fontFamily: theme.font.text, color: theme.color.error, marginBottom: 8 },
+  back: { position: 'absolute', top: 8, left: 16, zIndex: 2, padding: 4 },
 });

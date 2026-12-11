@@ -26,7 +26,7 @@ export default function LanguagePick() {
     await setLanguage(sel);
     await setCreatorSkillLevel(skill);
     await markOnboarded();
-    router.replace('/(auth)/login');
+    router.replace('/(auth)/welcome' as any);
   };
 
   return (
