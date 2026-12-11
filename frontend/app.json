@@ -47,7 +47,7 @@
         "expo-camera",
         {
           "cameraPermission": "Record cinematic shots with AI guidance",
-          "microphonePermission": "Capture audio with your video clips"
+          "microphonePermission": "Record sound with your clips and speak your reel idea instead of typing it"
         }
       ],
       "expo-video",
@@ -70,6 +70,16 @@
           "photosPermission": "Choose videos you already filmed so AI can edit them into a reel",
           "cameraPermission": false,
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Record sound with your clips and speak your reel idea instead of typing it",
+          "speechRecognitionPermission": "Turn what you say into text for your reel description",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
         }
       ]
     ],

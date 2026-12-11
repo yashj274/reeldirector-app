@@ -2365,6 +2365,7 @@ UI_TRANSLATION_SOURCE = {
     "delete_project_action": "Delete",
     "delete_project_failed": "Could not delete this project. Please try again.",
     "reel_ready": "Your reel is ready", "edit_this_video": "Edit this video", "music_library": "Music library",
+    "voice_permission_needed": "Allow the microphone and speech recognition in your phone’s Settings to speak your idea.",
     "start_mode_shoot": "Film it with the AI director", "start_mode_shoot_hint": "AI plans the shots and guides your camera", "start_mode_upload": "I already have clips", "start_mode_upload_hint": "Describe it, upload your videos, AI edits the reel", "upload_next": "Next: choose your clips", "upload_title": "Your clips", "upload_add": "Choose videos", "upload_add_more": "Add more", "upload_hint": "Pick up to 20 videos. AI finds the best moments and edits them into a reel.", "upload_start": "Upload and edit for me", "upload_progress": "Uploading {done} of {total}…", "upload_too_many": "Pick up to 20 clips.", "upload_failed": "Some clips could not be uploaded. Try again.", "upload_remove": "Remove", "upload_too_big": "This video is too big (over 500 MB). Trim it first.",
     "edit_again_editor": "Reel editor", "edit_again_editor_hint": "Trim, transitions, text, music, effects",
     "edit_again_storyboard": "Storyboard", "edit_again_storyboard_hint": "Change or reshoot the shots",

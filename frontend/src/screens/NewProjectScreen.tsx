@@ -10,6 +10,7 @@ import { BlurView } from 'expo-blur';
 
 import { api, CreatorStyleProfile, getCreatorStyleProfile } from '@/src/api';
 import { currentLanguage, getLanguage, speechLocale, useT } from '@/src/i18n';
+import { allowVoice, speechRecognitionCtor, type SpeechRecognitionLike } from '@/src/voiceInput';
 import { theme, type } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
 
@@ -92,17 +93,6 @@ function titleFromPurpose(purpose: string) {
   }
   out = out || 'My reel';
   return out.charAt(0).toUpperCase() + out.slice(1);
-}
-
-type SpeechRecognitionLike = {
-  lang: string; continuous: boolean; interimResults: boolean;
-  onresult: ((event: any) => void) | null; onend: (() => void) | null; onerror: (() => void) | null;
-  start: () => void; stop: () => void;
-};
-function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
-  const w = window as any;
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
 export default function NewProject() {
@@ -215,10 +205,14 @@ export default function NewProject() {
     if (createErrorRef.current) setCreateError('');
   }, []);
 
-  const toggleVoice = () => {
+  const toggleVoice = async () => {
     if (listening) { recognitionRef.current?.stop(); return; }
     const Ctor = speechRecognitionCtor();
     if (!Ctor) return;
+    if (!(await allowVoice())) {
+      setCreateError(t('voice_permission_needed'));
+      return;
+    }
     try {
       const recognition = new Ctor();
       // Voice typing follows the app language (Hinglish: Indian English, which handles Hindi words mixed in).
@@ -346,7 +340,7 @@ export default function NewProject() {
                 accessibilityLabel={t('purpose_label')}
                 testID="new-project-purpose" />
               {voiceSupported && (
-                <Pressable onPress={toggleVoice} style={[styles.micButton, listening && styles.micButtonOn]}
+                <Pressable onPress={() => void toggleVoice()} style={[styles.micButton, listening && styles.micButtonOn]}
                   accessibilityRole="button" accessibilityLabel={listening ? t('voice_stop') : t('voice_start')}
                   testID="new-project-voice">
                   <Ionicons name={listening ? 'stop' : 'mic'} size={18} color={listening ? theme.color.white : theme.color.brand} />
