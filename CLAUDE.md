@@ -254,7 +254,7 @@ Voice typing in the phone app (PR #114): `src/voiceInput.ts` uses the browser's 
 expo-speech-recognition 3.1.3 (sdk-54 tag; Apple/Google recognizers via its ExpoWebSpeechRecognition wrapper) on iOS/Android,
 with permission request; config plugin in app.json (mic + speech permission texts). Needs a development/store build
 (not Expo Go); the mic button hides when recognition is unavailable.
-Launch compliance (PR #116, owner's checklist 11 Dec): 18+ only (DPDP: under-18 data needs verifiable parent consent).
+Launch compliance (PR #115, owner's checklist 11 Dec): 18+ only (DPDP: under-18 data needs verifiable parent consent).
 Sign-up asks date of birth (`src/ageGate.ts`), stores only `user_metadata.adult_confirmed_at`; accounts without it (Google/Apple,
 older accounts) go to `/(auth)/age` from the tabs guard; under 18 → account deleted + signed out. Server: POST /projects → 403
 without `adult_confirmed`. Privacy/Terms updated (18+, usage events, no screen/keystroke recording). Checked: no session replay
