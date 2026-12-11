@@ -9,6 +9,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api, friendlyAuthError } from '@/src/api';
+import { hasSupabaseConfig, IS_PREVIEW_BUILD } from '@/src/supabase';
 import { theme } from '@/src/theme';
 import { useT } from '@/src/i18n';
 import { APP_NAME } from '@/src/brand';
@@ -48,6 +49,11 @@ export default function Login() {
           <Text style={styles.brand}>{APP_NAME}</Text>
           <Text style={styles.title}>{t('welcome_back')}</Text>
           <Text style={styles.sub}>{t('signin_subtitle')}</Text>
+          {IS_PREVIEW_BUILD && !hasSupabaseConfig() ? (
+            <Text style={styles.err} testID="preview-build-notice">
+              This is a test build of a code change. It is not connected to real accounts or data.
+            </Text>
+          ) : null}
 
           <SocialSignIn onError={setErr} />
 

@@ -4,10 +4,17 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
+import { dataConfig } from './deployEnv';
+
 const extra = Constants.expoConfig?.extra ?? {};
-export const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || extra.supabaseUrl || '';
-export const SUPABASE_PUBLISHABLE_KEY =
-  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || extra.supabasePublishableKey || '';
+const DATA = dataConfig(extra, {
+  supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL, supabaseKey: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+});
+/** A Vercel pull-request preview: never connected to the real data (src/deployEnv.ts). */
+export const IS_PREVIEW_BUILD = DATA.isPreview;
+export const SUPABASE_URL = DATA.supabaseUrl;
+export const SUPABASE_PUBLISHABLE_KEY = DATA.supabaseKey;
+export const API_URL = DATA.apiUrl;
 
 let client: SupabaseClient | null = null;
 

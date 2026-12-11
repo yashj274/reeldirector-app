@@ -263,6 +263,14 @@ or third-party trackers; only the Supabase publishable key is in the app bundle.
 Free iPhone install (PR #117): docs/IPHONE_FREE_INSTALL.md. `npm run iphone` = IOS_PERSONAL_TEAM=1 expo run:ios --device
 --configuration Release on the owner's Mac with a free Apple ID (7-day expiry). app.config.js drops `usesAppleSignIn` and uses
 IOS_BUNDLE_ID (from frontend/.env.local) for personal-team builds. xtool does not fit (Swift-only; this is React Native).
+Security hardening (PR #120, owner's 3-point guide): (1) payments: `backend/payments.py` (Razorpay signature over raw body,
+known events/plans only, user from server-set notes, once-only + no out-of-order restore) + docs/PAYMENTS_RULES.md; (2) AI
+prompt injection: `UNTRUSTED_TEXT_RULE` added to every system prompt in `chat_once`, AI has no tools and plans are
+normalized; Telegram AI replies have links stripped in code; public /ui/translations is single-flight per language with a
+60 s pause after failure; (3) previews: Vercel previews are behind Vercel login (checked), and `src/deployEnv.ts` makes
+preview builds (VERCEL_ENV=preview) connect to nothing unless PREVIEW_SUPABASE_URL/KEY/PREVIEW_API_URL are set; CORS
+allows only the production web origin. `backend/tests/test_security.py`: every non-public route needs sign-in, every
+/api/admin route needs an admin, every fetch_project passes the owner.
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup

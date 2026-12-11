@@ -18,6 +18,11 @@ module.exports = ({ config }) => {
       backendUrl: process.env.REELDIRECTOR_API_URL || 'https://reeldirector-api.onrender.com',
       supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL || '',
       supabasePublishableKey: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '',
+      // Vercel sets VERCEL_ENV=preview for pull-request builds; see src/deployEnv.ts.
+      deployEnv: process.env.VERCEL_ENV || '',
+      previewSupabaseUrl: process.env.PREVIEW_SUPABASE_URL || '',
+      previewSupabaseKey: process.env.PREVIEW_SUPABASE_PUBLISHABLE_KEY || '',
+      previewApiUrl: process.env.PREVIEW_API_URL || '',
     },
   };
 };

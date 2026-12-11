@@ -1,10 +1,9 @@
 import { isAdultConfirmed } from './ageGate';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { decode } from 'base64-arraybuffer';
-import { getSupabase, hasSupabaseConfig } from '@/src/supabase';
+import { API_URL, getSupabase, hasSupabaseConfig } from '@/src/supabase';
 import { getLanguage } from '@/src/i18n';
 import { logBeta } from '@/src/betaLog';
 import { setAnalyticsSender, track } from '@/src/analytics';
@@ -12,7 +11,7 @@ import { toEditProject } from '@/src/editor/project';
 import { shotStatusAfterRating } from '@/src/shotFlow';
 import { displayFirstName } from '@/src/displayName';
 
-const configuredBackend = (Constants.expoConfig?.extra?.backendUrl || '').replace(/\/+$/, '');
+const configuredBackend = API_URL.replace(/\/+$/, '');
 function getBackendBase() {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.protocol === 'http:') {
     if (!configuredBackend) return `http://${window.location.hostname}:8000`;
