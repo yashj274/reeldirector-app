@@ -13,8 +13,8 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Record cinematic shots with AI guidance",
-        "NSMicrophoneUsageDescription": "Capture audio with your video clips",
-        "NSPhotoLibraryUsageDescription": "Save your finished reels",
+        "NSMicrophoneUsageDescription": "Record sound with your clips and speak your reel idea instead of typing it",
+        "NSPhotoLibraryUsageDescription": "Choose videos you filmed so AI can edit them, and save your finished reels",
         "NSPhotoLibraryAddUsageDescription": "Save your finished reels"
       },
       "usesAppleSignIn": true
