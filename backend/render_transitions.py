@@ -16,6 +16,7 @@ Frames stream through pipes one at a time, so memory stays flat at 1080p.
 """
 import math
 import subprocess
+import ffmpeg_safety
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -337,7 +338,7 @@ def _frames(ffmpeg: str, source: Path, start: float, count: int, width: int, hei
     # buffers per core, and the small server's memory is shared with everything else.
     command = [ffmpeg, "-v", "error", "-threads", "1", "-ss", f"{max(0.0, start):.4f}", "-i", str(source), "-frames:v", str(count),
                "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    process = ffmpeg_safety.popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     size = width * height * 3
     last = None
     try:
@@ -360,7 +361,7 @@ def render_overlap(ffmpeg: str, clip_a: Optional[Path], a_duration: float, clip_
     """Draw one transition into its own video piece (no sound). clip_a None: from black (intro)."""
     count = joint["frames"]
     total_a = int(round(a_duration * fps))
-    encoder = subprocess.Popen(
+    encoder = ffmpeg_safety.popen(
         [ffmpeg, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps),
          "-i", "-", *encode, "-an", "-f", "mpegts", str(output)],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -402,7 +403,7 @@ def join_clips(ffmpeg: str, clips: Sequence[Path], durations: Sequence[float], j
         if keep > 0:
             piece = work / f"body-{index}.ts"
             # The clip has a keyframe exactly at `skip`, so this copy starts on that frame.
-            subprocess.run(
+            ffmpeg_safety.run(
                 [ffmpeg, "-y", "-v", "error", "-ss", f"{skip / fps + 0.25 / fps:.4f}", "-i", str(clip), "-frames:v", str(keep),
                  "-an", "-c:v", "copy", "-f", "mpegts", str(piece)],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=300,
@@ -429,14 +430,14 @@ def join_clips(ffmpeg: str, clips: Sequence[Path], durations: Sequence[float], j
             graph.append(f"{current}[{index}:a]concat=n=2:v=0:a=1{label}")
         current = label
     sound = work / "joined-audio.m4a"
-    subprocess.run(
+    ffmpeg_safety.run(
         [ffmpeg, "-y", "-v", "error", *inputs, *(["-filter_complex", ";".join(graph), "-map", current] if graph else ["-map", "0:a"]),
          "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", str(sound)],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=300,
     )
 
     output = work / "joined.mp4"
-    subprocess.run(
+    ffmpeg_safety.run(
         [ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listing.name, "-i", sound.name,
          "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-shortest", "-movflags", "+faststart", output.name],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=300, cwd=work,

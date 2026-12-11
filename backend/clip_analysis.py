@@ -15,6 +15,7 @@ import base64
 import math
 import re
 import subprocess
+import ffmpeg_safety
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -28,7 +29,7 @@ RATE = 8000
 
 
 def _run(cmd: List[str], timeout: float) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    return ffmpeg_safety.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
 
 
 def filmstrip(ffmpeg: str, video: Path, frames: int = STRIP_FRAMES) -> Optional[Dict[str, Any]]:

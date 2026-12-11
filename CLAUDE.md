@@ -271,6 +271,16 @@ normalized; Telegram AI replies have links stripped in code; public /ui/translat
 preview builds (VERCEL_ENV=preview) connect to nothing unless PREVIEW_SUPABASE_URL/KEY/PREVIEW_API_URL are set; CORS
 allows only the production web origin. `backend/tests/test_security.py`: every non-public route needs sign-in, every
 /api/admin route needs an admin, every fetch_project passes the owner.
+Security round 2 (PR #121): every FFmpeg/ffprobe run goes through `backend/ffmpeg_safety.py` (run/popen add
+`-protocol_whitelist file,pipe,fd` and a media-only `-format_whitelist` before each input; no hls/dash/http), test proves a
+disguised playlist upload is refused and no raw subprocess.run remains. Admin = listed AND confirmed email + two-step sign-in
+(Supabase TOTP, token `aal2`; `require_admin`; app screen `screens/admin/AdminTwoStep.tsx`; escape hatch ADMIN_REQUIRE_MFA=0
+on Render). Web security headers in vercel.json (no framing, nosniff, HSTS, permissions). Passwords ≥8, common ones refused
+(`src/passwordRules.ts`). supabase/storage_limits.sql (owner pastes): bucket accepts only video/audio/image/json.
+FastAPI 0.110 → 0.167 (Starlette 1.10; 14 known Starlette vulnerabilities gone); FastAPI now nests the /api router, so tests
+list routes from `server.app.routes + server.api.routes`. Weekly `.github/workflows/security-audit.yml` (pip-audit, npm audit
+critical). Remaining npm "high" findings are inside Expo SDK 54 packages (expo-router/query-string, postcss, tar): fixed by the
+next Expo SDK upgrade; `npm audit fix` broke the Android bundle, so do not run it.
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup

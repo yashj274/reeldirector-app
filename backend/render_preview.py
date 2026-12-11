@@ -7,6 +7,7 @@ to make and to stream.
 """
 import re
 import subprocess
+import ffmpeg_safety
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -23,7 +24,7 @@ REVERSE_CHUNK = 1.0  # seconds: FFmpeg's reverse filter holds a whole chunk in m
 
 
 def _probe(ffmpeg: str, source: Path):
-    info = subprocess.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
+    info = ffmpeg_safety.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
                           stderr=subprocess.PIPE, timeout=30).stderr.decode(errors="replace")
     match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", info)
     duration = int(match.group(1)) * 3600 + int(match.group(2)) * 60 + float(match.group(3)) if match else 0.0
@@ -54,13 +55,13 @@ def reverse_range(ffmpeg: str, source: Path, output: Path, start: float = 0.0, e
         if has_audio:
             command += ["-map", "0:a:0", "-af", "areverse,asetpts=PTS-STARTPTS", "-c:a", "aac", "-b:a", "128k", "-ar", "48000"]
         command.append(str(piece))
-        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=300)
+        ffmpeg_safety.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=300)
         pieces.append(piece)
         at += length
         index += 1
     listing = work / "list.txt"
     listing.write_text("".join(f"file '{piece.name}'\n" for piece in reversed(pieces)))
-    subprocess.run([ffmpeg, "-nostdin", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy",
+    ffmpeg_safety.run([ffmpeg, "-nostdin", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy",
                     "-movflags", "+faststart", str(output)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=300)
     for piece in pieces:
         piece.unlink(missing_ok=True)
@@ -78,7 +79,7 @@ def build(ffmpeg: str, source: Path, output: Path, speed: Optional[float], clean
         reverse_range(ffmpeg, forward, output, encode=("-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p"))
         forward.unlink(missing_ok=True)
         return
-    info = subprocess.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
+    info = ffmpeg_safety.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
                           stderr=subprocess.PIPE, timeout=30).stderr.decode(errors="replace")
     fps_match = re.search(r"(\d+(?:\.\d+)?) fps", info)
     fps = min(60.0, float(fps_match.group(1))) if fps_match else 30.0
@@ -95,4 +96,4 @@ def build(ffmpeg: str, source: Path, output: Path, speed: Optional[float], clean
         if clean_voice:
             command += ["-af", voice_filter]
     command.append(str(output))
-    subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
+    ffmpeg_safety.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)

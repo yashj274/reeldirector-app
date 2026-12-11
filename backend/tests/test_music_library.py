@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import music_library
 import server
 
-ADMIN = {"id": "admin-1", "email": "admin@example.com", "is_admin": True}
+ADMIN = {"id": "admin-1", "email": "admin@example.com", "is_admin": True, "aal": "aal2"}
 
 
 def call(method, url, user, **kwargs):

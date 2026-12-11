@@ -11,6 +11,7 @@ import uuid
 import re
 import shutil
 import subprocess
+import ffmpeg_safety
 import signal
 import sys
 import tempfile
@@ -371,15 +372,36 @@ async def current_user(authorization: Optional[str] = Header(None)) -> Dict[str,
         "plan": account_plan(account),
         "creator_skill_level": skill_level if skill_level in {"beginner", "creator", "pro"} else "beginner",
         "creator_style_profile": sanitize_creator_style_profile(metadata.get("creator_style_profile")),
-        "is_admin": is_admin_email(account.email),
+        # Admin needs a listed AND confirmed email; the admin pages also need two-step sign-in (require_admin).
+        "is_admin": is_admin_email(account.email) and bool(getattr(account, "email_confirmed_at", None)),
+        "aal": token_assurance(token),
         # Self-declared 18+ (DPDP: under-18 data needs a parent's consent, so the app is adults-only).
         "adult_confirmed": bool(metadata.get("adult_confirmed_at")),
     }
 
 
+def token_assurance(token: str) -> str:
+    """The sign-in strength in a Supabase access token: "aal2" after a two-step (authenticator code)
+    sign-in, else "aal1". Only read after Supabase has accepted the token (get_user)."""
+    import base64
+    try:
+        payload = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return "aal2" if claims.get("aal") == "aal2" else "aal1"
+    except Exception:
+        return "aal1"
+
+
+def admin_mfa_required() -> bool:
+    """On unless ADMIN_REQUIRE_MFA=0 on Render (escape hatch if the authenticator is lost)."""
+    return os.environ.get("ADMIN_REQUIRE_MFA", "1").strip().lower() not in {"0", "false", "no"}
+
+
 async def require_admin(user=Depends(current_user)) -> Dict[str, Any]:
-    if not is_admin_email(user.get("email")):
+    if not user.get("is_admin"):
         raise HTTPException(403, "Admin access is not enabled for this account")
+    if admin_mfa_required() and user.get("aal") != "aal2":
+        raise HTTPException(403, "admin_two_step_required: confirm with your authenticator app code first.")
     return user
 
 
@@ -668,7 +690,7 @@ def _escape_filter_path(path: Path) -> str:
 
 
 def _has_audio_stream(concat_file: Path, ffmpeg: str) -> bool:
-    probe = subprocess.run(
+    probe = ffmpeg_safety.run(
         [ffmpeg, "-hide_banner", "-f", "concat", "-safe", "0", "-i", str(concat_file)],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=20, cwd=concat_file.parent,
     )
@@ -682,7 +704,7 @@ def _concat_duration(concat_file: Path, ffmpeg: str) -> Optional[float]:
         match = re.match(r"\s*file\s+'(.+)'\s*$", line)
         if not match:
             continue
-        probe = subprocess.run([ffmpeg, "-hide_banner", "-i", match.group(1)], stdout=subprocess.DEVNULL,
+        probe = ffmpeg_safety.run([ffmpeg, "-hide_banner", "-i", match.group(1)], stdout=subprocess.DEVNULL,
                                stderr=subprocess.PIPE, timeout=20, cwd=concat_file.parent)
         found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", probe.stderr.decode(errors="replace"))
         if not found:
@@ -757,7 +779,7 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
         )
         # Rounded corners and borders on a still image only need to be computed once.
         prepared_image = concat_file.parent / f"prepared-overlay-{index}.png"
-        subprocess.run(
+        ffmpeg_safety.run(
             [ffmpeg, "-y", "-filter_threads", "1", "-i", str(item["file"]), "-vf", image_filter,
              "-frames:v", "1", "-threads:v", "1", "-compression_level", "1", str(prepared_image)],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=45,
@@ -845,7 +867,7 @@ def _run_video_render(concat_file: Path, output_file: Path, width: int, height: 
     ending = ["-t", f"{reel_length:.3f}"] if reel_length else ["-shortest"]
     command.extend([*_final_encode(min(width, height)),
                     "-c:a", "aac", "-b:a", "128k", *ending, "-movflags", "+faststart", str(output_file)])
-    subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    ffmpeg_safety.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                    timeout=600, cwd=concat_file.parent)
 
 
@@ -865,7 +887,7 @@ def _audio_timing_filter(timing: Optional[Dict[str, float]]) -> str:
 
 
 def _run_video_remux(concat_file: Path, output_file: Path) -> None:
-    subprocess.run(
+    ffmpeg_safety.run(
         [_ffmpeg_executable(), "-y", "-filter_threads", "1", "-f", "concat", "-safe", "0",
          "-i", str(concat_file), "-c", "copy", "-movflags", "+faststart", str(output_file)],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -899,7 +921,7 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         length = render_preview.reverse_range(ffmpeg, input_file, reversed_file, trim_start_seconds, trim_end_seconds)
         input_file, trim_start_seconds, trim_end_seconds = reversed_file, 0.0, length
         stabilization = None  # measured on the forward clip
-    probe = subprocess.run(
+    probe = ffmpeg_safety.run(
         [ffmpeg, "-i", str(input_file)], check=False, capture_output=True, text=True, timeout=45,
     )
     has_audio = "Audio:" in probe.stderr and not freeze
@@ -1011,7 +1033,7 @@ def _normalize_video_clip(input_file: Path, output_file: Path, width: int, heigh
         *(["-t", f"{(trim_end_seconds - trim_start_seconds) / rate:.3f}"] if trim_end_seconds is not None else []),
         str(output_file),
     ])
-    subprocess.run(
+    ffmpeg_safety.run(
         command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         timeout=600, cwd=input_file.parent,
     )
@@ -1340,7 +1362,8 @@ def premium_edits_allowed(user: Dict[str, Any]) -> bool:
 
 @api.get("/auth/me")
 async def me(user=Depends(current_user)):
-    return {**user, "premium_edits": premium_edits_allowed(user)}
+    return {**user, "premium_edits": premium_edits_allowed(user),
+            "admin_two_step_needed": bool(user.get("is_admin")) and admin_mfa_required() and user.get("aal") != "aal2"}
 
 
 def _admin_project_summary(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -3541,7 +3564,7 @@ async def admin_add_music(body: MusicTrackIn, admin=Depends(require_admin)):
     with tempfile.TemporaryDirectory(prefix="music-") as folder:
         local = Path(folder) / f"track{suffix}"
         local.write_bytes(data)
-        probe = subprocess.run([_ffmpeg_executable(), "-hide_banner", "-i", str(local)], capture_output=True, text=True, timeout=30).stderr
+        probe = ffmpeg_safety.run([_ffmpeg_executable(), "-hide_banner", "-i", str(local)], capture_output=True, text=True, timeout=30).stderr
     found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", probe)
     if not found or "Audio:" not in probe:
         raise HTTPException(400, "That file is not an audio track.")
@@ -4170,7 +4193,7 @@ def _small_jpeg(data: bytes, side: int = 512) -> Optional[str]:
     """A poster frame scaled to at most `side` px, as base64 JPEG (keeps image tokens low)."""
     import base64
     try:
-        out = subprocess.run(
+        out = ffmpeg_safety.run(
             [_ffmpeg_executable(), "-v", "error", "-i", "pipe:0", "-frames:v", "1",
              "-vf", f"scale='if(gt(iw,ih),min({side},iw),-2)':'if(gt(iw,ih),-2,min({side},ih))'",
              "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
@@ -4320,7 +4343,7 @@ def _number_or(value: Any, fallback: float) -> float:
 def _music_beat_grid(audio_path: Path) -> Dict[str, Any]:
     """Estimate a beat grid from a small mono audio envelope using FFmpeg and stdlib."""
     ffmpeg = _ffmpeg_executable()
-    decoded = subprocess.run(
+    decoded = ffmpeg_safety.run(
         [ffmpeg, "-v", "error", "-i", str(audio_path), "-t", "180", "-vn", "-ac", "1",
          "-ar", "11025", "-f", "f32le", "pipe:1"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25,
