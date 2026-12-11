@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { VideoView, type VideoPlayer } from 'expo-video';
 import { Image } from 'expo-image';
@@ -25,6 +25,8 @@ type Props = {
   player: VideoPlayer | null;
   /** Web: the playback engine draws its own layered <video> elements into this container. */
   attachStage?: (node: any) => void;
+  /** Phone GPU preview: the engine's own canvas (looks, transitions and motion are drawn in it). */
+  stage?: ReactNode;
   activeItem: VideoItem | null;
   clipFor: (item: VideoItem) => { video_url?: string | null; frame_url?: string | null } | undefined;
   time: number;
@@ -103,7 +105,9 @@ export function PreviewStage(props: Props) {
     <View style={[styles.stage, { width, height }]}>
       <Pressable onPress={props.onTogglePlay} style={[styles.media, { width: mediaWidth, height: mediaHeight }]} accessibilityLabel={playing ? 'Pause preview' : 'Play preview'}>
         {clip?.frame_url && clipOpacity >= 1 ? <Image source={{ uri: clip.frame_url }} style={[StyleSheet.absoluteFill, IS_WEB && webFilter ? ({ filter: webFilter } as any) : null]} contentFit={doc.meta?.fitMode === 'fit' ? 'contain' : 'cover'} /> : null}
-        {props.attachStage ? (
+        {props.stage ? (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>{props.stage}</View>
+        ) : props.attachStage ? (
           // Web: every clip (two during a transition) is drawn here by the playback engine.
           <View ref={props.attachStage as any} pointerEvents="none" style={[StyleSheet.absoluteFill, styles.layers]} />
         ) : clip?.video_url && player ? (

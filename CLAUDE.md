@@ -218,7 +218,16 @@ Effects batch 3 in PR #94 (18 data-only effects → 57).
 Native Skia preview, step 1 in PR #97: `glTransitions.skslShader(type)` turns every WebGL shader into SkSL (uA/uB image
 shaders + uImgA/uImgB/uSize). `tests/sksl.test.mjs` compiles all of them with CanvasKit; `test_fx_parity`
 `test_native_skia_shaders_draw_what_the_export_draws` renders them with CanvasKit and matches the export (63/63).
-**Resume point:** step 2 = the native player (`@shopify/react-native-skia` + reanimated, `useVideo` for clips A/B,
+Native Skia preview, step 2 (11 Dec, PR below): `screens/editor/useSkiaReel.native.tsx` (web stub `useSkiaReel.tsx`), behind
+Profile → "Smooth preview (beta)" (`src/previewEngine.ts`, AsyncStorage; editor picks the engine once per visit). 3 Skia
+`Video` decoders (opened on a worklet runtime), one JS clock (rAF) → `editor/reelPlan.ts planFrame` (pure; same choices as
+useWebReel) → commands to a UI-thread frame callback (play/pause/seek/volume, nextImage, Android non-texture copy) + one
+shader per frame: pro transitions/styles = `skslShader` (now with `uRotA/uRotB` + `ORIENT_SKSL` for sideways phone videos),
+everything else = `editor/skiaLayers.ts LAYERS_SKSL` (layer moves, masks, wash, blur, looks). CSS looks → colour matrix
+(`editor/colorMatrix.ts`). Tests: tests/skiaPreview.test.mjs (CanvasKit pixels, all 4 rotations). Not yet tried on a phone.
+Known gaps: speed ≠ 1 plays at 1× (Skia Video has no rate); rotation direction assumed clockwise (flip ORIENT_SKSL if upside
+down); B-roll/text stay React views on top. Next: build on the owner's Android, switch on, compare with web.
+Old resume note: step 2 = the native player (`@shopify/react-native-skia` + reanimated, `useVideo` for clips A/B,
 one clock like useWebReel, draw with `skslShader`), behind a switch, then build and test on the owner's phone.
 Note for step 2: Skia's `useVideo` (2.2.x, Expo SDK 54: skia 2.2.12, reanimated ~4.1.1, worklets 0.5.1) has no
 playback speed, so speed ≠ 1 clips need server speed copies (like the smooth slow-mo preview copies) or expo-video.
