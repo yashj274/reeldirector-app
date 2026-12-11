@@ -160,6 +160,8 @@ Gaps / next steps, in order:
 11. **Before Razorpay goes live:** docs/PAYMENTS_RULES.md (easy cancel, renewal notice). Have a lawyer review Privacy/Terms.
 10. **At release (owner, 11 Dec):** add a daily "Edit for me" limit for free users (e.g. 3 a day; today only the
    shared AI limits apply: 10 per 10 min, AI_LIMIT_DAILY_PER_USER) and decide PREMIUM_EDITS_FOR_ALL vs Pro-only.
+12. **At release:** turn admin two-step back on: remove `ADMIN_REQUIRE_MFA=0` on Render (set 11 Dec at the owner's request,
+   so Admin opens with a normal sign-in until launch), then the owner scans the QR in Admin with an authenticator app.
 
 ## Added 9 Dec 2026 (PRs #57–#61)
 
