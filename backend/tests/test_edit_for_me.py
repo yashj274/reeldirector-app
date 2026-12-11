@@ -216,3 +216,24 @@ class EndpointReadsClips(unittest.TestCase):
         self.assertIn("filmstrip", prompt["images_in_order"][0])
         self.assertIn("loud at 1.0-2.0s", prompt["clips"][0]["sound"])
         self.assertEqual(response.json()["clips"][0]["cut_points"], [3.1])
+
+
+class HinglishTests(unittest.TestCase):
+    def test_hinglish_is_a_language_and_its_labels_are_translated_in_roman_letters(self):
+        self.assertIn("hinglish", server.LANGUAGE_NAMES)
+        self.assertIn("Roman letters", server.LANGUAGE_NAMES["hinglish"])
+        server.UI_TRANSLATION_CACHE.pop("hinglish", None)
+
+        async def fake(system, prompt, *args, **kwargs):
+            self.assertIn("Hinglish", prompt)
+            source = json.loads(prompt.split("Source dictionary: ", 1)[1])
+            return json.dumps({key: f"{value} (hinglish)" for key, value in source.items()})
+
+        with patch.object(server, "chat_once", fake):
+            response = call("GET", "/api/ui/translations/hinglish", USER)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["translations"]["new_reel"], "New Reel (hinglish)")
+        server.UI_TRANSLATION_CACHE.pop("hinglish", None)
+
+    def test_storyboard_understands_hinglish_descriptions(self):
+        self.assertIn("Hinglish", server.STORYBOARD_SYSTEM)

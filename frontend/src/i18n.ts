@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 export const LANGUAGES = [
   { code: 'en', name: 'English', native: 'English' },
   { code: 'hi', name: 'Hindi', native: 'हिन्दी' },
+  { code: 'hinglish', name: 'Hinglish', native: 'Hinglish' },
   { code: 'te', name: 'Telugu', native: 'తెలుగు' },
   { code: 'ta', name: 'Tamil', native: 'தமிழ்' },
   { code: 'kn', name: 'Kannada', native: 'ಕನ್ನಡ' },
@@ -21,6 +22,20 @@ export const LANGUAGES = [
   { code: 'ko', name: 'Korean', native: '한국어' },
   { code: 'zh', name: 'Chinese', native: '中文' },
 ];
+
+/**
+ * The speech-recognition language for voice typing in each app language. Hinglish uses
+ * Indian English: it writes in English letters and understands Hindi words mixed in,
+ * the way people type Hinglish.
+ */
+const SPEECH_LOCALES: Record<string, string> = {
+  hi: 'hi-IN', hinglish: 'en-IN', te: 'te-IN', ta: 'ta-IN', kn: 'kn-IN', ml: 'ml-IN', mr: 'mr-IN', bn: 'bn-IN',
+  gu: 'gu-IN', pa: 'pa-IN', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', ar: 'ar-SA', ja: 'ja-JP', ko: 'ko-KR', zh: 'zh-CN',
+};
+export function speechLocale(code: string, deviceLocale?: string): string {
+  if (SPEECH_LOCALES[code]) return SPEECH_LOCALES[code];
+  return deviceLocale && /^en\b/i.test(deviceLocale) ? deviceLocale : 'en-IN';
+}
 
 const STRINGS: Record<string, Record<string, string>> = {
   en: {
@@ -389,6 +404,10 @@ export async function isOnboarded(): Promise<boolean> {
 }
 export async function markOnboarded() {
   await AsyncStorage.setItem(ONBOARD_KEY, '1');
+}
+/** The app language right now (set at start-up and by setLanguage). */
+export function currentLanguage(): string {
+  return currentLang;
 }
 export function t(key: string): string {
   return dynamicStrings[key] || STRINGS[currentLang]?.[key] || STRINGS.en[key] || key;

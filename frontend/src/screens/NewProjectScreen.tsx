@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 
 import { api, CreatorStyleProfile, getCreatorStyleProfile } from '@/src/api';
-import { getLanguage, useT } from '@/src/i18n';
+import { currentLanguage, getLanguage, speechLocale, useT } from '@/src/i18n';
 import { theme, type } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
 
@@ -221,7 +221,8 @@ export default function NewProject() {
     if (!Ctor) return;
     try {
       const recognition = new Ctor();
-      recognition.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
+      // Voice typing follows the app language (Hinglish: Indian English, which handles Hindi words mixed in).
+      recognition.lang = speechLocale(currentLanguage(), typeof navigator !== 'undefined' ? navigator.language : undefined);
       recognition.continuous = true;
       recognition.interimResults = false;
       recognition.onresult = (event: any) => {
