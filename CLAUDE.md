@@ -245,6 +245,10 @@ words (DIRECTOR_SYSTEM rules 7–8; max 120 output tokens, scan context 1,200 ch
 movement labels say "Turn slowly left" / "Point the phone up slowly". Edit for me: clip reading 3 at a time within 25 s
 (mkdtemp + rmtree ignore_errors), music library / premium / beats fetched while the AI works, built-in tracks' beats from bpm
 (no download), upload screen reuses the frames it read for thumbnails, app sends at most 3 frames per clip.
+Hinglish (PR #113): language code `hinglish` (frontend LANGUAGES, server LANGUAGE_NAMES with a "Roman letters, never
+Devanagari" description, so every AI reply and the UI translation come out in Hinglish). Voice typing follows the app
+language (`i18n.speechLocale`; Hinglish uses en-IN, which writes English letters and handles Hindi words). Storyboard prompt
+says descriptions may be Hinglish. Voice typing is web-only (SpeechRecognition); on phones the keyboard's mic is used.
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup
