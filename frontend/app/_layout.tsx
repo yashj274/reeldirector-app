@@ -10,6 +10,7 @@ import { AuthGateCover, useAuthGate } from '@/src/AuthGate';
 import { prefetchScreens, recoverFromStaleBuild } from '@/src/lazyScreen';
 import { theme } from '@/src/theme';
 import { loadPreviewEngine } from '@/src/previewEngine';
+import { PageEnter } from '@/src/motion';
 import { installErrorTracking, trackAppOpen, trackScreen } from '@/src/analytics';
 
 installErrorTracking();
@@ -43,13 +44,15 @@ export default function RootLayout() {
         {/* On wide web screens, keep the mobile-first layout in a centered phone-width column. */}
         <View style={Platform.OS === 'web' ? { flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' } : { flex: 1 }}>
         {fontsReady || Platform.OS === 'web' ? (
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: theme.color.surface },
-              animation: 'fade',
-            }}
-          />
+          <PageEnter path={pathname}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: theme.color.surface },
+                animation: 'fade',
+              }}
+            />
+          </PageEnter>
         ) : null}
         {blocking && <AuthGateCover />}
         </View>

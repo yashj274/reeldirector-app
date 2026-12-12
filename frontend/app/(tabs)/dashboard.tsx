@@ -13,7 +13,7 @@ import * as Haptics from 'expo-haptics';
 
 import { api, getUser } from '@/src/api';
 import { theme } from '@/src/theme';
-import { FadeUp, PressScale } from '@/src/motion';
+import { FadeUp, PressScale, Sheen } from '@/src/motion';
 import { SkeletonScreen } from '@/src/Skeleton';
 import { labelFor, useT } from '@/src/i18n';
 
@@ -163,6 +163,7 @@ export default function Dashboard() {
                 <Ionicons name="arrow-forward" size={22} color={theme.color.white} />
               </View>
             </View>
+            <Sheen />
           </PressScale>
           </FadeUp>
 
