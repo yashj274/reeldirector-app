@@ -30,6 +30,10 @@ import {
 } from '@/src/camera/zoom';
 import { captureFrameRateFor, startVideoFrameLoop } from '@/src/camera/canvasRecording';
 import { useWebCameraPermission } from '@/src/camera/useWebCameraPermission';
+import { Clapper, preloadClack } from '@/src/camera/Clapper';
+import { FollowDot, followDotSupported, LevelLine } from '@/src/camera/MotionGuides';
+import { RecordButton } from '@/src/camera/RecordButton';
+import ReAnimated, { FadeInDown } from 'react-native-reanimated';
 import { IconChip } from '@/src/camera/IconChip';
 import {
   ANDROID_ZOOM_OPTIONS, type ZoomOption, compactInstruction, drawCameraFrame, getIosLensZoomOptions, getWebHardwareZoomRange, getWebZoomOptions, movementArrow, readVideoFrame,
@@ -115,11 +119,15 @@ export default function DirectorCamera() {
   const [countdown, setCountdown] = useState<number | null>(null);
   const [waitingMic, setWaitingMic] = useState(false);
   const countdownTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const actionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelCountdown = useCallback(() => {
     if (countdownTimer.current) clearInterval(countdownTimer.current);
+    if (actionTimer.current) clearTimeout(actionTimer.current);
     countdownTimer.current = null;
+    actionTimer.current = null;
     setCountdown(null);
   }, []);
+  useEffect(() => { preloadClack(); }, []);
   useEffect(() => cancelCountdown, [cancelCountdown]);
   const [recSeconds, setRecSeconds] = useState(0);
   const [analyzing, setAnalyzing] = useState(false);
@@ -602,8 +610,11 @@ export default function DirectorCamera() {
     countdownTimer.current = setInterval(() => {
       remaining -= 1;
       if (remaining <= 0) {
-        cancelCountdown();
-        void startRec();
+        // "Action!": the clapper snaps shut, then recording starts a beat later.
+        if (countdownTimer.current) clearInterval(countdownTimer.current);
+        countdownTimer.current = null;
+        setCountdown(0);
+        actionTimer.current = setTimeout(() => { cancelCountdown(); void startRec(); }, 280);
       } else {
         setCountdown(remaining);
       }
@@ -1205,12 +1216,12 @@ export default function DirectorCamera() {
                 color={instruction?.ready ? theme.color.success : theme.color.brand}
               />
             )}
-            <View style={styles.instrCopy}>
+            <ReAnimated.View key={`shot-${shotIndex}`} style={styles.instrCopy} entering={FadeInDown.duration(300).springify().damping(18)}>
               <Text style={styles.instrLabel}>{instruction?.personalized === false ? t('shot_plan') : t('live_director')}</Text>
               <Text style={styles.instrText} numberOfLines={3} adjustsFontSizeToFit minimumFontScale={0.8}>
                 {instruction?.message || shotInstruction || (directionBusy ? t('director_checking') : '')}
               </Text>
-            </View>
+            </ReAnimated.View>
             <Pressable onPress={requestDirection} disabled={directionBusy || recording} accessibilityLabel={t('director_refresh')} testID="camera-refresh-direction">
               <Ionicons name="refresh" size={20} color={directionBusy ? theme.color.onSurface3 : theme.color.onVideo} />
             </Pressable>
@@ -1224,14 +1235,13 @@ export default function DirectorCamera() {
           </View>
         )}
 
-        {countdown !== null && (
-          <View style={styles.countdownWrap} pointerEvents="none" testID="camera-countdown">
-            <Text style={styles.countdownText}>{countdown}</Text>
-            <Text style={styles.countdownHint}>{t('countdown_hint')}</Text>
-          </View>
-        )}
+        {countdown !== null && <Clapper count={countdown} hint={t('countdown_hint')} />}
 
         {!review && <MovementGuide movement={shotObj?.camera_movement || 'static'} label={t('move_guide')} movementLabel={movementLabel} />}
+        {!review && countdown === null && (!recording || !followDotSupported(currentMovement)) ? <LevelLine /> : null}
+        {!review && countdown === null && followDotSupported(currentMovement) ? (
+          <FollowDot movement={currentMovement} recording={recording} seconds={targetDur} hint="Keep the dot in the circle" />
+        ) : null}
 
         {/* Right-side quick controls */}
         {!review && !recording && countdown === null && (
@@ -1328,18 +1338,14 @@ export default function DirectorCamera() {
 
                 <Text style={styles.timer}>{recording ? `${recSeconds.toFixed(1)}s / ${targetDur.toFixed(1)}s` : `${targetDur.toFixed(1)}s`}</Text>
                 {cameraError && <Text style={styles.cameraError}>{cameraError}</Text>}
-                <Pressable
+                <RecordButton
                   onPress={recording ? stopRec : countdown !== null ? cancelCountdown : () => void onRecordPress()}
-                  style={styles.recBtnOuter}
-                  accessibilityRole="button"
-                  accessibilityLabel={recording ? t('stop_recording') : countdown !== null ? t('cancel_countdown') : t('start_recording')}
+                  recording={recording}
+                  counting={countdown !== null}
+                  progress={recSeconds / Math.max(0.1, targetDur)}
+                  label={recording ? t('stop_recording') : countdown !== null ? t('cancel_countdown') : t('start_recording')}
                   testID="camera-record-button"
-                >
-                  <View style={[styles.recBtnInner, recording && styles.recBtnInnerActive]} />
-                </Pressable>
-                <View style={styles.progressBar}>
-                  <View style={[styles.progressBarFill, { width: `${recording ? Math.min(100, (recSeconds / targetDur) * 100) : 0}%` }]} />
-                </View>
+                />
               </>
             )}
           </View>
