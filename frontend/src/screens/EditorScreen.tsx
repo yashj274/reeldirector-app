@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { track } from '@/src/analytics';
 import { effectFades, effectMotion } from '@/src/editor/effects';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync } from 'expo-audio';
@@ -104,6 +105,8 @@ export default function EditorScreen() {
   const { project, doc, commit, checkpoint } = editor;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tool, setTool] = useState<ToolName | null>(null);
+  // Hold to compare: while pressed, the preview shows the clips without looks, Adjust and styles.
+  const [comparing, setComparing] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [audioTab, setAudioTab] = useState<'music' | 'sfx' | 'voice'>('music');
   const [notice, setNotice] = useState('');
@@ -181,8 +184,16 @@ export default function EditorScreen() {
     const clip: any = clipFor(item);
     const stab = clip?.stabilized && clip.stabilization?.path?.length ? clip.stabilization : null;
     const intro = index === 0 && introSeconds(main) > 0 ? { type: normalizeTransition(item.transitionIn)!.type, seconds: introSeconds(main) } : null;
-    return { ...base, intro, overlap: overlapBefore(main, index), transition: index ? normalizeTransition(item.transitionIn)?.type ?? null : null, look: doc ? clipCss(item, doc) : '', stab, motion: effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration), fades: effectFades(item.effect, item.duration), effect: item.effect, grade: gradeValues(item.adjust), hsl: hslValues(item.adjust?.hsl), wheels: wheelValues(item.adjust?.wheels), curves: curveValues(item.adjust?.curves), opacity: item.opacity ?? 1 };
-  }), [main, clipFor, doc, previewUri]);
+    const original = comparing;
+    const styleEffect = !!item.effect?.id?.startsWith('style_');
+    return {
+      ...base, intro, overlap: overlapBefore(main, index), transition: index ? normalizeTransition(item.transitionIn)?.type ?? null : null,
+      look: doc && !original ? clipCss(item, doc) : '', stab, motion: effectMotion(withCrop(item.motion, item.crop), item.effect, item.duration),
+      fades: effectFades(item.effect, item.duration), effect: original && styleEffect ? undefined : item.effect,
+      grade: original ? undefined : gradeValues(item.adjust), hsl: original ? null : hslValues(item.adjust?.hsl),
+      wheels: original ? null : wheelValues(item.adjust?.wheels), curves: original ? null : curveValues(item.adjust?.curves), opacity: item.opacity ?? 1,
+    };
+  }), [main, clipFor, doc, previewUri, comparing]);
 
   const refreshMedia = useCallback(() => {
     if (Date.now() - lastRefresh.current < 20_000) { setToolError('This clip could not load. Check your connection and try again.'); return; }
@@ -966,6 +977,15 @@ export default function EditorScreen() {
               onTogglePlay={togglePlay}
             />
           ) : null}
+          {doc && (tool === 'looks' || tool === 'filter' || tool === 'effects' || tool === 'editForMe') ? (
+            <Pressable
+              onPressIn={() => { haptic('tick'); setComparing(true); }} onPressOut={() => setComparing(false)}
+              style={[styles.compare, comparing && styles.compareOn]} accessibilityRole="button"
+              accessibilityLabel="Hold to see the original" testID="editor-compare">
+              <Ionicons name="contrast-outline" size={16} color={theme.color.white} />
+              <Text style={styles.compareText}>{comparing ? 'Original' : 'Hold to compare'}</Text>
+            </Pressable>
+          ) : null}
           {preparing ? (
             <View pointerEvents="none" style={styles.preparing} accessibilityLiveRegion="polite">
               <ActivityIndicator size="small" color={theme.color.white} />
@@ -1018,6 +1038,12 @@ export default function EditorScreen() {
 }
 
 const styles = StyleSheet.create({
+  compare: {
+    position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10,
+    height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 6,
+  },
+  compareOn: { backgroundColor: theme.color.brand },
+  compareText: { fontFamily: theme.font.textBold, fontSize: 12, color: theme.color.white },
   preparing: {
     position: 'absolute', top: theme.space.sm, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: theme.space.xs,
     paddingHorizontal: theme.space.md, paddingVertical: 6, borderRadius: theme.radius.pill, backgroundColor: theme.color.scrim,

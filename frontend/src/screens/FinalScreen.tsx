@@ -15,6 +15,8 @@ import * as MediaLibrary from 'expo-media-library';
 import { File, Paths } from 'expo-file-system';
 
 import { api } from '@/src/api';
+import { FadeUp, PressScale } from '@/src/motion';
+import { Premiere } from '@/src/Premiere';
 import { theme, type } from '@/src/theme';
 import { showAlert } from '@/src/dialog';
 import { useT } from '@/src/i18n';
@@ -204,6 +206,7 @@ export default function FinalPlayer() {
                 testID="final-video-view"
               />
             ) : null}
+            <Premiere ready={!!url} height={playerFrameHeight} />
             <LinearGradient colors={[theme.color.scrim, theme.color.transparent]} style={styles.topShade} pointerEvents="none" />
             <View style={styles.playerTopBar} pointerEvents="box-none">
               <View style={styles.playerBadge}>
@@ -217,6 +220,7 @@ export default function FinalPlayer() {
             </View>
           </View>
 
+          <FadeUp index={0} delay={700}>
           <View style={styles.metaCard}>
             <Text style={styles.metaHead}>{project.title}</Text>
             <Text style={styles.metaLine}>
@@ -224,16 +228,19 @@ export default function FinalPlayer() {
             </Text>
           </View>
 
+          </FadeUp>
+          <FadeUp index={1} delay={700}>
           <View style={styles.primaryRow}>
-            <Pressable style={[styles.primaryButton, downloading && styles.dim]} onPress={downloadIt} disabled={downloading} accessibilityRole="button" testID="final-download">
+            <PressScale style={[styles.primaryButton, downloading && styles.dim]} feedback="press" onPress={downloadIt} disabled={downloading} accessibilityRole="button" testID="final-download">
               {downloading ? <ActivityIndicator color={theme.color.white} /> : <Ionicons name="download-outline" size={20} color={theme.color.white} />}
               <Text style={styles.primaryText}>{t('download')}</Text>
-            </Pressable>
-            <Pressable style={styles.secondaryButton} onPress={() => void shareIt()} accessibilityRole="button" testID="final-share">
+            </PressScale>
+            <PressScale style={styles.secondaryButton} feedback="press" onPress={() => void shareIt()} accessibilityRole="button" testID="final-share">
               <Ionicons name="share-social-outline" size={20} color={theme.color.onSurface} />
               <Text style={styles.secondaryText}>{shareLabel}</Text>
-            </Pressable>
+            </PressScale>
           </View>
+          </FadeUp>
 
           <Pressable
             style={styles.editVideoCta}

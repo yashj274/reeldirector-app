@@ -9,6 +9,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
+import { MovePreview } from '@/src/MovePreview';
 import { theme } from '@/src/theme';
 import { showAlert } from '@/src/dialog';
 import { DirectorProgress } from '@/src/DirectorProgress';
@@ -323,6 +324,7 @@ export default function ProjectDetail() {
                       <Text style={styles.shotDesc} numberOfLines={clip ? 2 : 4}>{shot.instruction || shot.direction || shot.description}</Text>
                       {!!shot.on_screen_text && <Text style={styles.shotCaption} numberOfLines={1}>“{shot.on_screen_text}”</Text>}
                       <View style={styles.shotTags}>
+                        <MovePreview movement={shot.camera_movement} />
                         <Text style={styles.shotTag}>{t(`move_${shot.camera_movement || 'static'}`)}</Text>
                         <Text style={styles.shotTag}>{shot.duration_seconds?.toFixed?.(1) ?? shot.duration_seconds}s</Text>
                       </View>
@@ -464,7 +466,7 @@ const styles = StyleSheet.create({
   shotTitle: { fontFamily: theme.font.textBold, color: theme.color.onSurface, fontSize: theme.size.lg },
   shotDesc: { fontFamily: theme.font.text, color: theme.color.onSurface2, fontSize: theme.size.base, marginTop: 4 },
   shotCaption: { fontFamily: theme.font.textBold, color: theme.color.brand, fontSize: theme.size.sm, marginTop: 5 },
-  shotTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  shotTags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 8 },
   shotTag: { fontFamily: theme.font.text, color: theme.color.onSurface3, fontSize: theme.size.sm, backgroundColor: theme.color.surface3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: theme.radius.pill, textTransform: 'capitalize' },
   primary: { marginTop: 12, height: 56, borderRadius: theme.radius.md, backgroundColor: theme.color.brand, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   primaryText: { fontFamily: theme.font.textBold, color: theme.color.white, fontSize: theme.size.lg },

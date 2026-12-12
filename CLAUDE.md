@@ -267,6 +267,14 @@ short clips with few keyframes are sampled evenly (`clip_analysis.filmstrip`, `f
 time = 25 s + 1.5 s per clip, max 45 s (app waits 90 s). Arriving with auto=1 shows "Your reel is ready" in
 EditForMeTool (`readyToPost`): reel plays, pick a style, "Export and post" → export → final screen (save/share),
 "Fine-tune in the editor" keeps the edit open. Premium styles preview free; export needs Pro.
+Motion (12 Dec, PRs #131-#133): `src/motion.tsx` (PressScale, FadeUp, Shimmer, useBreath, haptic; all still with Reduce
+motion; transform/opacity only, Reanimated UI thread). Edit for me waiting view (own clips + live steps), reel-ready reveal,
+style-switch dip (PreviewStage `flashKey`). Camera: `camera/RecordButton.tsx` (morph + SVG ring), `camera/Clapper.tsx`
+(clapperboard countdown, `assets/sounds/clapper.wav` synthesized), `camera/MotionGuides.tsx` (LevelLine accelerometer,
+FollowDot gyroscope for pans/tilts; phones only; Android ROLL_SIGN to confirm on device). Storyboard `MovePreview`,
+final screen `Premiere` (bars part), welcome `LivingBackground` (slow drift + tilt parallax), editor "Hold to compare"
+(looks/filter/effects/Edit for me tools; strips look, Adjust and style effects while pressed). Not built (could slow the
+app or needs paid Apple): live transition tiles, Dynamic Island export progress.
 Hinglish (PR #112): language code `hinglish` (frontend LANGUAGES, server LANGUAGE_NAMES with a "Roman letters, never
 Devanagari" description, so every AI reply and the UI translation come out in Hinglish). Voice typing follows the app
 language (`i18n.speechLocale`; Hinglish uses en-IN, which writes English letters and handles Hindi words). Storyboard prompt

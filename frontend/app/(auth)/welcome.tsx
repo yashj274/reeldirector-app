@@ -12,6 +12,7 @@ import { APP_NAME } from '@/src/brand';
 import { useT } from '@/src/i18n';
 import { enabledProviders, signInWithProvider, type OAuthProvider } from '@/src/oauth';
 import { PressScale } from '@/src/motion';
+import { LivingBackground } from '@/src/LivingBackground';
 import { theme } from '@/src/theme';
 
 const LAST_METHOD_KEY = 'reeldirector:last_sign_in_method';
@@ -60,8 +61,10 @@ export default function Welcome() {
 
   return (
     <View style={styles.root} testID="welcome-screen">
-      <Image source={require('../../assets/images/welcome-bg.jpg')} style={StyleSheet.absoluteFill}
-        contentFit="cover" contentPosition="top" accessibilityIgnoresInvertColors />
+      <LivingBackground>
+        <Image source={require('../../assets/images/welcome-bg.jpg')} style={StyleSheet.absoluteFill}
+          contentFit="cover" contentPosition="top" accessibilityIgnoresInvertColors />
+      </LivingBackground>
       <SafeAreaView style={styles.safe} edges={['bottom']}>
         <View style={styles.brandRow} accessibilityRole="header">
           <Image source={require('../../assets/images/logo-mark.png')} style={styles.mark} contentFit="contain" />
@@ -105,7 +108,7 @@ export default function Welcome() {
 
 const PILL = 58;
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: theme.color.surface },
+  root: { flex: 1, backgroundColor: theme.color.surface, overflow: 'hidden' },
   safe: { flex: 1, justifyContent: 'flex-end', paddingHorizontal: 24, paddingBottom: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
   brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginBottom: 48 },
   mark: { width: 38, height: 38 },
