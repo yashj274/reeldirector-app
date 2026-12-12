@@ -4205,7 +4205,9 @@ def _small_jpeg(data: bytes, side: int = 512) -> Optional[str]:
         return None
 
 
-EDIT_FOR_ME_READ_SECONDS = 25.0  # reading the clips (filmstrip + sound) must not hold the user up longer
+EDIT_FOR_ME_READ_SECONDS = 25.0  # reading the clips (filmstrip + sound): base time ...
+EDIT_FOR_ME_READ_PER_CLIP = 1.5   # ... plus this per clip, so every clip gets read ...
+EDIT_FOR_ME_READ_MAX = 45.0       # ... but never longer (the app waits 90 s for the whole answer)
 EDIT_FOR_ME_MAX_CLIP_BYTES = 120 * 1024 ** 2
 
 
@@ -4233,8 +4235,8 @@ async def _read_clips(records: List[Dict[str, Any]], media_prefix: str) -> Dict[
     # is removed without failing on that.
     folder = tempfile.mkdtemp(prefix="edit-for-me-")
     try:
-        await asyncio.wait_for(asyncio.gather(*(one(record, Path(folder)) for record in records)),
-                               timeout=EDIT_FOR_ME_READ_SECONDS)
+        budget = min(EDIT_FOR_ME_READ_MAX, EDIT_FOR_ME_READ_SECONDS + EDIT_FOR_ME_READ_PER_CLIP * len(records))
+        await asyncio.wait_for(asyncio.gather(*(one(record, Path(folder)) for record in records)), timeout=budget)
     except asyncio.TimeoutError:
         log.info("Edit for me: reading clips took too long; using what was read")
     finally:
@@ -4286,7 +4288,8 @@ async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_lim
                 frames_by_shot[shot] = [{"time": round(float(clip.get("duration_seconds") or 1) / 2, 2), "image": small}]
     picked = edit_for_me.pick_frames(frames_by_shot)
     for shot, strip in strips.items():
-        picked[shot] = [{"time": strip["times"][0] if strip["times"] else 0, "image": strip["image"], "strip": strip["times"]}]
+        picked[shot] = [{"time": strip["times"][0] if strip["times"] else 0, "image": strip["image"], "strip": strip["times"],
+                         "rows": strip.get("rows", 1)}]
 
     images: List[str] = []
     labels: List[str] = []
@@ -4298,7 +4301,8 @@ async def edit_for_me_plan(pid: str, body: EditForMeIn, user=Depends(ai_rate_lim
             images.append(frame["image"])
             if frame.get("strip"):
                 moments = ", ".join(f"{_number_or(t, 0):.1f}s" for t in frame["strip"])
-                labels.append(f"image {len(images)}: clip {shot} filmstrip, left to right at {moments}")
+                layout = "two rows of 6, left to right, top row first" if frame.get("rows") == 2 else "left to right"
+                labels.append(f"image {len(images)}: clip {shot} filmstrip, {layout}, at {moments}")
             else:
                 labels.append(f"image {len(images)}: clip {shot} at {_number_or(frame.get('time'), 0):.1f}s")
         planned = storyboard[shot] if 0 <= shot < len(storyboard) and isinstance(storyboard[shot], dict) else {}

@@ -654,6 +654,8 @@ export default function EditorScreen() {
       const lively = ['party', 'event', 'fitness', 'sports', 'fashion', 'food', 'cafe'].includes(plan.category);
       const gentle = ['wedding', 'travel', 'nature', 'lifestyle', 'daily_vlog'].includes(plan.category);
       pickAutoStyle(AUTO_STYLES.find((style) => style.id === (lively ? 'quick' : gentle ? 'story' : 'clean'))!);
+      // From "I already have clips": show the finished reel straight away.
+      if (autoParam === '1') setTimeout(() => playback.play(), 400);
     } catch (error: any) {
       setEfState({ phase: 'error', message: error?.message || 'Could not make the edits. Your clips are safe.' });
     }
@@ -877,7 +879,10 @@ export default function EditorScreen() {
       );
       case 'editForMe': return (
         <EditForMeTool state={efState} selected={efSelected} premiumAllowed={premiumEdits}
-          onPick={pickAutoStyle} onRetry={() => void startEditForMe(true)}
+          onPick={(style) => { pickAutoStyle(style); if (autoParam === '1') setTimeout(() => playback.play(), 250); }}
+          onRetry={() => void startEditForMe(true)}
+          readyToPost={autoParam === '1'}
+          onExport={() => { track('reel_ready_export', { style: efSelected }); playback.pause(); setTool('export'); void exportReel(); }}
           onKeep={() => {
             const chosen = AUTO_STYLES.find((style) => style.id === efSelected);
             closeTool();

@@ -2,8 +2,8 @@
 
 Idea from browser-use/video-use: the AI does not watch the video, it reads it.
 For each clip we make
-- one filmstrip image: up to 6 keyframes side by side (one small image instead of
-  several big ones: more moments for fewer tokens), and
+- one filmstrip image: 6 moments side by side, or 12 in two rows for clips longer than
+  15 s (one small image instead of several big ones: more moments for fewer tokens), and
 - a sound profile from the audio level every 0.1 s: where it is loud (cheers, laughter,
   speech, a drop) and where it is quiet. Quiet moments are safe places to cut, so a
   cut does not land in the middle of a word or a cheer.
@@ -22,7 +22,9 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-STRIP_FRAMES = 6
+STRIP_FRAMES = 6          # one row
+STRIP_FRAMES_LONG = 12    # two rows of 6, for clips longer than LONG_CLIP seconds
+LONG_CLIP = 15.0
 STRIP_FRAME_WIDTH = 160
 STEP = 0.1  # seconds per sound level reading
 RATE = 8000
@@ -32,33 +34,75 @@ def _run(cmd: List[str], timeout: float) -> subprocess.CompletedProcess:
     return ffmpeg_safety.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
 
 
-def filmstrip(ffmpeg: str, video: Path, frames: int = STRIP_FRAMES) -> Optional[Dict[str, Any]]:
-    """Up to `frames` keyframes, evenly spread, side by side in one JPEG (base64) with their times."""
+def frames_for(duration: float) -> int:
+    """How many moments the AI sees: longer clips get two rows."""
+    return STRIP_FRAMES_LONG if duration > LONG_CLIP else STRIP_FRAMES
+
+
+def _duration(text: str) -> float:
+    match = re.search(r"Duration:\s*(\d+):(\d+):([0-9.]+)", text)
+    return int(match.group(1)) * 3600 + int(match.group(2)) * 60 + float(match.group(3)) if match else 0.0
+
+
+def _pick(count: int, wanted: int) -> List[int]:
+    if count <= wanted:
+        return list(range(count))
+    return [round(index * (count - 1) / (wanted - 1)) for index in range(wanted)]
+
+
+def filmstrip(ffmpeg: str, video: Path, frames: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """Moments evenly spread through the clip in one JPEG (base64), with their times.
+
+    Keyframes only (cheap). A short clip that has fewer keyframes than wanted (phones often
+    store one every 1 - 2 s) is sampled evenly instead, so every clip shows enough moments.
+    """
     with tempfile.TemporaryDirectory() as folder:
         out = _run([ffmpeg, "-v", "info", "-nostdin", "-skip_frame", "nokey", "-i", str(video), "-an",
                     "-vf", f"scale={STRIP_FRAME_WIDTH}:-2,showinfo", "-fps_mode", "passthrough", "-q:v", "5",
                     str(Path(folder) / "k%04d.jpg")], timeout=60)
+        log = out.stderr.decode("utf-8", "ignore")
+        duration = _duration(log)
+        wanted = frames or frames_for(duration)
         files = sorted(Path(folder).glob("k*.jpg"))
-        times = [float(value) for value in re.findall(r"pts_time:\s*([0-9.]+)", out.stderr.decode("utf-8", "ignore"))]
+        times = [float(value) for value in re.findall(r"pts_time:\s*([0-9.]+)", log)]
+        if len(files) < wanted and 0 < duration <= 60:
+            for path in files:
+                path.unlink(missing_ok=True)
+            rate = wanted / duration
+            even = _run([ffmpeg, "-v", "info", "-nostdin", "-i", str(video), "-an",
+                         "-vf", f"fps={rate:.4f},scale={STRIP_FRAME_WIDTH}:-2,showinfo", "-q:v", "5",
+                         str(Path(folder) / "e%04d.jpg")], timeout=60)
+            even_files = sorted(Path(folder).glob("e*.jpg"))
+            if even_files:
+                files = even_files
+                times = [float(value) for value in re.findall(r"pts_time:\s*([0-9.]+)", even.stderr.decode("utf-8", "ignore"))]
         if not files:
             return None
         times = (times + [0.0] * len(files))[:len(files)]
-        if len(files) > frames:
-            picks = [round(index * (len(files) - 1) / (frames - 1)) for index in range(frames)]
-        else:
-            picks = list(range(len(files)))
+        # Two rows only when there are enough moments to fill them.
+        rows = 2 if wanted > STRIP_FRAMES and len(files) >= STRIP_FRAMES_LONG else 1
+        picks = _pick(len(files), STRIP_FRAMES * rows if rows == 2 else min(wanted, STRIP_FRAMES))
         chosen = [files[index] for index in picks]
         strip = Path(folder) / "strip.jpg"
         inputs: List[str] = []
         for path in chosen:
             inputs += ["-i", str(path)]
-        graph = "".join(f"[{index}:v]" for index in range(len(chosen))) + f"hstack=inputs={len(chosen)}" if len(chosen) > 1 else "null"
+        count = len(chosen)
+        if count == 1:
+            graph = "[0:v]null"
+        elif rows == 2:
+            half = count // 2
+            top = "".join(f"[{index}:v]" for index in range(half)) + f"hstack=inputs={half}[top];"
+            bottom = "".join(f"[{index}:v]" for index in range(half, count)) + f"hstack=inputs={count - half}[bottom];"
+            graph = top + bottom + "[top][bottom]vstack=inputs=2"
+        else:
+            graph = "".join(f"[{index}:v]" for index in range(count)) + f"hstack=inputs={count}"
         made = _run([ffmpeg, "-v", "error", "-nostdin", *inputs, "-filter_complex", graph, "-frames:v", "1", "-q:v", "5",
                      str(strip)], timeout=30)
         if made.returncode != 0 or not strip.is_file():
             return None
         return {"image": base64.b64encode(strip.read_bytes()).decode("ascii"),
-                "times": [round(times[index], 2) for index in picks]}
+                "times": [round(times[index], 2) for index in picks], "rows": rows}
 
 
 def levels(ffmpeg: str, video: Path) -> Optional[np.ndarray]:
