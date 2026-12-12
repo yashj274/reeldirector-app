@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import Animated, { FadeIn, FadeInDown, ZoomIn, useAnimatedStyle, useReducedMotion } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion } from 'react-native-reanimated';
 
 import { AUTO_STYLES, type AutoStyle } from '@/src/editor/autoStyles';
 import { theme, type } from '@/src/theme';
-import { haptic, PressScale, Shimmer, useBreath } from '@/src/motion';
+import { Appear, haptic, PressScale, Shimmer, useBreath } from '@/src/motion';
 import { ActionButton, ErrorText, Hint, SectionLabel } from './controls';
 
 export type EditForMeState =
@@ -63,9 +63,9 @@ function Working({ step, thumbs, expectSeconds }: { step: string; thumbs: string
         {STEPS.map((label, index) => (
           <View key={label} style={styles.stepRow}>
             {index < active ? (
-              <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(14)}>
+              <Appear kind="zoom">
                 <Ionicons name="checkmark-circle" size={18} color={theme.color.success} />
-              </Animated.View>
+              </Appear>
             ) : index === active ? (
               <Ionicons name="ellipse" size={18} color={theme.color.brand} />
             ) : (
@@ -117,7 +117,7 @@ export function EditForMeTool({ state, selected, premiumAllowed, onPick, onKeep,
       {AUTO_STYLES.filter((style) => style.premium === premium).map((style, index) => {
         const active = selected === style.id;
         return (
-          <Animated.View key={style.id} style={styles.cardSlot} entering={FadeIn.delay((premium ? 180 : 60) + index * 60).duration(260)}>
+          <Appear key={style.id} kind="fade" style={styles.cardSlot} delay={(premium ? 180 : 60) + index * 60} duration={260}>
           <PressScale scaleTo={0.95} onPress={() => { haptic('tick'); onPick(style); }} style={[styles.card, active && styles.cardOn]}
             accessibilityRole="button" accessibilityLabel={`${style.label} edit${style.premium ? ', premium' : ''}`}
             accessibilityState={{ selected: active }} testID={`edit-for-me-${style.id}`}>
@@ -133,7 +133,7 @@ export function EditForMeTool({ state, selected, premiumAllowed, onPick, onKeep,
             <Text style={styles.cardTitle} numberOfLines={1}>{style.label}</Text>
             <Text style={styles.cardBlurb} numberOfLines={2}>{style.blurb}</Text>
           </PressScale>
-          </Animated.View>
+          </Appear>
         );
       })}
     </View>
@@ -142,11 +142,12 @@ export function EditForMeTool({ state, selected, premiumAllowed, onPick, onKeep,
   const locked = !!chosen?.premium && !premiumAllowed;
   if (readyToPost) {
     return (
-      <Animated.View style={styles.gap} testID="reel-ready" entering={FadeInDown.duration(380).springify().damping(18)}>
-        <Animated.View style={styles.readyHead} entering={ZoomIn.delay(120).springify().damping(12)}>
+      <Appear kind="rise" style={styles.gap} duration={380}>
+        <View testID="reel-ready" />
+        <Appear kind="zoom" delay={120} style={styles.readyHead}>
           <Ionicons name="checkmark-circle" size={24} color={theme.color.success} />
           <Text style={styles.readyTitle}>Your reel is ready</Text>
-        </Animated.View>
+        </Appear>
         <Text style={styles.summary} numberOfLines={3}>
           {state.ai ? state.summary : 'AI was busy, so this edit uses your clips in order, without captions. Try again later for the full AI edit.'}
         </Text>
@@ -158,7 +159,7 @@ export function EditForMeTool({ state, selected, premiumAllowed, onPick, onKeep,
           disabled={!chosen || locked || !onExport} />
         <ActionButton icon="create-outline" label="Fine-tune in the editor" onPress={onKeep} disabled={!chosen} />
         <Hint>After export you can save it to your phone or share it straight to Instagram.</Hint>
-      </Animated.View>
+      </Appear>
     );
   }
   return (

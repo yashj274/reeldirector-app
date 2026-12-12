@@ -3,9 +3,9 @@
 import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withSpring, withTiming, ZoomIn } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 
-import { haptic } from '@/src/motion';
+import { Appear, haptic } from '@/src/motion';
 import { theme } from '@/src/theme';
 
 let clack: AudioPlayer | null = null;
@@ -53,7 +53,8 @@ export function Clapper({ count, hint }: {
 
   return (
     <View style={styles.wrap} pointerEvents="none" testID="camera-countdown">
-      <Animated.View style={[styles.clapper, board]} entering={reduced ? undefined : ZoomIn.springify().damping(14)}>
+      <Appear kind="zoom">
+      <Animated.View style={[styles.clapper, board]}>
         <Animated.View style={[styles.stick, stick]}>
           {Array.from({ length: STRIPES }).map((_, index) => <View key={index} style={styles.stripe} />)}
         </Animated.View>
@@ -67,6 +68,7 @@ export function Clapper({ count, hint }: {
           </Text>
         </View>
       </Animated.View>
+      </Appear>
       {count > 0 ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );

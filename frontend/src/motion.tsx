@@ -8,7 +8,7 @@ import { Platform, Pressable, StyleSheet, View, type PressableProps, type StyleP
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
-  Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
+  Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 
 import { theme } from '@/src/theme';
@@ -121,16 +121,39 @@ export function PageEnter({ path, children }: { path: string; children: ReactNod
   return <Animated.View style={[{ flex: 1 }, style]}>{children}</Animated.View>;
 }
 
+/**
+ * Plays an entrance once when it mounts: 'rise' (fade + move up), 'zoom' (fade + grow, slight
+ * overshoot) or 'fade'. Only opacity and transform, so layout never changes. (Reanimated's web
+ * "entering" animations position elements absolutely while they run, which collapsed lists,
+ * so they are not used anywhere.)
+ */
+export function Appear({ kind = 'rise', delay = 0, duration, children, style }: {
+  kind?: 'rise' | 'zoom' | 'fade'; delay?: number; duration?: number; children: ReactNode; style?: StyleProp<ViewStyle>;
+}) {
+  const reduced = useReducedMotion();
+  const shown = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    if (reduced) { shown.value = 1; return; }
+    const time = duration ?? (kind === 'zoom' ? 380 : 480);
+    const easing = kind === 'zoom' ? Easing.out(Easing.back(1.8)) : Easing.out(Easing.cubic);
+    shown.value = withDelay(delay, withTiming(1, { duration: time, easing }));
+  // Plays once, when it first appears.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const animated = useAnimatedStyle(() => {
+    const opacity = Math.min(1, shown.value);
+    if (kind === 'zoom') return { opacity, transform: [{ scale: 0.6 + 0.4 * shown.value }] };
+    if (kind === 'fade') return { opacity };
+    return { opacity, transform: [{ translateY: 36 * (1 - shown.value) }] };
+  });
+  return <Animated.View style={[style, animated]}>{children}</Animated.View>;
+}
+
 /** Content that rises gently into place when it appears; `index` staggers lists. */
 export function FadeUp({ index = 0, children, style, delay = 0 }: {
   index?: number; children: ReactNode; style?: StyleProp<ViewStyle>; delay?: number;
 }) {
-  const reduced = useReducedMotion();
-  const entering = reduced ? undefined
-    : FadeInDown.duration(480).delay(delay + Math.min(index, 8) * 70)
-      .withInitialValues({ opacity: 0, transform: [{ translateY: 36 }] })
-      .springify().damping(18).stiffness(140);
-  return <Animated.View entering={entering} style={style}>{children}</Animated.View>;
+  return <Appear kind="rise" delay={delay + Math.min(index, 8) * 70} style={style}>{children}</Appear>;
 }
 
 /** A grey placeholder with a soft light sweeping across, shown while something loads. */
