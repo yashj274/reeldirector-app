@@ -8,7 +8,7 @@ import { Platform, Pressable, StyleSheet, View, type PressableProps, type StyleP
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
-  Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSpring, withTiming,
+  Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
 
 import { theme } from '@/src/theme';
@@ -39,22 +39,87 @@ export const PressScale = forwardRef<RNView, Omit<PressableProps, 'style'> & {
   scaleTo?: number;
   /** Vibration when the press counts (onPress). */
   feedback?: HapticKind | null;
-}>(function PressScale({ style, scaleTo = 0.97, feedback = null, onPressIn, onPressOut, onPress, disabled, ...rest }, ref) {
+  /** On computers: lift slightly with a soft glow under the mouse (default on). */
+  hover?: boolean;
+}>(function PressScale({ style, scaleTo = 0.97, feedback = null, hover = true, onPressIn, onPressOut, onPress, disabled, ...rest }, ref) {
   const reduced = useReducedMotion();
   const scale = useSharedValue(1);
-  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const lift = useSharedValue(0);
+  const animated = useAnimatedStyle(() => ({
+    transform: [{ translateY: -3 * lift.value }, { scale: scale.value * (1 + 0.012 * lift.value) }],
+  }));
+  const glow = useAnimatedStyle(() => ({ opacity: lift.value }));
+  const canHover = Platform.OS === 'web' && hover && !disabled && !reduced;
+  const radius = (StyleSheet.flatten(style) as ViewStyle | undefined)?.borderRadius ?? theme.radius.lg;
   return (
     <AnimatedPressable
       ref={ref}
       {...rest}
       disabled={disabled}
       style={[style, animated]}
+      onHoverIn={canHover ? () => { lift.value = withSpring(1, SPRING); } : undefined}
+      onHoverOut={canHover ? () => { lift.value = withSpring(0, SPRING); } : undefined}
       onPressIn={(event) => { if (!reduced) scale.value = withSpring(scaleTo, SPRING); onPressIn?.(event); }}
       onPressOut={(event) => { scale.value = withSpring(1, SPRING); onPressOut?.(event); }}
       onPress={(event) => { if (feedback) haptic(feedback); onPress?.(event); }}
-    />
+    >
+      {(state) => (
+        <>
+          {canHover ? <Animated.View pointerEvents="none" style={[styles.hoverGlow, { borderRadius: radius as number }, glow]} /> : null}
+          {typeof rest.children === 'function' ? rest.children(state) : rest.children}
+        </>
+      )}
+    </AnimatedPressable>
   );
 });
+
+/**
+ * A band of light that sweeps across a main button every few seconds to draw the eye to the
+ * key action. Put it inside a button that has overflow: 'hidden'.
+ */
+export function Sheen({ every = 3800 }: { every?: number }) {
+  const reduced = useReducedMotion();
+  const sweep = useSharedValue(0);
+  useEffect(() => {
+    if (reduced) return;
+    sweep.value = withRepeat(withSequence(
+      withTiming(0, { duration: 0 }),
+      withDelay(every, withTiming(1, { duration: 900, easing: Easing.inOut(Easing.cubic) })),
+    ), -1, false);
+  }, [reduced, every, sweep]);
+  const band = useAnimatedStyle(() => ({
+    opacity: sweep.value > 0 && sweep.value < 1 ? 1 : 0,
+    transform: [{ translateX: `${-120 + sweep.value * 260}%` as never }, { skewX: '-20deg' }],
+  }));
+  if (reduced) return null;
+  return (
+    <Animated.View pointerEvents="none" style={[styles.sheen, band]}>
+      <LinearGradient
+        colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.35)', 'rgba(255,255,255,0)']}
+        start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill}
+      />
+    </Animated.View>
+  );
+}
+
+/**
+ * Web pages swap instantly, so each new screen fades and rises in (phones already get the
+ * native screen animation). Wraps the whole navigator; it never remounts it.
+ */
+export function PageEnter({ path, children }: { path: string; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const enter = useSharedValue(1);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || reduced) return;
+    enter.value = 0;
+    enter.value = withTiming(1, { duration: 360, easing: Easing.out(Easing.cubic) });
+  }, [path, reduced, enter]);
+  const style = useAnimatedStyle(() => ({
+    opacity: 0.25 + 0.75 * enter.value,
+    transform: [{ translateY: 18 * (1 - enter.value) }],
+  }));
+  return <Animated.View style={[{ flex: 1 }, style]}>{children}</Animated.View>;
+}
 
 /** Content that rises gently into place when it appears; `index` staggers lists. */
 export function FadeUp({ index = 0, children, style, delay = 0 }: {
@@ -62,7 +127,9 @@ export function FadeUp({ index = 0, children, style, delay = 0 }: {
 }) {
   const reduced = useReducedMotion();
   const entering = reduced ? undefined
-    : FadeInDown.duration(320).delay(delay + Math.min(index, 8) * 45).springify().damping(20).stiffness(180);
+    : FadeInDown.duration(480).delay(delay + Math.min(index, 8) * 70)
+      .withInitialValues({ opacity: 0, transform: [{ translateY: 36 }] })
+      .springify().damping(18).stiffness(140);
   return <Animated.View entering={entering} style={style}>{children}</Animated.View>;
 }
 
@@ -100,4 +167,9 @@ export function useBreath(active = true, from = 1, to = 1.06, duration = 1400) {
 
 const styles = StyleSheet.create({
   shimmer: { backgroundColor: theme.color.surface2, overflow: 'hidden' },
+  hoverGlow: {
+    ...StyleSheet.absoluteFillObject, borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
+    boxShadow: '0 10px 28px rgba(225, 20, 90, 0.28)',
+  } as any,
+  sheen: { position: 'absolute', top: 0, bottom: 0, left: 0, width: '45%' },
 });

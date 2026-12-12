@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
 import { MovePreview } from '@/src/MovePreview';
+import { PressScale, Sheen } from '@/src/motion';
 import { theme } from '@/src/theme';
 import { showAlert } from '@/src/dialog';
 import { DirectorProgress } from '@/src/DirectorProgress';
@@ -373,17 +374,19 @@ export default function ProjectDetail() {
         </ScrollView>
         {!!proj.storyboard && (
           <View style={styles.footer}>
-            <Pressable style={[styles.primary, styles.footerPrimary, startingShooting && { opacity: 0.7 }]}
+            <PressScale style={[styles.primary, styles.footerPrimary, styles.clip, startingShooting && { opacity: 0.7 }]}
               onPress={() => allFilmed && canEdit ? router.push({ pathname: '/project/[id]/export', params: { id: id! } }) : void startShooting()}
               disabled={startingShooting}
+              feedback="press"
               accessibilityRole="button"
               testID="project-start-shooting">
+              {!startingShooting ? <Sheen /> : null}
               {startingShooting ? <ActivityIndicator size="small" color={theme.color.white} />
                 : <Ionicons name={allFilmed && canEdit ? 'sparkles' : 'videocam'} size={18} color={theme.color.white} />}
               <Text style={styles.primaryText}>{startingShooting ? t('prepare_scenes')
                 : allFilmed && canEdit ? t('edit_video_export')
                   : captured === 0 ? t('start_shooting') : t('continue_shooting_n').replace('{n}', String(Math.max(1, nextShot + 1)))}</Text>
-            </Pressable>
+            </PressScale>
             {canEdit && (
               <View style={styles.footerLinks}>
                 <Pressable onPress={() => router.push({ pathname: '/project/[id]/final', params: { id: id! } })} testID="project-goto-final">
@@ -406,6 +409,7 @@ export default function ProjectDetail() {
 const CARD_GAP = 12;
 
 const styles = StyleSheet.create({
+  clip: { overflow: 'hidden' },
   deck: { gap: CARD_GAP, paddingTop: 16, paddingRight: 20 },
   card: { minHeight: 300, padding: 16, borderRadius: theme.radius.lg, backgroundColor: theme.color.surface2, borderWidth: 1, borderColor: theme.color.border },
   cardNext: { borderColor: theme.color.brand },

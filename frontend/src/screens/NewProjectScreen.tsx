@@ -11,7 +11,7 @@ import { BlurView } from 'expo-blur';
 import { api, CreatorStyleProfile, getCreatorStyleProfile } from '@/src/api';
 import { currentLanguage, getLanguage, speechLocale, useT } from '@/src/i18n';
 import { allowVoice, speechRecognitionCtor, type SpeechRecognitionLike } from '@/src/voiceInput';
-import { PressScale } from '@/src/motion';
+import { PressScale, Sheen } from '@/src/motion';
 import { theme, type } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
 
@@ -445,7 +445,7 @@ export default function NewProject() {
             </View>}
 
             <PressScale
-              style={[styles.primary, (!canSubmit || busy) && { opacity: 0.5 }]}
+              style={[styles.primary, { overflow: 'hidden' }, (!canSubmit || busy) && { opacity: 0.5 }]}
               feedback="press"
               onPress={submit}
               disabled={!canSubmit || busy}
@@ -453,6 +453,7 @@ export default function NewProject() {
               accessibilityState={{ disabled: !canSubmit || busy }}
               testID="new-project-create-button"
             >
+              {canSubmit && !busy ? <Sheen /> : null}
               {busy ? <ActivityIndicator color={theme.color.white} /> : (
                 <>
                 <Text style={styles.primaryText}>{mode === 'upload' ? tOr('upload_next', 'Next: choose your clips') : t('create_reel_plan')}</Text>
