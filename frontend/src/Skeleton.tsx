@@ -1,23 +1,14 @@
-// Grey placeholder blocks that gently pulse while content loads, so screens keep
-// their shape instead of showing a lone spinner.
-import { useEffect, useRef } from 'react';
-import { Animated, Platform, StyleSheet, View, type DimensionValue, type ViewStyle } from 'react-native';
+// Grey placeholder blocks with a soft light sweeping across while content loads, so screens
+// keep their shape instead of showing a lone spinner (motion.tsx Shimmer: stands still with
+// the phone's "Reduce motion" setting).
+import { StyleSheet, View, type DimensionValue, type ViewStyle } from 'react-native';
+import { Shimmer } from '@/src/motion';
 import { theme } from '@/src/theme';
 
 export function SkeletonBlock({ width = '100%', height = 16, radius = theme.radius.md, style }: {
   width?: DimensionValue; height?: number; radius?: number; style?: ViewStyle;
 }) {
-  const pulse = useRef(new Animated.Value(0.45)).current;
-  useEffect(() => {
-    const useNativeDriver = Platform.OS !== 'web';
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 0.9, duration: 700, useNativeDriver }),
-      Animated.timing(pulse, { toValue: 0.45, duration: 700, useNativeDriver }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
-  return <Animated.View style={[{ width, height, borderRadius: radius, backgroundColor: theme.color.surface3, opacity: pulse }, style]} />;
+  return <Shimmer radius={radius} style={[{ width, height, backgroundColor: theme.color.surface3 }, style]} />;
 }
 
 /** A list of project-row placeholders (thumbnail + two lines). */

@@ -11,6 +11,7 @@ import { BlurView } from 'expo-blur';
 import { api, CreatorStyleProfile, getCreatorStyleProfile } from '@/src/api';
 import { currentLanguage, getLanguage, speechLocale, useT } from '@/src/i18n';
 import { allowVoice, speechRecognitionCtor, type SpeechRecognitionLike } from '@/src/voiceInput';
+import { PressScale } from '@/src/motion';
 import { theme, type } from '@/src/theme';
 import { useGoBack } from '@/src/useGoBack';
 
@@ -300,9 +301,9 @@ export default function NewProject() {
   };
 
   const chip = (active: boolean, txt: string, onPress: () => void, testID: string, extraStyle?: any) => (
-    <Pressable key={testID} onPress={onPress} style={[styles.chip, extraStyle, active && styles.chipOn]} testID={testID}>
+    <PressScale key={testID} onPress={onPress} scaleTo={0.94} feedback="tick" style={[styles.chip, extraStyle, active && styles.chipOn]} testID={testID}>
       <Text style={[styles.chipText, active && styles.chipTextOn]}>{txt}</Text>
-    </Pressable>
+    </PressScale>
   );
 
   return (
@@ -321,12 +322,12 @@ export default function NewProject() {
               {([['shoot', 'videocam-outline', 'start_mode_shoot', 'Film it with the AI director', 'start_mode_shoot_hint', 'AI plans the shots and guides your camera'],
                 ['upload', 'cloud-upload-outline', 'start_mode_upload', 'I already have clips', 'start_mode_upload_hint', 'Describe it, upload your videos, AI edits the reel']] as const)
                 .map(([value, icon, key, fallback, hintKey, hintFallback]) => (
-                  <Pressable key={value} onPress={() => setMode(value)} style={[styles.modeCard, mode === value && styles.modeCardOn]}
+                  <PressScale key={value} scaleTo={0.97} feedback="tick" onPress={() => setMode(value)} style={[styles.modeCard, mode === value && styles.modeCardOn]}
                     accessibilityRole="radio" accessibilityState={{ selected: mode === value }} testID={`new-project-mode-${value}`}>
                     <Ionicons name={icon} size={20} color={mode === value ? theme.color.brand : theme.color.onSurface2} />
                     <Text style={styles.modeTitle}>{tOr(key, fallback)}</Text>
                     <Text style={styles.modeHint}>{tOr(hintKey, hintFallback)}</Text>
-                  </Pressable>
+                  </PressScale>
                 ))}
             </View>
             <Text style={styles.heroTitle}>{t('new_reel_question')}</Text>
@@ -443,8 +444,9 @@ export default function NewProject() {
 
             </View>}
 
-            <Pressable
+            <PressScale
               style={[styles.primary, (!canSubmit || busy) && { opacity: 0.5 }]}
+              feedback="press"
               onPress={submit}
               disabled={!canSubmit || busy}
               accessibilityRole="button"
@@ -457,7 +459,7 @@ export default function NewProject() {
                   <Ionicons name="arrow-forward" size={18} color={theme.color.white} />
                 </>
               )}
-            </Pressable>
+            </PressScale>
             {createError ? (
               <View style={styles.errorWrap}>
                 <Text accessibilityRole="alert" testID="new-project-error" style={styles.error}>{createError}</Text>

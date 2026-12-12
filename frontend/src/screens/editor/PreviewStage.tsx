@@ -27,6 +27,8 @@ type Props = {
   attachStage?: (node: any) => void;
   /** Phone GPU preview: the engine's own canvas (looks, transitions and motion are drawn in it). */
   stage?: ReactNode;
+  /** Changing this plays a short dip to dark over the picture (e.g. when an Edit for me style changes). */
+  flashKey?: string | null;
   activeItem: VideoItem | null;
   clipFor: (item: VideoItem) => { video_url?: string | null; frame_url?: string | null } | undefined;
   time: number;
@@ -68,6 +70,17 @@ export function PreviewStage(props: Props) {
   const mediaHeight = Math.max(1, Math.min(height, width / ratio));
   const shortSide = Math.min(mediaWidth, mediaHeight);
   const brightness = activeItem?.brightness || 0;
+  // A short dip to dark when the look of the whole reel changes (Edit for me style), so the
+  // switch reads as a cut rather than a jump.
+  const flash = useRef(new Animated.Value(0)).current;
+  const lastFlash = useRef(props.flashKey);
+  useEffect(() => {
+    if (props.flashKey === lastFlash.current) return;
+    lastFlash.current = props.flashKey;
+    if (!props.flashKey) return;
+    flash.setValue(0.55);
+    Animated.timing(flash, { toValue: 0, duration: 320, useNativeDriver: !IS_WEB }).start();
+  }, [props.flashKey, flash]);
   const clip = activeItem ? clipFor(activeItem) : undefined;
   const webFilter = clipCss(activeItem, doc);
   const tint = clipTint(activeItem, doc);
@@ -105,6 +118,7 @@ export function PreviewStage(props: Props) {
     <View style={[styles.stage, { width, height }]}>
       <Pressable onPress={props.onTogglePlay} style={[styles.media, { width: mediaWidth, height: mediaHeight }]} accessibilityLabel={playing ? 'Pause preview' : 'Play preview'}>
         {clip?.frame_url && clipOpacity >= 1 ? <Image source={{ uri: clip.frame_url }} style={[StyleSheet.absoluteFill, IS_WEB && webFilter ? ({ filter: webFilter } as any) : null]} contentFit={doc.meta?.fitMode === 'fit' ? 'contain' : 'cover'} /> : null}
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.flash, { opacity: flash, zIndex: 5 }]} />
         {props.stage ? (
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>{props.stage}</View>
         ) : props.attachStage ? (
@@ -253,6 +267,7 @@ function TextOverlay({ item, mediaWidth, mediaHeight, shortSide, frame, fontFami
 }
 
 const styles = StyleSheet.create({
+  flash: { backgroundColor: theme.color.black },
   stage: { alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.black },
   media: { overflow: 'hidden', backgroundColor: theme.color.black, borderRadius: theme.radius.sm },
   // On web the style goes straight onto <video>, a replaced element: left/right/top/bottom alone leave it at its
