@@ -313,6 +313,18 @@ next Expo SDK upgrade; `npm audit fix` broke the Android bundle, so do not run i
 Google sign-in live (11 Dec): Google Cloud project `reeldirector`, OAuth client "ReelDirector web sign-in (Supabase)", redirect https://nvpualqjvlymvunodrtn.supabase.co/auth/v1/callback, consent screen In production (basic scopes, no verification); Supabase Google provider on. Secrets are shown once by Google: add a new secret if lost. Apple waits for the $99 account.
 Welcome screen (PR #124): `app/(auth)/welcome.tsx` after language and whenever signed out; Google/Apple pills only when on in Supabase (`src/oauth.ts enabledProviders`), email → login (back arrow), Last used tag.
 Upload types (PR #123): supabase/storage_limits.sql applied (bucket takes video/audio/image/json only); every app upload sets its type with `src/mediaTypes.ts mediaContentType` (pickers that say octet-stream get the type from the file name).
+Security audit (12 Dec, Cloudflare security-audit skill, core unit review; report kept outside the repo): fixed in the
+PR below. Rule: any storage path read from `projects.data` is user-written (RLS lets owners write it), so the server signs,
+deletes or downloads it only through `is_project_media_path` / `owned_export_path` (export worker, Creatomate status and B-roll,
+beat-sync; httpx collapses `../`). Client events may not use server-only names (`analytics.SERVER_ONLY_EVENTS`); alert rules
+and the alert feed count only platform `server` rows. Decoders are bounded (clip_analysis `-t`/`-frames:v`, stabilize `-t` +
+height cap + anchored probe, preview copies ≤5 min). Requests >25 MB refused (`BodySizeLimit`). Legacy export trims ≤
+`MAX_CLIP_SECONDS`, pieces never negative. Visitor rate limit keyed on Render's last X-Forwarded-For (`visitor_address`).
+Telegram: token redacted from errors, visitor text without links. App: project ids URL-encoded, sign-in link page shows a
+fixed error and asks before replacing a signed-in account, sign-out clears that user's device caches (keeps unsaved edits),
+new password ends other sessions. Owner pastes `supabase/storage_limits_v2.sql` (no SVG, 500 MB per file).
+Open: PKCE sign-in (`flowType: 'pkce'`; changes Google sign-in and email links, test on the phone first); worth a server-side
+premium check that does not rely on the app sending `auto_style` before paid plans launch.
 CameraScreen split started in PR #98 (`camera/cameraHelpers.ts`, `camera/IconChip.tsx`; 1,559 → 1,424 lines).
 
 ## Owner's Mac setup

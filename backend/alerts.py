@@ -49,7 +49,7 @@ def evaluate(events: List[Dict[str, Any]], failed_jobs: List[Dict[str, Any]], no
                       "title": f"{len(unreachable)} people could not reach the server",
                       "detail": "The API did not respond to them in the last 15 minutes. It may be asleep, restarting or overloaded."})
 
-    ai = [e for e in window if e.get("name") == "ai_call"]
+    ai = [e for e in window if e.get("name") == "ai_call" and e.get("platform") == "server"]
     failed_ai = [e for e in ai if e.get("ok") is False]
     if len(ai) >= 5 and 100 * len(failed_ai) / len(ai) >= AI_FAIL_RATE:
         tasks = sorted({str((e.get("props") or {}).get("task") or "?") for e in failed_ai})
@@ -62,13 +62,16 @@ def evaluate(events: List[Dict[str, Any]], failed_jobs: List[Dict[str, Any]], no
                       "title": "An export failed",
                       "detail": str(job.get("error") or "No reason recorded")[:300]})
 
-    hour = [e for e in events if e.get("name") == "server_start" and e["_at"] >= now - timedelta(hours=1)]
+    hour = [e for e in events if e.get("name") == "server_start" and e.get("platform") == "server"
+            and e["_at"] >= now - timedelta(hours=1)]
     if len(hour) >= RESTARTS_PER_HOUR:
         found.append({"kind": "restarts", "level": "medium",
                       "title": f"The server restarted {len(hour)} times in the last hour",
                       "detail": "Frequent restarts usually mean it runs out of memory (the free Render plan has 512 MB)."})
 
     quiet_since = now - timedelta(minutes=QUIET_MINUTES)
+    # Only alerts the server itself recorded count (the app can never write an `alert` row).
+    recent_alerts = [a for a in recent_alerts if a.get("platform", "server") == "server"]
     recent_kinds = {str((a.get("props") or {}).get("kind")) for a in recent_alerts
                     if a.get("_at") and a["_at"] >= quiet_since}
     # Export failures are each alerted once, whenever they happened.
@@ -99,7 +102,7 @@ def send(alert: Dict[str, Any], app_url: str = "") -> Dict[str, Optional[str]]:
             )
             results["telegram"] = None if response.ok else f"Telegram {response.status_code}: {response.text[:200]}"
         except Exception as exc:
-            results["telegram"] = f"Telegram: {exc}"
+            results["telegram"] = "Telegram: " + str(exc).replace(os.environ.get("TELEGRAM_BOT_TOKEN") or "\0", "***")
     if channels()["email"]:
         try:
             response = requests.post(

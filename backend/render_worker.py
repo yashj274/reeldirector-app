@@ -38,8 +38,10 @@ async def process(job):
         if not response.data:
             await server.get_supabase().storage.from_("project-media").remove([result["storage_path"]])
             return
+        # The project snapshot is user-written (RLS lets users edit their own row), so only a
+        # previous export of this very project may be deleted with the service role.
         old_path = (job["payload"]["project"].get("export") or {}).get("storage_path")
-        if old_path and old_path != result["storage_path"]:
+        if old_path and old_path != result["storage_path"] and server.owned_export_path(old_path, job.get("user_id"), job.get("project_id")):
             try:
                 await server.get_supabase().storage.from_("project-media").remove([old_path])
             except Exception:

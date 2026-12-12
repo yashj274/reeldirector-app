@@ -28,8 +28,10 @@ MAX_SECONDS = 90
 def probe(ffmpeg: str, source: Path) -> Dict[str, Any]:
     info = ffmpeg_safety.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
                           stderr=subprocess.PIPE, timeout=30).stderr.decode(errors="replace")
-    duration = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
-    size = re.search(r"Video: .*?, (\d{2,5})x(\d{2,5})", info)
+    # Anchored to FFmpeg's own lines, so container metadata (a title tag holding "Duration: ...")
+    # cannot stand in for them.
+    duration = re.search(r"^\s*Duration: (\d+):(\d+):([\d.]+)", info, re.M)
+    size = re.search(r"^\s*Stream #\d+:\d+\S*: Video: .*?, (\d{2,5})x(\d{2,5})", info, re.M)
     rotation = re.search(r"rotation of (-?[\d.]+)|rotate\s*:\s*(-?\d+)", info)
     width, height = (int(size.group(1)), int(size.group(2))) if size else (None, None)
     if rotation and width and abs(float(rotation.group(1) or rotation.group(2))) % 180 == 90:
@@ -63,10 +65,13 @@ def analyze(ffmpeg: str, source: Path) -> Dict[str, Any]:
     if info["duration"] > MAX_SECONDS:
         raise ValueError("Only clips up to 90 seconds can be stabilized")
     width = ANALYSIS_WIDTH
-    height = max(16, int(round(width * info["height"] / info["width"] / 2)) * 2)
+    # Very tall or very long pictures cannot blow up the buffer: height at most 4x the width,
+    # and never more than MAX_SECONDS of frames, whatever the file claims.
+    height = min(4 * width, max(16, int(round(width * info["height"] / info["width"] / 2)) * 2))
     raw = ffmpeg_safety.run(
         [ffmpeg, "-v", "error", "-threads", "1", "-skip_loop_filter", "all", "-flags2", "fast", "-i", str(source),
-         "-vf", f"fps={ANALYSIS_FPS},scale={width}:{height}:flags=area,format=gray", "-f", "rawvideo", "-"],
+         "-vf", f"fps={ANALYSIS_FPS},scale={width}:{height}:flags=area,format=gray", "-t", str(MAX_SECONDS),
+         "-f", "rawvideo", "-"],
         check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180,
     ).stdout
     frames = np.frombuffer(raw, np.uint8)[: (len(raw) // (width * height)) * width * height].reshape(-1, height, width)

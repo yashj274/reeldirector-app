@@ -26,6 +26,8 @@ STRIP_FRAMES = 6          # one row
 STRIP_FRAMES_LONG = 12    # two rows of 6, for clips longer than LONG_CLIP seconds
 LONG_CLIP = 15.0
 STRIP_FRAME_WIDTH = 160
+MAX_KEYFRAMES = 600       # keyframe images written per clip, whatever the clip holds
+MAX_LEVEL_SECONDS = 900   # sound decoded per clip (15 min at 8 kHz mono float = 29 MB)
 STEP = 0.1  # seconds per sound level reading
 RATE = 8000
 
@@ -59,7 +61,7 @@ def filmstrip(ffmpeg: str, video: Path, frames: Optional[int] = None) -> Optiona
     with tempfile.TemporaryDirectory() as folder:
         out = _run([ffmpeg, "-v", "info", "-nostdin", "-skip_frame", "nokey", "-i", str(video), "-an",
                     "-vf", f"scale={STRIP_FRAME_WIDTH}:-2,showinfo", "-fps_mode", "passthrough", "-q:v", "5",
-                    str(Path(folder) / "k%04d.jpg")], timeout=60)
+                    "-frames:v", str(MAX_KEYFRAMES), str(Path(folder) / "k%04d.jpg")], timeout=60)
         log = out.stderr.decode("utf-8", "ignore")
         duration = _duration(log)
         wanted = frames or frames_for(duration)
@@ -107,8 +109,9 @@ def filmstrip(ffmpeg: str, video: Path, frames: Optional[int] = None) -> Optiona
 
 def levels(ffmpeg: str, video: Path) -> Optional[np.ndarray]:
     """Sound level (dBFS) every 0.1 s, or None when the clip has no sound."""
+    # At most MAX_LEVEL_SECONDS of sound is decoded, so a crafted clip cannot fill memory.
     out = _run([ffmpeg, "-v", "error", "-nostdin", "-i", str(video), "-vn", "-ac", "1", "-ar", str(RATE),
-                "-f", "f32le", "-"], timeout=60)
+                "-t", str(MAX_LEVEL_SECONDS), "-f", "f32le", "-"], timeout=60)
     samples = np.frombuffer(out.stdout, dtype=np.float32)
     window = int(RATE * STEP)
     if out.returncode != 0 or samples.size < window:
