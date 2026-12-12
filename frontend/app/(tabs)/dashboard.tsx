@@ -13,6 +13,7 @@ import * as Haptics from 'expo-haptics';
 
 import { api, getUser } from '@/src/api';
 import { theme } from '@/src/theme';
+import { FadeUp, PressScale } from '@/src/motion';
 import { SkeletonScreen } from '@/src/Skeleton';
 import { labelFor, useT } from '@/src/i18n';
 
@@ -119,7 +120,8 @@ export default function Dashboard() {
               : shots > 0 && shotCount >= shots ? t('continue_next_edit')
               : t('continue_next_shoot').replace('{done}', String(shotCount)).replace('{total}', String(shots));
             return (
-              <Pressable style={styles.continueCard} onPress={() => router.push(`/project/${active.id}`)}
+              <FadeUp index={0}>
+              <PressScale style={styles.continueCard} scaleTo={0.985} feedback="tap" onPress={() => router.push(`/project/${active.id}`)}
                 accessibilityRole="button" accessibilityLabel={`${t('continue_your_reel')}: ${active.title}`}
                 testID="dashboard-continue-card">
                 <View style={styles.continueThumb}>
@@ -142,11 +144,13 @@ export default function Dashboard() {
                 <View style={styles.continueGo}>
                   <Ionicons name="play" size={16} color={theme.color.white} />
                 </View>
-              </Pressable>
+              </PressScale>
+              </FadeUp>
             );
           })()}
 
-          <Pressable style={styles.cta} onPress={onNewProject} testID="dashboard-new-project-button">
+          <FadeUp index={1}>
+          <PressScale style={styles.cta} scaleTo={0.98} feedback="press" onPress={onNewProject} testID="dashboard-new-project-button">
             <LinearGradient colors={[theme.color.brand, theme.color.brandDim]}
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
               style={StyleSheet.absoluteFill} />
@@ -159,7 +163,8 @@ export default function Dashboard() {
                 <Ionicons name="arrow-forward" size={22} color={theme.color.white} />
               </View>
             </View>
-          </Pressable>
+          </PressScale>
+          </FadeUp>
 
           <Text style={styles.sectionTitle}>{t('cinematic_templates')}</Text>
           <FlatList
@@ -168,8 +173,9 @@ export default function Dashboard() {
             keyExtractor={(t) => t.id}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}
-            renderItem={({ item }) => (
-              <Pressable style={styles.tpl} onPress={() => onTemplate(item)} testID={`template-card-${item.id}`}>
+            renderItem={({ item, index }) => (
+              <FadeUp index={index} delay={120}>
+              <PressScale style={styles.tpl} scaleTo={0.96} feedback="tap" onPress={() => onTemplate(item)} testID={`template-card-${item.id}`}>
                 <Image source={{ uri: item.image }} style={StyleSheet.absoluteFill} contentFit="cover" />
                 <LinearGradient colors={[theme.color.transparent, theme.color.glass]} style={StyleSheet.absoluteFill} />
                 {/* Fixed-height title area so every card's title starts on the same line. */}
@@ -179,7 +185,8 @@ export default function Dashboard() {
                   </View>
                   <Text style={styles.tplMood} numberOfLines={2}>{t(`template_mood_${item.id}`)} · {item.duration}s</Text>
                 </View>
-              </Pressable>
+              </PressScale>
+              </FadeUp>
             )}
           />
 
@@ -194,15 +201,16 @@ export default function Dashboard() {
             <View style={styles.empty}>
               <Ionicons name="film-outline" size={40} color={theme.color.onSurface3} />
               <Text style={styles.emptyText}>{t('first_masterpiece')}</Text>
-              <Pressable onPress={onNewProject} style={styles.emptyCta} accessibilityRole="button" testID="dashboard-empty-new">
+              <PressScale onPress={onNewProject} feedback="press" style={styles.emptyCta} accessibilityRole="button" testID="dashboard-empty-new">
                 <Ionicons name="sparkles" size={16} color={theme.color.white} />
                 <Text style={styles.emptyCtaText}>{t('make_first_reel')}</Text>
-              </Pressable>
+              </PressScale>
             </View>
           ) : (
             <View style={{ paddingHorizontal: 20, gap: 12 }}>
-              {projects.slice(0, 5).map((p) => (
-                <Pressable key={p.id} style={styles.projRow}
+              {projects.slice(0, 5).map((p, index) => (
+                <FadeUp key={p.id} index={index} delay={200}>
+                <PressScale style={styles.projRow} scaleTo={0.985}
                   onPress={() => router.push(`/project/${p.id}`)}
                   testID={`project-row-${p.id}`}>
                   <View style={styles.projThumb}>
@@ -217,7 +225,8 @@ export default function Dashboard() {
                     <Text style={styles.projMeta}>{labelFor('shoot_type', p.shoot_type)} · {t(`project_status_${p.status}`)}</Text>
                   </View>
                   <Ionicons name="chevron-forward" size={20} color={theme.color.onSurface3} />
-                </Pressable>
+                </PressScale>
+                </FadeUp>
               ))}
             </View>
           )}

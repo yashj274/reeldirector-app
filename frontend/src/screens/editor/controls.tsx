@@ -4,6 +4,7 @@ import { ActivityIndicator, PanResponder, Platform, Pressable, ScrollView, Style
 import { Image as ExpoImage } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { PressScale } from '@/src/motion';
 import { theme, type } from '@/src/theme';
 
 export function SectionLabel({ children }: { children: ReactNode }) {
@@ -42,13 +43,14 @@ export function ActionButton({ icon, label, onPress, loading = false, tone = 'ne
 }) {
   const iconColor = tone === 'danger' ? theme.color.error : theme.color.onSurface;
   return (
-    <Pressable
+    <PressScale
       style={[styles.action, tone === 'brand' && styles.actionBrand, (loading || disabled) && styles.disabled]}
       onPress={onPress} disabled={loading || disabled} accessibilityRole="button" accessibilityLabel={label}
+      feedback={tone === 'brand' ? 'press' : null}
     >
       {loading ? <ActivityIndicator color={theme.color.onSurface} /> : <Ionicons name={icon as any} size={18} color={tone === 'brand' ? theme.color.onBrand : iconColor} />}
       <Text style={[styles.actionText, tone === 'brand' && { color: theme.color.onBrand }, tone === 'danger' && { color: theme.color.error }]}>{label}</Text>
-    </Pressable>
+    </PressScale>
   );
 }
 

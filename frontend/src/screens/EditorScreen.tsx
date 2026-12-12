@@ -49,6 +49,7 @@ import { useReelPlayback, type PlayItem } from './editor/useReelPlayback';
 import { useWebReel, type WebPlayItem } from './editor/useWebReel';
 import { useSkiaReel } from './editor/useSkiaReel';
 import { skiaPreviewOn } from '@/src/previewEngine';
+import { haptic } from '@/src/motion';
 import { useTimelineAudio, type TimelineAudio } from './editor/useTimelineAudio';
 
 const DRAWER_HEIGHT = 300;
@@ -650,6 +651,7 @@ export default function EditorScreen() {
       }
       efRef.current = { base, plan, beats };
       setEfState({ phase: 'ready', summary: plan.summary, ai: plan.ai !== false });
+      haptic('success');
       // Start with the free style that suits this kind of reel.
       const lively = ['party', 'event', 'fitness', 'sports', 'fashion', 'food', 'cafe'].includes(plan.category);
       const gentle = ['wedding', 'travel', 'nature', 'lifestyle', 'daily_vlog'].includes(plan.category);
@@ -882,6 +884,7 @@ export default function EditorScreen() {
           onPick={(style) => { pickAutoStyle(style); if (autoParam === '1') setTimeout(() => playback.play(), 250); }}
           onRetry={() => void startEditForMe(true)}
           readyToPost={autoParam === '1'}
+          thumbs={main.map((item) => clipFor(item)?.frame_url).filter((uri): uri is string => !!uri)}
           onExport={() => { track('reel_ready_export', { style: efSelected }); playback.pause(); setTool('export'); void exportReel(); }}
           onKeep={() => {
             const chosen = AUTO_STYLES.find((style) => style.id === efSelected);
@@ -953,7 +956,7 @@ export default function EditorScreen() {
         }}>
           {doc && stageSize.height > 0 ? (
             <PreviewStage
-              doc={visibleDoc(doc)} width={stageSize.width} height={stageSize.height} player={playback.player} attachStage={playback.attachStage} stage={playback.stage} activeItem={activeItem}
+              doc={visibleDoc(doc)} width={stageSize.width} height={stageSize.height} player={playback.player} attachStage={playback.attachStage} stage={playback.stage} flashKey={efSelected} activeItem={activeItem}
               clipFor={clipFor} time={playback.time} position={playback.position} playing={playback.playing} waiting={playback.waiting}
               fontsLoaded={fontsLoaded} selectedId={selectedId}
               onSelect={(itemId) => { select(itemId); setTool('editText'); }}

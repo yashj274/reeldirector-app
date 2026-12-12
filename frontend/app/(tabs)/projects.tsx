@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/src/api';
 import { theme } from '@/src/theme';
+import { FadeUp, PressScale } from '@/src/motion';
 import { SkeletonRows } from '@/src/Skeleton';
 import { labelFor, useT } from '@/src/i18n';
 
@@ -49,10 +50,10 @@ export default function Projects() {
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         <View style={styles.header}>
           <Text style={styles.title}>{t('all_projects')}</Text>
-          <Pressable style={styles.newBtn} onPress={() => router.push('/project/new')} testID="projects-new-button"
+          <PressScale style={styles.newBtn} scaleTo={0.92} feedback="press" onPress={() => router.push('/project/new')} testID="projects-new-button"
             accessibilityRole="button" accessibilityLabel={t('start_new_reel')}>
             <Ionicons name="add" size={20} color={theme.color.white} />
-          </Pressable>
+          </PressScale>
         </View>
         {loading ? (
           <SkeletonRows count={5} />
@@ -73,10 +74,12 @@ export default function Projects() {
             contentContainerStyle={{ padding: 20, paddingBottom: 140, gap: 12 }}
             refreshControl={<RefreshControl refreshing={refreshing} tintColor={theme.color.brand}
               onRefresh={() => { setRefreshing(true); load(); }} />}
-            renderItem={({ item }) => (
+            renderItem={({ item, index }) => (
+              <FadeUp index={index}>
               <View style={styles.card}>
-                <Pressable
+                <PressScale
                   style={styles.cardMain}
+                  scaleTo={0.985}
                   onPress={() => router.push(`/project/${item.id}`)}
                   accessibilityRole="button"
                   accessibilityLabel={item.title}
@@ -96,7 +99,7 @@ export default function Projects() {
                     </View>
                   </View>
                   <Ionicons name="chevron-forward" size={20} color={theme.color.onSurface3} />
-                </Pressable>
+                </PressScale>
                 <Pressable
                   style={styles.deleteButton}
                   onPress={() => { setDeleteError(''); setPendingDelete(item); }}
@@ -106,6 +109,7 @@ export default function Projects() {
                   <Ionicons name="trash-outline" size={19} color={theme.color.error} />
                 </Pressable>
               </View>
+              </FadeUp>
             )}
           />
         )}

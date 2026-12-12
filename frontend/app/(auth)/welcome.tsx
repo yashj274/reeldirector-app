@@ -1,7 +1,7 @@
 // First screen after choosing the language: logo and one-tap sign-in choices.
 // Apple / Google appear only when switched on in Supabase (src/oauth.ts); email always.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APP_NAME } from '@/src/brand';
 import { useT } from '@/src/i18n';
 import { enabledProviders, signInWithProvider, type OAuthProvider } from '@/src/oauth';
+import { PressScale } from '@/src/motion';
 import { theme } from '@/src/theme';
 
 const LAST_METHOD_KEY = 'reeldirector:last_sign_in_method';
@@ -70,8 +71,8 @@ export default function Welcome() {
         <View style={styles.buttons}>
           {providers.map((provider) => (
             <View key={provider}>
-              <Pressable onPress={() => void social(provider)} disabled={!!busy} accessibilityRole="button"
-                style={({ pressed }) => [styles.light, pressed && styles.pressed, busy && busy !== provider && styles.dim]}
+              <PressScale onPress={() => void social(provider)} disabled={!!busy} accessibilityRole="button" feedback="press"
+                style={[styles.light, busy && busy !== provider && styles.dim]}
                 testID={`welcome-${provider}`}>
                 {busy === provider ? <ActivityIndicator color={theme.color.black} /> : (
                   <>
@@ -79,15 +80,15 @@ export default function Welcome() {
                     <Text style={styles.lightText}>{provider === 'apple' ? t('continue_with_apple') : t('continue_with_google')}</Text>
                   </>
                 )}
-              </Pressable>
+              </PressScale>
               {badge(provider)}
             </View>
           ))}
           <View>
-            <Pressable onPress={() => { remember('email'); router.push('/(auth)/login'); }} accessibilityRole="button"
-              style={({ pressed }) => [styles.dark, pressed && styles.pressed]} testID="welcome-email">
+            <PressScale onPress={() => { remember('email'); router.push('/(auth)/login'); }} accessibilityRole="button" feedback="tap"
+              style={styles.dark} testID="welcome-email">
               <Text style={styles.darkText}>{t('continue_with_email')}</Text>
-            </Pressable>
+            </PressScale>
             {badge('email')}
           </View>
           {err ? <Text style={styles.err} accessibilityRole="alert">{err}</Text> : null}
