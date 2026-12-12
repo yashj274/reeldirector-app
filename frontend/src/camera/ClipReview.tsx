@@ -218,11 +218,11 @@ export function ClipReview({
 
           {expanded && hasScores && rating && (
             <View style={styles.meters}>
-              <Meter label={t('sharpness')} value={rating.blur_score} />
-              <Meter label={t('exposure')} value={rating.exposure_score} />
-              <Meter label={t('stability')} value={rating.stability_score} />
-              <Meter label={t('framing')} value={rating.framing_score ?? rating.composition_score} pending={aiPending} />
-              <Meter label={t('shot_match')} value={rating.match_score} pending={aiPending} />
+              <Meter index={0} label={t('sharpness')} value={rating.blur_score} />
+              <Meter index={1} label={t('exposure')} value={rating.exposure_score} />
+              <Meter index={2} label={t('stability')} value={rating.stability_score} />
+              <Meter index={3} label={t('framing')} value={rating.framing_score ?? rating.composition_score} pending={aiPending} />
+              <Meter index={4} label={t('shot_match')} value={rating.match_score} pending={aiPending} />
             </View>
           )}
           {expanded && tips.map((tip, index) => (
@@ -256,14 +256,20 @@ export function ClipReview({
   );
 }
 
-function Meter({ label, value, pending }: { label: string; value?: number | null; pending?: boolean }) {
+function Meter({ label, value, pending, index = 0 }: { label: string; value?: number | null; pending?: boolean; index?: number }) {
   const known = typeof value === 'number';
   const shown = known ? Math.max(0, Math.min(100, value)) : 0;
+  // The bar grows to its value, one meter after another.
+  const grow = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(grow, { toValue: shown, duration: 520, delay: 90 * index, useNativeDriver: false }).start();
+  }, [shown, index, grow]);
+  const width = grow.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] });
   return (
     <View style={styles.meter}>
       <Text style={styles.meterLabel} numberOfLines={1}>{label}</Text>
       <Text style={styles.meterValue}>{known ? Math.round(shown) : pending ? '…' : '–'}</Text>
-      <View style={styles.meterTrack}><View style={[styles.meterFill, { width: `${shown}%` }]} /></View>
+      <View style={styles.meterTrack}><Animated.View style={[styles.meterFill, { width }]} /></View>
     </View>
   );
 }
