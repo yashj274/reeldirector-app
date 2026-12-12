@@ -164,6 +164,9 @@ Gaps / next steps, in order:
    so Admin opens with a normal sign-in until launch), then the owner scans the QR in Admin with an authenticator app.
 13. **At release (owner, 11 Dec):** optional security extras: AI spending alert (Telegram, daily cost limit), Cloudflare
    Turnstile on sign-up (owner makes a free Cloudflare account), Supabase leaked-password check (may need Pro).
+14. **Before launch (owner, 12 Dec):** crash reporting for the phone app (e.g. Sentry for Expo, free plan): native crashes
+   and JS errors with stack traces, no session replay, no personal data; update Privacy. Later, when storage bills grow:
+   move videos to Cloudflare R2 (no download fees), keep the database and sign-in on Supabase.
 
 ## Added 9 Dec 2026 (PRs #57–#61)
 
