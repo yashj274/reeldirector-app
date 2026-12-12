@@ -11,20 +11,25 @@ export type EditForMeState =
   | { phase: 'ready'; summary: string; ai: boolean }
   | { phase: 'error'; message: string };
 
-export function EditForMeTool({ state, selected, premiumAllowed, onPick, onKeep, onRetry }: {
+export function EditForMeTool({ state, selected, premiumAllowed, onPick, onKeep, onRetry, readyToPost = false, onExport }: {
   state: EditForMeState;
   selected: string | null;
   premiumAllowed: boolean;
   onPick: (style: AutoStyle) => void;
   onKeep: () => void;
   onRetry: () => void;
+  /** Arrived from "I already have clips": the finished reel is the goal, the editor is optional. */
+  readyToPost?: boolean;
+  onExport?: () => void;
 }) {
   if (state.phase === 'working') {
     return (
       <View style={styles.working} accessibilityLiveRegion="polite">
         <ActivityIndicator color={theme.color.brand} />
         <Text style={styles.workingText}>{state.step}</Text>
-        <Hint>AI is watching your clips and planning six edits. This takes about 20 seconds.</Hint>
+        <Hint>{readyToPost
+          ? 'AI is going through every clip and making your reel in six styles. This takes up to a minute.'
+          : 'AI is watching your clips and planning six edits. This takes about 20 seconds.'}</Hint>
       </View>
     );
   }
@@ -61,6 +66,25 @@ export function EditForMeTool({ state, selected, premiumAllowed, onPick, onKeep,
     </View>
   );
   const chosen = AUTO_STYLES.find((style) => style.id === selected);
+  const locked = !!chosen?.premium && !premiumAllowed;
+  if (readyToPost) {
+    return (
+      <View style={styles.gap} testID="reel-ready">
+        <Text style={styles.readyTitle}>Your reel is ready</Text>
+        <Text style={styles.summary} numberOfLines={3}>
+          {state.ai ? state.summary : 'AI was busy, so this edit uses your clips in order, without captions. Try again later for the full AI edit.'}
+        </Text>
+        <SectionLabel>Pick a style · it plays above</SectionLabel>
+        {group(false)}
+        {group(true)}
+        {locked ? <Hint>Premium styles are free to preview. Exporting one needs Pro, or pick a free style.</Hint> : null}
+        <ActionButton icon="share-outline" label="Export and post" onPress={() => onExport?.()} tone="brand"
+          disabled={!chosen || locked || !onExport} />
+        <ActionButton icon="create-outline" label="Fine-tune in the editor" onPress={onKeep} disabled={!chosen} />
+        <Hint>After export you can save it to your phone or share it straight to Instagram.</Hint>
+      </View>
+    );
+  }
   return (
     <View style={styles.gap}>
       <Text style={styles.summary} numberOfLines={2}>
@@ -82,6 +106,7 @@ const styles = StyleSheet.create({
   gap: { gap: theme.space.sm },
   working: { alignItems: 'center', gap: theme.space.sm, paddingVertical: theme.space.lg },
   workingText: { ...type.labelStrong },
+  readyTitle: { ...type.title },
   summary: { ...type.label, color: theme.color.onSurface2 },
   grid: { flexDirection: 'row', gap: theme.space.sm },
   card: {

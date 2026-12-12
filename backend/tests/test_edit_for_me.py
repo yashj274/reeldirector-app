@@ -179,6 +179,31 @@ class ClipReadingTests(unittest.TestCase):
                                capture_output=True).stderr.decode()
         self.assertIn("960x284", probe)
 
+    def _make(self, name, seconds, gop):
+        path = Path(self.folder.name) / name
+        subprocess.run([self.ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=360x640:r=30:d={seconds}",
+                        "-c:v", "libx264", "-g", str(gop), "-preset", "ultrafast", str(path)], check=True)
+        return path
+
+    def test_long_clips_get_twelve_moments_in_two_rows(self):
+        strip = clip_analysis.filmstrip(self.ffmpeg, self._make("long.mp4", 24, 30))
+        self.assertEqual(strip["rows"], 2)
+        self.assertEqual(len(strip["times"]), 12)
+        self.assertGreater(strip["times"][-1], 20)
+        probe = subprocess.run([self.ffmpeg, "-i", "pipe:0", "-f", "null", "-"], input=base64.b64decode(strip["image"]),
+                               capture_output=True).stderr.decode()
+        self.assertIn("960x568", probe)
+
+    def test_short_clip_with_few_keyframes_is_sampled_evenly(self):
+        # One keyframe for the whole clip (as some phones store short clips): still six moments.
+        strip = clip_analysis.filmstrip(self.ffmpeg, self._make("short.mp4", 4, 300))
+        self.assertEqual(len(strip["times"]), 6)
+        self.assertGreater(strip["times"][-1], 2.5)
+
+    def test_reading_time_grows_with_the_clips_but_stays_capped(self):
+        self.assertEqual(server.EDIT_FOR_ME_READ_MAX, 45.0)
+        self.assertLessEqual(server.EDIT_FOR_ME_READ_SECONDS + server.EDIT_FOR_ME_READ_PER_CLIP * 20, 60)
+
     def test_sound_profile_finds_the_loud_moment_and_quiet_cut_points(self):
         profile = clip_analysis.sound_profile(clip_analysis.levels(self.ffmpeg, self.clip))
         self.assertTrue(profile["loud"])
