@@ -570,8 +570,33 @@ export async function getUser(): Promise<any | null> {
   return error || !data.session?.user ? null : profile(data.session.user);
 }
 
+/** Removes what this device kept for a user (project list, project copies, style profile), so the next
+ *  person on a shared device does not find them. Copies with edits not yet saved are kept. */
+async function forgetUserCaches(userId: string) {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    const remove: string[] = [];
+    for (const key of keys) {
+      if (key === `${PROJECT_LIST_PREFIX}${userId}` || key === `${PROJECT_INDEX_PREFIX}${userId}`
+        || key === creatorStyleStorageKey(userId)) {
+        remove.push(key);
+      } else if (key.startsWith(`${PROJECT_CACHE_PREFIX}${userId}.`)) {
+        let cached: CachedProject | null = null;
+        try { cached = JSON.parse(await AsyncStorage.getItem(key) || 'null'); } catch { /* Unreadable: drop it. */ }
+        if (!cached?.pending) remove.push(key);
+      }
+    }
+    if (remove.length) await AsyncStorage.multiRemove(remove);
+  } catch { /* Sign-out must still finish. */ }
+}
+
 export async function clearAuth() {
-  if (hasSupabaseConfig()) await getSupabase().auth.signOut();
+  if (hasSupabaseConfig()) {
+    const { data } = await getSupabase().auth.getSession().catch(() => ({ data: { session: null } }) as any);
+    const userId = data?.session?.user?.id;
+    await getSupabase().auth.signOut();
+    if (userId) await forgetUserCaches(userId);
+  }
   await AsyncStorage.multiRemove([TOKEN_KEY, USER_KEY, CREATOR_SKILL_KEY]);
 }
 
@@ -953,6 +978,8 @@ export const api = {
   updatePassword: async (password: string) => {
     const { error } = await getSupabase().auth.updateUser({ password });
     if (error) throw error;
+    // A new password should also end sign-ins on other devices (a stolen session among them).
+    await getSupabase().auth.signOut({ scope: 'others' }).catch(() => undefined);
     return { ok: true };
   },
   me: async () => profile(await currentUser()),
@@ -1041,19 +1068,19 @@ export const api = {
     const signed = await signMediaPaths([path]);
     return { path, signed_url: signed.get(path) || null };
   },
-  autoEdit: async (id: string, style: string, pacing = 'balanced') => request(`/projects/${id}/auto-edit`, {
+  autoEdit: async (id: string, style: string, pacing = 'balanced') => request(`/projects/${encodeURIComponent(id)}/auto-edit`, {
     method: 'POST', body: JSON.stringify({ style, pacing }),
   }),
   /** "Edit for me": one AI plan of the clips (frames: what the app already sampled, e.g. uploads). */
   editForMe: async (id: string, clips: { shot_index: number; frames: { time: number; image: string }[] }[] = []) =>
-    request(`/projects/${id}/edit-for-me`, {
+    request(`/projects/${encodeURIComponent(id)}/edit-for-me`, {
       method: 'POST', body: JSON.stringify({ clips, language: await getLanguage() }),
     }),
   /** Whether this account may export the premium "Edit for me" styles. */
   premiumEdits: async (): Promise<boolean> => {
     try { return !!(await request('/auth/me'))?.premium_edits; } catch { return false; }
   },
-  analyzeMusicBeats: async (id: string) => request(`/projects/${id}/beat-sync`, { method: 'POST' }),
+  analyzeMusicBeats: async (id: string) => request(`/projects/${encodeURIComponent(id)}/beat-sync`, { method: 'POST' }),
   deleteProject: async (id: string) => {
     const user = await currentUser();
     const { data, error: readError } = await getSupabase().from('projects').select('data')
@@ -1094,7 +1121,7 @@ export const api = {
     logBeta('storyboard', 'started');
     logBeta('ai_request', 'started');
     try {
-      const result = await request(`/projects/${id}/storyboard`, {
+      const result = await request(`/projects/${encodeURIComponent(id)}/storyboard`, {
         method: 'POST', body: JSON.stringify({ language: await getLanguage() }),
       });
       logBeta('storyboard', 'completed');
@@ -1363,7 +1390,7 @@ export const api = {
     return { storyboard: shots };
   },
   regenerateShot: async (id: string, shot_index: number, notes?: string) => {
-    const shot = await request(`/projects/${id}/storyboard/regenerate`, {
+    const shot = await request(`/projects/${encodeURIComponent(id)}/storyboard/regenerate`, {
       method: 'POST', body: JSON.stringify({ shot_index, notes, language: await getLanguage() }),
     });
     // The backend saved the project; refresh the cached revision so the next app save does not conflict.
@@ -1432,7 +1459,7 @@ export const api = {
     logBeta('export', 'started');
     try {
       await warmBackend({ foreground: true });
-      const result = await request(`/projects/${id}/export`, {
+      const result = await request(`/projects/${encodeURIComponent(id)}/export`, {
         method: 'POST', body: JSON.stringify(exportOptions),
       });
       if (!result?.job_id) {
@@ -1448,7 +1475,7 @@ export const api = {
         const endpoint = result.provider === 'ffmpeg' ? 'render-jobs' : 'creatomate-renders';
         let status;
         try {
-          status = await request(`/projects/${id}/${endpoint}/${result.job_id}`);
+          status = await request(`/projects/${encodeURIComponent(id)}/${endpoint}/${result.job_id}`);
         } catch (error) {
           const code = (error as any)?.status;
           if (code === 401 || code === 403 || code === 404) throw error;

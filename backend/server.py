@@ -615,6 +615,19 @@ def is_project_media_path(path: Any, prefix: str) -> bool:
     ) and all(part not in {"", ".", ".."} for part in path.split("/"))
 
 
+# No single clip in a project is longer than this (camera takes and uploads are far shorter).
+MAX_CLIP_SECONDS = 1800.0
+
+
+def owned_export_path(path: Any, user_id: Any, project_id: Any) -> bool:
+    """A finished export of this project, in the folder the server writes exports to.
+
+    Users can write their own project row (RLS), so `export.storage_path` there is untrusted:
+    the server signs or deletes it with the service role only when it passes this check.
+    """
+    return bool(user_id) and bool(project_id) and is_project_media_path(path, f"{user_id}/{project_id}/exports/")
+
+
 def _overlay_opacity(item: Dict[str, Any]) -> float:
     try:
         value = float(item.get("opacity", 1))
@@ -1426,18 +1439,30 @@ async def optional_user(request: Request, authorization: Optional[str] = Header(
         return None
 
 
+def visitor_address(request: Request) -> str:
+    """The visitor's address. On Render the connection comes from Render's proxy, which appends the
+    real address as the LAST X-Forwarded-For entry (earlier entries are whatever the caller sent)."""
+    forwarded = [part.strip() for part in (request.headers.get("x-forwarded-for") or "").split(",") if part.strip()]
+    if forwarded and os.environ.get("RENDER"):
+        return forwarded[-1][:64]
+    return request.client.host if request.client else "?"
+
+
 @api.post("/events")
 async def collect_events(body: EventsIn, request: Request, user=Depends(optional_user)):
     """Usage events from the app (screens, steps of the reel flow, errors). Visitors who
     have not signed in may send visits, screens and errors only."""
-    key = user["id"] if user else f"ip:{request.client.host if request.client else '?'}"
+    key = user["id"] if user else f"ip:{visitor_address(request)}"
     now = time.time()
     recent = [t for t in _event_limits.get(key, []) if now - t < 600]
     if len(recent) >= (60 if user else 20):  # batches per 10 minutes
         return {"stored": 0, "limited": True}
-    _event_limits[key] = [*recent, now]
+    _event_limits.pop(key, None)
+    _event_limits[key] = [*recent, now]  # re-inserted, so the dict stays ordered by last use
     if len(_event_limits) > 20000:
-        _event_limits.clear()
+        # Forget the visitors seen longest ago; never wipe everyone's count at once.
+        for stale in list(_event_limits)[:len(_event_limits) - 15000]:
+            del _event_limits[stale]
     events = body.events if user else [e for e in body.events if isinstance(e, dict) and e.get("name") in ANONYMOUS_EVENTS]
     rows = analytics.clean_client_events(events, user_id=user["id"] if user else None,
                                          session_id=body.session_id, platform=body.platform)
@@ -1471,7 +1496,8 @@ async def check_alerts_once() -> List[Dict[str, Any]]:
     try:
         events = await _read_all(analytics.EVENT_TABLE, "at,user_id,session_id,platform,name,props,ms,ok",
                                  (now - timedelta(hours=1)).isoformat(), limit=20000)
-        old_alerts = await get_supabase().table(analytics.EVENT_TABLE).select("at,name,props").eq("name", "alert").gte(
+        old_alerts = await get_supabase().table(analytics.EVENT_TABLE).select("at,name,platform,props").eq("name", "alert").eq(
+            "platform", "server").gte(
             "at", (now - timedelta(days=7)).isoformat()).limit(500).execute()
         recent_alerts = old_alerts.data or []
     except Exception:
@@ -3850,10 +3876,11 @@ async def start_creatomate_render(pid: str, doc: Dict[str, Any], clips: List[Dic
                 "background_x_padding": "8%", "background_y_padding": "15%",
             })
     edit_json = doc.get("edit_json") or {}
-    overlay_track = next((track for track in edit_json.get("tracks", []) if track.get("kind") == "overlay"), {})
-    for item in overlay_track.get("items", []):
+    # The same checked list the FFmpeg export uses: visible overlay tracks only, each source inside
+    # this project's folder (no '..' or encoded separators), images only.
+    for item in broll_items(doc):
         source_path = str(item.get("src") or "")
-        if not source_path.startswith(expected_prefix):
+        if not is_project_media_path(source_path, expected_prefix):
             raise HTTPException(400, "A B-roll image is not stored in this project.")
         start = max(0.0, float(item.get("start") or 0))
         duration = min(max(0.1, float(item.get("duration") or 3)), max(0.1, cursor - start))
@@ -4021,8 +4048,10 @@ async def get_creatomate_render_status(pid: str, job_id: str, user=Depends(curre
         raise HTTPException(404, "Creatomate render job not found")
     if job.get("status") == "COMPLETED":
         export = doc.get("export") or {}
-        if export.get("storage_path"):
+        if owned_export_path(export.get("storage_path"), user["id"], pid):
             export["url"] = await signed_media_url(export["storage_path"], 3600)
+        else:
+            export.pop("url", None)
         return {"job_id": job_id, "status": "COMPLETED", "export": export}
     if job.get("status") == "FAILED":
         return {"job_id": job_id, "status": "FAILED", "error": job.get("error")}
@@ -4078,7 +4107,7 @@ async def get_creatomate_render_status(pid: str, job_id: str, user=Depends(curre
         except Exception:
             await get_supabase().storage.from_("project-media").remove([export_path])
             raise
-        if old_export_path and old_export_path != export_path:
+        if old_export_path and old_export_path != export_path and owned_export_path(old_export_path, user["id"], pid):
             try:
                 await get_supabase().storage.from_("project-media").remove([old_export_path])
             except Exception:
@@ -4182,11 +4211,11 @@ class EditForMeFrame(BaseModel):
 
 class EditForMeClip(BaseModel):
     shot_index: int
-    frames: List[EditForMeFrame] = []
+    frames: List[EditForMeFrame] = Field(default_factory=list, max_length=12)
 
 
 class EditForMeIn(BaseModel):
-    clips: List[EditForMeClip] = []  # frames the app already has (uploaded clips); others use the poster
+    clips: List[EditForMeClip] = Field(default_factory=list, max_length=40)  # frames the app already has (uploaded clips); others use the poster
     language: Optional[str] = None
 
 
@@ -4407,7 +4436,7 @@ async def analyze_project_music_beats(pid: str, user=Depends(current_user)):
         raise HTTPException(404, "Project not found")
     soundtrack_path = ((doc.get("soundtrack") or {}).get("storage_path") or "")
     expected_prefix = f"{user['id']}/{pid}/"
-    if not soundtrack_path or not soundtrack_path.startswith(expected_prefix):
+    if not soundtrack_path or not is_project_media_path(soundtrack_path, expected_prefix):
         raise HTTPException(400, "Add a music track before syncing cuts to its beats.")
     try:
         media = await download_media(soundtrack_path)
@@ -4546,8 +4575,10 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
         duration_seconds = max(0.0, float(clip.get("duration_seconds") or 0))
         trim_start = float(edit.trim_start_seconds or 0)
         trim_end = float(edit.trim_end_seconds) if edit.trim_end_seconds is not None else (duration_seconds or None)
-        if not math.isfinite(trim_start) or trim_start < 0:
+        if not math.isfinite(trim_start) or trim_start < 0 or trim_start > MAX_CLIP_SECONDS:
             raise HTTPException(400, f"Shot {shot_index + 1} has an invalid trim start.")
+        if trim_end is not None and trim_end > MAX_CLIP_SECONDS:
+            raise HTTPException(400, f"Shot {shot_index + 1} ends beyond the longest clip the app accepts.")
         if trim_end is not None and (not math.isfinite(trim_end) or trim_end <= trim_start + 0.1):
             raise HTTPException(400, f"Shot {shot_index + 1} needs at least 0.1 seconds between its in and out points.")
         if duration_seconds and trim_end is not None and trim_end > duration_seconds + 0.5:
@@ -4885,7 +4916,8 @@ async def _export_project(pid: str, body: ExportIn, user: Dict[str, Any], job: O
             raise HTTPException(400, "Keep this reel between 0.1 seconds and 10 minutes, with at most 100 clips.")
     else:
         timeline_duration = sum(
-            ((edit.get("trim_end_seconds") or 0) - edit["trim_start_seconds"]) / edit["playback_rate"]
+            # Every piece counts at least zero, so one piece can never cancel out another.
+            max(0.0, (edit.get("trim_end_seconds") or 0) - edit["trim_start_seconds"]) / edit["playback_rate"]
             for edit in normalized_edits.values()
         )
         if timeline_duration <= 0 or timeline_duration > 600 or len(clips) > 100:
@@ -5147,6 +5179,37 @@ Return one shot object using the storyboard shot fields shotNumber, purpose, sho
 
 # ---------------- Mount ----------------
 app.include_router(api)
+
+# The API only takes JSON (media goes straight to Storage), so no request needs to be big.
+# Larger bodies are refused before they are read, so one request cannot fill the server's memory.
+MAX_REQUEST_BYTES = 25 * 1024 * 1024
+
+
+class BodySizeLimit:
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+        declared = dict(scope.get("headers") or []).get(b"content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > MAX_REQUEST_BYTES):
+            return await JSONResponse({"detail": "This request is too large."}, status_code=413)(scope, receive, send)
+        seen = 0
+
+        async def limited():
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > MAX_REQUEST_BYTES:
+                    raise HTTPException(413, "This request is too large.")
+            return message
+
+        return await self.inner(scope, limited, send)
+
+
+app.add_middleware(BodySizeLimit)
 app.add_middleware(
     # The app authenticates with a bearer token, not cookies, so credentials stay off.
     CORSMiddleware, allow_origins=CORS_ALLOWED_ORIGINS,

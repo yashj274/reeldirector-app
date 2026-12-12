@@ -17,6 +17,9 @@ from typing import Any, Dict, Iterable, List, Optional
 
 EVENT_TABLE = "app_events"
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
+# Events only the server writes. The app may never send these names: alerts, AI and server health
+# and payments are read by the alert rules and the owner's reports and must not be forgeable.
+SERVER_ONLY_EVENTS = frozenset({"alert", "ai_call", "server_start", "payment", "edit_for_me", "export_done", "export_failed"})
 MAX_PROPS_CHARS = 1200
 REALTIME_MINUTES = 5
 
@@ -109,6 +112,8 @@ def clean_client_events(events: Iterable[Any], *, user_id: str, session_id: str,
     rows = []
     for event in list(events)[:25]:
         if not isinstance(event, dict) or not NAME_RE.match(str(event.get("name") or "")):
+            continue
+        if event.get("name") in SERVER_ONLY_EVENTS:
             continue
         at = _parse_time(event.get("at")) or now
         if at > now or at < now - timedelta(days=1):
@@ -389,7 +394,8 @@ def build_report(*, events: List[Dict[str, Any]], users: List[Dict[str, Any]], p
     # ---- alerts ----
     alert_rows = [
         {"at": e["_at"].isoformat(), **{k: (e.get("props") or {}).get(k) for k in ("kind", "level", "title", "detail", "sent")}}
-        for e in sorted((e for e in events if e.get("name") == "alert"), key=lambda e: e["_at"], reverse=True)[:50]
+        for e in sorted((e for e in events if e.get("name") == "alert" and e.get("platform") == "server"),
+                        key=lambda e: e["_at"], reverse=True)[:50]
     ]
 
     return {

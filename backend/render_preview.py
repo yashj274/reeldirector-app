@@ -20,13 +20,14 @@ def preview_key(speed: Optional[float], clean_voice: bool, reverse: bool = False
     return f"s{smooth:g}_v{1 if clean_voice else 0}" + ("_r1" if reverse else "")
 
 
+MAX_PREVIEW_SECONDS = 300  # longest clip a preview copy is made for; the output is cut there too
 REVERSE_CHUNK = 1.0  # seconds: FFmpeg's reverse filter holds a whole chunk in memory
 
 
 def _probe(ffmpeg: str, source: Path):
     info = ffmpeg_safety.run([ffmpeg, "-hide_banner", "-i", str(source)], stdout=subprocess.DEVNULL,
                           stderr=subprocess.PIPE, timeout=30).stderr.decode(errors="replace")
-    match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", info)
+    match = re.search(r"^\s*Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", info, re.M)
     duration = int(match.group(1)) * 3600 + int(match.group(2)) * 60 + float(match.group(3)) if match else 0.0
     return duration, bool(re.search(r"Stream #\d+:\d+.*Audio:", info))
 
@@ -72,6 +73,9 @@ def reverse_range(ffmpeg: str, source: Path, output: Path, start: float = 0.0, e
 
 def build(ffmpeg: str, source: Path, output: Path, speed: Optional[float], clean_voice: bool, voice_filter: str,
           reverse: bool = False) -> None:
+    duration, _ = _probe(ffmpeg, source)
+    if duration > MAX_PREVIEW_SECONDS:
+        raise ValueError("Preview copies are made for clips up to 5 minutes")
     if reverse:
         # The copy plays backwards; the editor maps its trims (t -> length - t).
         forward = output.with_name(output.stem + "-forward.mp4")
@@ -89,7 +93,7 @@ def build(ffmpeg: str, source: Path, output: Path, speed: Optional[float], clean
         # Enough real-looking frames that playing at `speed` still shows `fps` frames a second.
         target = min(120, round(fps / speed))
         video += f",minterpolate=fps={target}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
-    command = [ffmpeg, "-y", "-v", "error", "-threads", "2", "-i", str(source), "-map", "0:v:0", "-vf", video + ",format=yuv420p",
+    command = [ffmpeg, "-y", "-v", "error", "-threads", "2", "-i", str(source), "-t", str(MAX_PREVIEW_SECONDS), "-map", "0:v:0", "-vf", video + ",format=yuv420p",
                "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-movflags", "+faststart"]
     if has_audio:
         command += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k"]

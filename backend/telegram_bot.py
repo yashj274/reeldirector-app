@@ -8,6 +8,7 @@ Formatting here is pure so it can be tested.
 from __future__ import annotations
 
 import hashlib
+import re
 import json
 import os
 from typing import Any, Dict, List, Optional
@@ -158,12 +159,22 @@ def reply_period(report: Dict[str, Any], label: str) -> str:
     return "\n".join(lines)
 
 
+def _visitor_text(value: Any, limit: int = 120) -> str:
+    """Text that app visitors wrote (screen paths, error messages): no links, one line, short.
+
+    It goes to the owner's own bot, so a planted URL must not become a clickable link there.
+    """
+    text = re.sub(r"(?i)\b(?:https?://|www\.)\S+", "[link removed]", str(value or ""))
+    text = re.sub(r"(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|in|co|app|me|xyz|link|ly|ru|cn)\b\S*", "[link removed]", text)
+    return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
 def reply_live(report: Dict[str, Any]) -> str:
     live = report["realtime"]
     if not live["active_now"]:
         return "Nobody is in the app right now (last 5 minutes)."
     lines = [f"👥 {live['active_now']} in the app now ({live['users_now']} signed in)"]
-    lines += [f"• {path}: {count}" for path, count in live["screens"][:6]]
+    lines += [f"• {_visitor_text(path, 60)}: {count}" for path, count in live["screens"][:6]]
     return "\n".join(lines)
 
 
@@ -173,7 +184,8 @@ def reply_errors(report: Dict[str, Any]) -> str:
         return "✅ No errors in the last 24 hours."
     lines = [f"⚠️ {report['health']['errors']['total']} errors in the last 24h. Latest:"]
     for e in recent:
-        lines.append(f"• {str(e.get('at', ''))[11:16]} UTC – {e.get('kind')}" + (f": {e['detail']}" if e.get("detail") else ""))
+        lines.append(f"• {str(e.get('at', ''))[11:16]} UTC – {_visitor_text(e.get('kind'), 40)}"
+                     + (f": {_visitor_text(e['detail'])}" if e.get("detail") else ""))
     return "\n".join(lines)
 
 
