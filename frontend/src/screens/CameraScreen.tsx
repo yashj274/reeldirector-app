@@ -33,7 +33,7 @@ import { useWebCameraPermission } from '@/src/camera/useWebCameraPermission';
 import { Clapper, preloadClack } from '@/src/camera/Clapper';
 import { FollowDot, followDotSupported, LevelLine } from '@/src/camera/MotionGuides';
 import { RecordButton } from '@/src/camera/RecordButton';
-import ReAnimated, { FadeInDown } from 'react-native-reanimated';
+import { Appear } from '@/src/motion';
 import { IconChip } from '@/src/camera/IconChip';
 import {
   ANDROID_ZOOM_OPTIONS, type ZoomOption, compactInstruction, drawCameraFrame, getIosLensZoomOptions, getWebHardwareZoomRange, getWebZoomOptions, movementArrow, readVideoFrame,
@@ -1216,12 +1216,12 @@ export default function DirectorCamera() {
                 color={instruction?.ready ? theme.color.success : theme.color.brand}
               />
             )}
-            <ReAnimated.View key={`shot-${shotIndex}`} style={styles.instrCopy} entering={FadeInDown.duration(300).springify().damping(18)}>
+            <Appear key={`shot-${shotIndex}`} kind="rise" duration={300} style={styles.instrCopy}>
               <Text style={styles.instrLabel}>{instruction?.personalized === false ? t('shot_plan') : t('live_director')}</Text>
               <Text style={styles.instrText} numberOfLines={3} adjustsFontSizeToFit minimumFontScale={0.8}>
                 {instruction?.message || shotInstruction || (directionBusy ? t('director_checking') : '')}
               </Text>
-            </ReAnimated.View>
+            </Appear>
             <Pressable onPress={requestDirection} disabled={directionBusy || recording} accessibilityLabel={t('director_refresh')} testID="camera-refresh-direction">
               <Ionicons name="refresh" size={20} color={directionBusy ? theme.color.onSurface3 : theme.color.onVideo} />
             </Pressable>
